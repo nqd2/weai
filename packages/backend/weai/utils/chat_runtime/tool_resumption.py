@@ -99,6 +99,16 @@ async def _prepare_resume_form_data(
 
 
 async def _claim_next_tool_call(chat_id: str, message_id: str, metadata: dict) -> ToolCallClaim:
+    from weai.utils.mcp.google_workspace_policy import valid_approval
+
+    def approved(entry, tools):
+        if entry.get('approved') is not True:
+            return False
+        tool = tools.get(entry.get('name', ''), {})
+        return not tool.get('google_workspace_service') or valid_approval(
+            metadata.get('user_id'), chat_id, message_id, entry
+        )
+
     async with Chats.edit_message_output(chat_id, message_id) as saved:
         if not saved:
             raise HTTPException(status_code=404, detail='Message not found.')
@@ -114,7 +124,7 @@ async def _claim_next_tool_call(chat_id: str, message_id: str, metadata: dict) -
                 for entry in pending
                 if entry.get('name') != 'ask_user'
                 and (
-                    entry.get('approved') is True
+                    approved(entry, tools)
                     or (
                         metadata.get('params', {}).get('tool_approval_mode') == 'full'
                         and not requires_mcp_tool_confirmation(entry.get('name', ''), tools.get(entry.get('name', '')))

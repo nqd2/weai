@@ -123,49 +123,7 @@ class DriveClient:
         return response.json()
 
     async def apply_native(self, file_id, mime_type, operations, expected_revision=None):
-        if mime_type == 'application/vnd.google-apps.document':
-            if not expected_revision:
-                raise DriveError('Google Docs write requires a revision precondition')
-            requests = []
-            for op in operations:
-                if op['op'] == 'replace_text':
-                    requests.append({'replaceAllText': {'containsText': {'text': op['find'], 'matchCase': True}, 'replaceText': op['replace']}})
-                elif op['op'] == 'append_paragraph':
-                    requests.append({'insertText': {'endOfSegmentLocation': {}, 'text': '\n' + op['text']}})
-                else:
-                    raise DriveError(f'Native Docs operation unsupported: {op["op"]}')
-            await self.request('POST', f'https://docs.googleapis.com/v1/documents/{file_id}:batchUpdate',
-                               json={'requests': requests, 'writeControl': {'requiredRevisionId': expected_revision}})
-        elif mime_type == 'application/vnd.google-apps.presentation':
-            if not expected_revision:
-                raise DriveError('Google Slides write requires a revision precondition')
-            requests = []
-            for op in operations:
-                if op['op'] == 'replace_text':
-                    requests.append({'replaceAllText': {'containsText': {'text': op['find'], 'matchCase': True}, 'replaceText': op['replace']}})
-                elif op['op'] == 'add_slide':
-                    requests.append({'createSlide': {}})
-                else:
-                    raise DriveError(f'Native Slides operation unsupported: {op["op"]}')
-            await self.request('POST', f'https://slides.googleapis.com/v1/presentations/{file_id}:batchUpdate',
-                               json={'requests': requests, 'writeControl': {'requiredRevisionId': expected_revision}})
-        elif mime_type == 'application/vnd.google-apps.spreadsheet':
-            for op in operations:
-                if op['op'] == 'set_cell':
-                    cell_range = sheet_range(op['sheet'], op['cell'])
-                    await self.request('PUT', f'https://sheets.googleapis.com/v4/spreadsheets/{file_id}/values/{cell_range}',
-                                       params={'valueInputOption': 'RAW'}, json={'values': [[op.get('value')]]})
-                elif op['op'] == 'add_sheet':
-                    await self.request('POST', f'https://sheets.googleapis.com/v4/spreadsheets/{file_id}:batchUpdate',
-                                       json={'requests': [{'addSheet': {'properties': {'title': op['name']}}}]})
-                elif op['op'] == 'append_row':
-                    cell_range = sheet_range(op['sheet'], 'A:ZZ')
-                    await self.request('POST', f'https://sheets.googleapis.com/v4/spreadsheets/{file_id}/values/{cell_range}:append',
-                                       params={'valueInputOption': 'RAW'}, json={'values': [op['values']]})
-                else:
-                    raise DriveError(f'Native Sheets operation unsupported: {op["op"]}')
-        else:
-            raise DriveError('Not a Google-native file')
+        raise DriveError('Native writes require the actor-bound Revision Service MCP bridge')
 
 
 class ConnectorRequest(BaseModel):

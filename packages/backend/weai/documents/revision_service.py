@@ -26,6 +26,7 @@ from .models import (
 from .revision_integrity import (
     compute_patch_hash,
     ensure_preview_hashes,
+    equivalent_office_packages,
     get_verified_revision_content,
     revision_for,
 )
@@ -33,6 +34,7 @@ from .revision_integrity import (
     put_immutable as _put_immutable,
 )
 from .storage import ObjectStore
+from .drive import NATIVE_TO_OFFICE
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +81,40 @@ async def prepare_rollback_preview(
     target_content = await get_verified_revision_content(store, target)
     artifact_sha256 = hashlib.sha256(target_content).hexdigest()
     operations = [{'op': 'rollback', 'target_revision': target_revision}]
+    workspace_binding = None
+    if doc.drive_file_id:
+        from .google_workspace import freeze_binding, native_write_arguments
+        from .edits import apply_operations
+        workspace_binding = await freeze_binding(user_id, doc)
+        if doc.drive_mime_type in NATIVE_TO_OFFICE:
+            # Only invert supported operations whose effect can be verified against
+            # the target snapshot. Never fall back to replacing raw native content.
+            changes = list(await db.scalars(select(Revision).where(
+                Revision.document_id == doc.id, Revision.number > target_revision,
+                Revision.number <= doc.current_revision).order_by(Revision.number.desc())))
+            operations = []
+            for change in changes:
+                for op in reversed(change.operations or []):
+                    if op.get('op') == 'replace_text' and op.get('replace'):
+                        operations.append({'op': 'replace_text', 'find': op['replace'], 'replace': op['find']})
+                    elif op.get('op') == 'set_cell':
+                        from io import BytesIO
+                        from openpyxl import load_workbook
+                        book = load_workbook(BytesIO(target_content), read_only=True, data_only=False)
+                        try:
+                            value = book[op['sheet']][op['cell']].value
+                        finally:
+                            book.close()
+                        operations.append({'op': 'set_cell', 'sheet': op['sheet'], 'cell': op['cell'], 'value': value})
+                    else:
+                        raise HTTPException(409, 'This Google edit cannot be reversed with the supported native operations; use a new supported preview.')
+            native_write_arguments(workspace_binding, operations)
+            inverse_content = apply_operations(base_content, doc.filename, operations)
+            if not equivalent_office_packages(inverse_content, target_content):
+                raise HTTPException(409, {
+                    'code': 'native_rollback_artifact_mismatch',
+                    'message': 'The supported native inverse cannot restore the target document structure and formatting. Create a new supported preview.',
+                })
     preview_id = str(uuid4())
     preview = Preview(
         id=preview_id,
@@ -92,8 +128,10 @@ async def prepare_rollback_preview(
             base_sha256=base.sha256,
             operations=operations,
             artifact_sha256=artifact_sha256,
+            workspace_binding=workspace_binding,
         ),
         drive_version=doc.drive_version,
+        workspace_binding=workspace_binding,
         operations=operations,
         status='pending',
         preview_key=f'documents/{doc.id}/staged/previews/{preview_id}/{artifact_sha256}',
@@ -157,6 +195,8 @@ async def commit_preview(
         job = (
             await db.execute(select(SyncJob).where(SyncJob.revision_id == existing.id))
         ).scalar_one_or_none()
+        if job and job.workspace_binding and job.workspace_binding.get('actor_user_id') != user_id:
+            raise HTTPException(404, 'Preview not found')
         return existing, job
 
     same_key = (
@@ -180,6 +220,21 @@ async def commit_preview(
     if preview is None:
         raise HTTPException(status_code=404, detail='Preview not found')
     doc = await accessible_document(db, preview.document_id, user_id, 'write', is_admin=is_admin, lock=True)
+    if doc.drive_file_id:
+        # The document lock serializes publication with other commits and sync.
+        # A later approval cannot share an earlier unsynchronized remote snapshot.
+        pending = await db.scalar(select(SyncJob).where(
+            SyncJob.document_id == doc.id, SyncJob.status != 'synced').limit(1))
+        if pending is not None:
+            raise HTTPException(409, {
+                'code': 'workspace_sync_pending',
+                'message': 'The previous Google sync must finish before another revision can be approved. Then create a new preview.',
+                'sync_job_id': pending.id,
+                'sync_status': pending.status,
+            })
+    if doc.drive_file_id:
+        from .google_workspace import validate_binding
+        await validate_binding(preview.workspace_binding, user_id, doc, db=db)
     if preview.status != 'ready' or not preview.preview_key:
         raise HTTPException(status_code=409, detail='Preview is not ready')
     approval_expires_at = _approval_expires_at(preview)
@@ -226,6 +281,7 @@ async def commit_preview(
         base_sha256=preview.base_sha256,
         operations=preview.operations,
         artifact_sha256=artifact_sha256,
+        workspace_binding=preview.workspace_binding,
     )
     if preview.patch_hash != patch_hash or (
         approval['patch_hash'] != patch_hash
@@ -270,7 +326,8 @@ async def commit_preview(
     job = None
     if sync and doc.drive_file_id:
         job = SyncJob(
-            id=str(uuid4()), document_id=doc.id, revision_id=revision.id, status='pending', attempts=0
+            id=str(uuid4()), document_id=doc.id, revision_id=revision.id, status='pending', attempts=0,
+            workspace_binding=preview.workspace_binding,
         )
         db.add(job)
     db.add_all(

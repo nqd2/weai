@@ -579,16 +579,26 @@ export const registerOAuthClient = async (
 
 export const getOAuthClientAuthorizationUrl = (clientId: string, type: null | string = null) => {
 	const oauthClientId = type ? `${type}:${clientId}` : clientId;
-	return `${WEAI_BASE_URL}/oauth/clients/${oauthClientId}/authorize`;
+	const returnTo = typeof window !== 'undefined' ? window.location.origin + window.location.pathname : '/';
+	return `${WEAI_BASE_URL}/oauth/clients/${encodeURIComponent(oauthClientId)}/authorize?return_to=${encodeURIComponent(returnTo)}`;
 };
 
-export const initiateOAuthRedirect = (tool: {
+export const initiateOAuthRedirect = async (tool: {
 	id: string;
 	serverId: string;
 	authType?: string | null;
 }) => {
 	sessionStorage.setItem('pendingOAuthToolId', tool.id);
 	sessionStorage.setItem('oauthRedirectInProgressToolId', tool.id);
+	if (tool.authType === 'google-workspace-picker') {
+		const response = await fetch(`${WEAI_API_BASE_URL}/agent-runtime/drive/connect?return_to=${encodeURIComponent(window.location.origin + window.location.pathname)}`, {
+			headers: { Authorization: `Bearer ${localStorage.token}` }, credentials: 'include'
+		});
+		if (!response.ok) throw new Error('Unable to connect Google Drive.');
+		const { authorization_url } = await response.json();
+		window.location.assign(authorization_url);
+		return;
+	}
 	const authUrl = getOAuthClientAuthorizationUrl(tool.serverId, tool.authType ?? 'mcp');
 	window.open(authUrl, '_self', 'noopener');
 };

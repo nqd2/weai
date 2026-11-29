@@ -9,7 +9,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -188,6 +187,7 @@ class Preview(Base):
     patch_hash: Mapped[str | None] = mapped_column(String(64))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     drive_version: Mapped[str | None] = mapped_column(String(255))
+    workspace_binding: Mapped[dict | None] = mapped_column(JSONField)
     operations: Mapped[list] = mapped_column(JSONField)
     status: Mapped[str] = mapped_column(String(24), default='pending')
     preview_key: Mapped[str | None] = mapped_column(String(1024))
@@ -246,15 +246,10 @@ class SyncJob(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     document_id: Mapped[str] = mapped_column(ForeignKey('ar_document.id'), index=True)
     revision_id: Mapped[str] = mapped_column(ForeignKey('ar_revision.id'))
+    workspace_binding: Mapped[dict | None] = mapped_column(JSONField)
+    write_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(24), default='pending')
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-
-
-class DriveCredential(Base):
-    __tablename__ = 'ar_drive_credential'
-    user_id: Mapped[str] = mapped_column(String, primary_key=True)
-    encrypted_refresh_token: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

@@ -60,6 +60,7 @@
   let cellValue = "";
   let statusBanner: StatusBanner | null = null;
   let driveConnected = false;
+  let driveAccountEmail = "";
   let busy = false;
   let loading = true;
   let loadingPreviews = false;
@@ -107,14 +108,17 @@
         };
       case "pending":
       case "processing":
+      case "writing":
         return {
-          label: "Processing",
+          label: status === "writing" ? "Syncing to Google" : "Processing",
           className:
             "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300",
         };
       case "failed":
+      case "blocked":
+      case "reconciliation_required":
         return {
-          label: "Failed",
+          label: status === "blocked" ? "Sync blocked" : status === "reconciliation_required" ? "Sync needs review" : "Failed",
           className:
             "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-300",
         };
@@ -319,8 +323,10 @@
     try {
       const status = await api("/drive/status");
       driveConnected = Boolean(status?.connected);
+      driveAccountEmail = status?.account_email || "";
     } catch {
       driveConnected = false;
+      driveAccountEmail = "";
     }
   }
 
@@ -334,7 +340,7 @@
       const item = await api("/documents/import-drive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: file.url || file.id }),
+        body: JSON.stringify({ url: file.id }),
       });
       await refresh();
       selectDocument(documents.find((doc) => doc.id === item.id) || null);
@@ -348,8 +354,18 @@
 
   async function connectDrive() {
     try {
-      const result = await api("/drive/connect");
+      const result = await api(`/drive/connect?return_to=${encodeURIComponent(window.location.origin + window.location.pathname)}`);
       window.location.href = result.authorization_url;
+    } catch (error) {
+      notify("error", errorMessage(error));
+    }
+  }
+
+  async function disconnectDrive() {
+    try {
+      await api("/drive/connection", { method: "DELETE" });
+      await loadDriveStatus();
+      notify("info", "Google Workspace disconnected. Connect again to access your files.");
     } catch (error) {
       notify("error", errorMessage(error));
     }
@@ -405,7 +421,11 @@
       notify("success", "Google Drive connected.");
       void goto("/workspace/documents", { replaceState: true });
     }
-    if (!showCollections) refresh();
+    if (!showCollections) void (async () => {
+      await refresh();
+      const requestedId = $page.url.searchParams.get("document_id");
+      if (requestedId) selectDocument(documents.find((document) => document.id === requestedId) || null);
+    })();
     timer = setInterval(() => {
       if (!showCollections) void loader.refresh(true);
     }, 3000);
@@ -543,17 +563,22 @@
               role="status"
             >
               <span class="size-1.5 rounded-full bg-emerald-500"></span>
-              Google Drive connected
+              {driveAccountEmail || "Google Workspace connected"}
             </span>
             <button
               type="button"
               onclick={connectDrive}
               class="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-50 hover:text-gray-900 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
-              title="Switch or re-authorize your Google Drive account"
+              title="Re-authorize the Google account linked to your WeAI login"
             >
               <ArrowPath className="size-3" />
               <span>Reconnect</span>
             </button>
+            <button
+              type="button"
+              onclick={disconnectDrive}
+              class="rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-400/30 dark:text-rose-300 dark:hover:bg-rose-500/10"
+            >Disconnect</button>
           {:else}
             <button
               type="button"

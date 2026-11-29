@@ -30,6 +30,10 @@ from referencing import Registry
 log = logging.getLogger(__name__)
 
 
+class MCPToolExecutionError(Exception):
+    """Raised when an MCP server explicitly returns a tool result with isError=True."""
+
+
 def create_httpx_client(headers=None, auth=None):
     """Create the httpx2 AsyncClient that carries MCP traffic.
 
@@ -227,7 +231,7 @@ class MCPClient:
         texts = [item['text'] for item in result_content if item['type'] == 'text']
 
         if result_dict.get('isError'):
-            raise Exception('\n'.join(texts) or 'MCP tool call returned an error.')
+            raise MCPToolExecutionError('\n'.join(texts) or 'MCP tool call returned an error.')
 
         structured_content = result_dict.get('structuredContent')
         if structured_content is None:

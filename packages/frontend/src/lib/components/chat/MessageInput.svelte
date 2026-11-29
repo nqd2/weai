@@ -19,7 +19,8 @@
 
 	import { onMount, tick, getContext, createEventDispatcher } from 'svelte';
 
-	import { createPicker, getAuthToken } from '$lib/utils/google-drive-picker';
+	import { pickDriveFiles, GoogleDriveConnectionError } from '$lib/utils/google-drive-picker';
+	import { workspaceToolIds } from '$lib/utils/google-workspace-tools';
 	import { KokoroWorker } from '$lib/workers/KokoroWorker';
 
 	const dispatch = createEventDispatcher();
@@ -1622,6 +1623,7 @@
 										{:else}
 											<FileItem
 												item={file}
+												url={file.url}
 												name={file.name}
 												type={file.type}
 												size={file?.size}
@@ -1838,20 +1840,95 @@
 										}}
 										uploadGoogleDriveHandler={async () => {
 											try {
-												const fileData = await createPicker();
-												if (fileData) {
-													const file = new File([fileData.blob], fileData.name, {
-														type: fileData.blob.type
-													});
-													await uploadFileHandler(file);
+												const pickedFiles = await pickDriveFiles({ multiselect: true });
+												if (!pickedFiles || pickedFiles.length === 0) {
+													return;
+												}
+
+												const existingDriveIds = new Set(
+													files
+														.filter((item) => item?.type === 'drive_file')
+														.map((item) => item.drive_file_id || item.id)
+												);
+												const newDriveItems = pickedFiles
+													.filter((picked) => picked.id && !existingDriveIds.has(picked.id))
+													.map((picked) => ({
+														type: 'drive_file',
+														id: picked.id,
+														drive_file_id: picked.id,
+														name: picked.name || picked.id,
+														mime_type: picked.mimeType || '',
+														url:
+															picked.url || `https://drive.google.com/file/d/${picked.id}/view`,
+														status: 'uploaded'
+													}));
+
+												if (newDriveItems.length > 0) {
+													files = [...files, ...newDriveItems];
+												}
+												selectedToolIds = [...new Set([...selectedToolIds, ...workspaceToolIds($tools, newDriveItems)])];
+
+												const driveMcpTool = ($tools ?? []).find((tool: any) => {
+														return tool?.id === 'server:mcp:google-drive';
+												});
+
+												if (driveMcpTool) {
+													if (driveMcpTool.authenticated === false) {
+														toast.info(
+															$i18n.t(
+																'Drive file attached. Connect Google Drive MCP to let the assistant read or edit it.'
+															),
+															{
+																action: {
+																	label: $i18n.t('Connect'),
+																	onClick: () =>
+																		oauthRedirectHandler(
+																			{
+																				id: driveMcpTool.id,
+																				serverId: driveMcpTool.id.split(':').at(-1),
+																				authType: 'mcp'
+																			},
+																			chatInputDraft
+																		)
+																}
+															}
+														);
+													} else {
+														if (!selectedToolIds.includes(driveMcpTool.id)) {
+															selectedToolIds = [...selectedToolIds, driveMcpTool.id];
+														}
+														toast.success(
+															newDriveItems.length === 1
+																? $i18n.t('Attached "{{name}}" from Google Drive.', {
+																		name: newDriveItems[0].name
+																	})
+																: $i18n.t('Attached {{count}} files from Google Drive.', {
+																		count: pickedFiles.length
+																	})
+														);
+													}
 												} else {
-													console.log('No file was selected from Google Drive');
+													toast.success(
+														pickedFiles.length === 1
+															? $i18n.t('Attached "{{name}}" from Google Drive.', {
+																	name: pickedFiles[0].name
+																})
+															: $i18n.t('Attached {{count}} files from Google Drive.', {
+																	count: pickedFiles.length
+																})
+													);
 												}
 											} catch (error) {
+												if (error instanceof GoogleDriveConnectionError) {
+													toast.info($i18n.t('Connect Google Drive before choosing a file.'), {
+														action: { label: $i18n.t('Connect'), onClick: () => oauthRedirectHandler({ id: 'server:mcp:google-drive', serverId: 'google-drive', authType: 'google-workspace-picker' }, chatInputDraft) }
+													});
+													return;
+												}
 												console.error('Google Drive Error:', error);
 												toast.error(
 													$i18n.t('Error accessing Google Drive: {{error}}', {
-														error: error.message
+														error: error instanceof Error ? error.message : String(error)
 													})
 												);
 											}

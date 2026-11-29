@@ -120,7 +120,11 @@ async def chat_completion_files_handler(
     event_emitter = extra_params['__event_emitter__']
     sources = []
 
-    files = [item for item in (body.get('metadata', {}).get('files', None) or []) if item.get('type') != 'filesystem']
+    files = [
+        item
+        for item in (body.get('metadata', {}).get('files', None) or [])
+        if item.get('type') not in {'filesystem', 'drive_file'}
+    ]
     if files:
         all_full_context = all(item.get('context') == 'full' for item in files)
 

@@ -109,11 +109,14 @@ async def test_moving_document_changes_metadata_without_moving_object():
 
 
 @pytest.mark.asyncio
-async def test_folder_read_grant_inherits_but_does_not_grant_write():
+async def test_folder_read_grant_inherits_but_does_not_grant_write(monkeypatch):
+    from weai.models.groups import Group, GroupMember
+    import weai.internal.db as database
+    monkeypatch.setattr(database, 'DATABASE_ENABLE_SESSION_SHARING', True)
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
     async with engine.begin() as connection:
         await connection.run_sync(lambda sync: Document.metadata.create_all(
-            sync, tables=[AccessGrant.__table__, Folder.__table__, Document.__table__, Revision.__table__, DocumentChunk.__table__, ChatResource.__table__]))
+            sync, tables=[AccessGrant.__table__, Group.__table__, GroupMember.__table__, Folder.__table__, Document.__table__, Revision.__table__, DocumentChunk.__table__, ChatResource.__table__]))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions() as db:
         folder = Folder(id='folder-1', owner_id='alice', name='Reports', is_personal_root=False)
@@ -132,6 +135,11 @@ async def test_folder_read_grant_inherits_but_does_not_grant_write():
 async def test_description_failure_keeps_uploaded_revision_and_is_retryable(monkeypatch):
     from weai.documents import worker
     from weai.documents.models import now
+    from weai.documents import resource_tasks
+
+    async def temporarily_unavailable(*args, **kwargs):
+        raise RuntimeError('Temporary provider outage')
+    monkeypatch.setattr(resource_tasks, 'call_provider', temporarily_unavailable)
 
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
     async with engine.begin() as connection:
@@ -171,7 +179,7 @@ async def test_description_failure_keeps_uploaded_revision_and_is_retryable(monk
         document = await db.get(Document, 'doc-1')
         revision = await db.get(Revision, 'rev-1')
         assert document.description_status == 'failed'
-        assert 'AGENT_RUNTIME_SMALL_TASK_MODEL' in document.description_error
+        assert document.description_error == 'Document description generation failed'
         assert revision.object_key == 'source'
     await engine.dispose()
 

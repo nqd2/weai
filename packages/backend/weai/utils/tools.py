@@ -137,6 +137,28 @@ async def build_tool_server_headers(
     """
     metadata = metadata or {}
 
+    from weai.integrations.google_workspace import (
+        GoogleWorkspaceConnectionError, get_google_workspace_service, official_google_service,
+    )
+    if official_google_service(connection):
+        from weai.models.users import Users
+        current_user = await Users.get_user_by_id(user.id)
+        if current_user is None or current_user.role not in {'admin', 'user'} or not await has_connection_access(current_user, connection):
+            raise HTTPException(status_code=403, detail='Workspace connection access denied')
+        try:
+            token = await get_google_workspace_service().get_access_token(user.id)
+        except GoogleWorkspaceConnectionError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.code) from error
+        expected = metadata.get('google_workspace_target')
+        if expected and (expected.get('url') != connection.get('url') or any(
+            expected.get(key) != token[key] for key in ('connection_id', 'generation')
+        )):
+            from weai.utils.mcp.client import MCPToolExecutionError
+            raise MCPToolExecutionError('Workspace connection changed before invocation; regenerate the request')
+        # Official profiles never forward session cookies, static keys or
+        # interpolated Authorization overrides to Google.
+        return bearer_auth_header(token['access_token']), {}
+
     auth_type = connection.get('auth_type', 'bearer')
     headers = {}
     cookies = getattr(request, 'cookies', {}) if connection.get('forward_cookies', False) else {}
@@ -155,7 +177,7 @@ async def build_tool_server_headers(
             oauth_server_id = splits[-1] if len(splits) > 1 else server_id
             connection_type = connection.get('type', 'openapi')
             oauth_token = await request.app.state.oauth_client_manager.get_oauth_token(
-                user.id, f'{connection_type}:{oauth_server_id}'
+                user.id, f'{connection_type}:{oauth_server_id}', connection=connection
             )
             if oauth_token:
                 headers.update(bearer_auth_header(oauth_token.get('access_token', '')))
@@ -208,23 +230,43 @@ async def connect_mcp_server(
         return None
 
     metadata = extra_params.get('__metadata__', {})
+    client = None
 
     async def get_headers():
+        current = mcp_server_connection
+        from weai.integrations.google_workspace import official_google_service
+        if official_google_service(mcp_server_connection):
+            matches = [entry for entry in await Config.get('tool_server.connections', [])
+                       if entry.get('type') == 'mcp' and (entry.get('info') or {}).get('id') == server_id]
+            if (len(matches) != 1 or matches[0].get('url') != mcp_server_connection.get('url')
+                    or not (matches[0].get('config') or {}).get('enable')):
+                raise HTTPException(status_code=403, detail='Workspace connection changed; reconnect the tool')
+            current = matches[0]
         headers, _ = await build_tool_server_headers(
-            mcp_server_connection, request, user, server_id=server_id, metadata=metadata
+            current, request, user, server_id=server_id,
+            metadata={**metadata, 'google_workspace_target': getattr(client, 'expected_workspace_binding', None)},
         )
         return headers
 
-    auth = OAuthTokenAuth(get_headers) if mcp_server_connection.get('auth_type') == 'system_oauth' else None
+    from weai.integrations.google_workspace import official_google_service
+    google_service = official_google_service(mcp_server_connection)
+    # Validate before connecting and resolve again for every outbound request,
+    # including tools/list and calls after a token refresh or disconnect.
+    if google_service:
+        await get_headers()
+    auth = OAuthTokenAuth(get_headers) if google_service or mcp_server_connection.get('auth_type') == 'system_oauth' else None
     headers = {} if auth else await get_headers()
 
-    if mcp_server_connection.get('auth_type') in ('oauth_2.1', 'oauth_2.1_static') and not headers.get('Authorization'):
+    if not auth and mcp_server_connection.get('auth_type') in ('oauth_2.1', 'oauth_2.1_static') and not headers.get('Authorization'):
         raise HTTPException(status_code=401, detail='Auth required')
 
     client = MCPClient(
         event_caller=extra_params.get('__event_call__') if metadata.get('session_id') else None,
         server_name=server_id,
     )
+    client.google_workspace_service = google_service
+    client.mcp_url = mcp_server_connection.get('url', '')
+    client.workspace_invocation_lock = asyncio.Lock()
     try:
         await client.connect(
             url=mcp_server_connection.get('url', ''),
@@ -236,6 +278,13 @@ async def connect_mcp_server(
             function_name_filter_list = function_name_filter_list.split(',')
 
         tool_specs = await client.list_tool_specs()
+        if google_service:
+            from weai.utils.mcp.google_workspace_policy import tool_policy
+            tool_specs = [spec for spec in tool_specs if tool_policy(google_service, spec['name']) != 'blocked']
+            client.tool_definitions = {
+                name: definition for name, definition in client.tool_definitions.items()
+                if tool_policy(google_service, name) != 'blocked'
+            }
         if function_name_filter_list:
             tool_specs = [spec for spec in tool_specs if is_string_allowed(spec['name'], function_name_filter_list)]
             client.tool_definitions = {

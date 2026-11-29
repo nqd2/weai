@@ -38,7 +38,7 @@ export const buildChatRequestFiles = ({
   files.push(
     ...userFiles.filter(
       (item) =>
-        ["doc", "text", "note", "chat", "collection", "folder"].includes(
+        ["doc", "text", "note", "chat", "collection", "folder", "drive_file"].includes(
           item.type ?? "",
         ) ||
         (item.type === "file" && !isRasterImageContentType(item.content_type)),
@@ -51,8 +51,43 @@ export const buildChatRequestFiles = ({
       (item, index, allFiles) =>
         allFiles.findIndex((candidate) =>
           (item.type === "file" && candidate.type === "file" && item.id && candidate.id === item.id) ||
+          (item.type === "drive_file" &&
+            candidate.type === "drive_file" &&
+            (item.drive_file_id || item.id) &&
+            (candidate.drive_file_id || candidate.id) === (item.drive_file_id || item.id)) ||
           equal(candidate, item),
         ) === index,
     ),
   };
+};
+
+/** Returns true when a loaded chat or any of its messages contains a Google Drive file reference. */
+export const hasDriveFileAttachment = (
+  chatFiles: ChatResourceManifestFile[] = [],
+  messages: Record<string, { files?: ChatResourceManifestFile[] | null }> | null | undefined = {},
+): boolean => {
+  if ((chatFiles ?? []).some((item) => item?.type === "drive_file")) {
+    return true;
+  }
+  for (const message of Object.values(messages ?? {})) {
+    if ((message?.files ?? []).some((item) => item?.type === "drive_file")) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Finds authenticated Google Drive MCP tool IDs from the loaded tool catalog. */
+export const resolveGoogleDriveMcpToolIds = (
+  availableTools: Array<{ id?: string; name?: string; authenticated?: boolean }> = [],
+): string[] => {
+  return (availableTools ?? [])
+    .filter((tool) => {
+      const id = String(tool?.id ?? "");
+      if (!id.startsWith("server:mcp:") || tool?.authenticated === false) {
+        return false;
+      }
+      return id === "server:mcp:google-drive" && tool.authenticated === true;
+    })
+    .map((tool) => String(tool.id));
 };

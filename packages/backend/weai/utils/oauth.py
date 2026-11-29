@@ -81,6 +81,10 @@ from weai.env import (
     WEAI_AUTH_COOKIE_SECURE,
 )
 from weai.events import EVENTS, publish_event
+from weai.integrations.google_workspace.registry import (
+    CALLBACK_PATH, DRIVE_SCOPE, IDENTITY_SCOPES, PROVIDER as WORKSPACE_PROVIDER,
+    configured_official_connection, official_google_service, GOOGLE_WORKSPACE_TOOL_IDS,
+)
 from weai.models.auths import Auths
 from weai.models.config import Config
 from weai.models.groups import GroupForm, GroupModel, Groups, GroupUpdateForm
@@ -803,6 +807,8 @@ def resolve_oauth_client_info(connection: dict) -> dict:
     For oauth_2.1_static, overlays admin-provided credentials from
     info.oauth_client_id and info.oauth_client_secret onto the blob.
     """
+    if official_google_service(connection):
+        return {}  # Loaded from the canonical sign-in client by recover_oauth_client_metadata.
     info = connection.get('info') or {}
     data = decrypt_data(info.get('oauth_client_info', ''))
 
@@ -829,6 +835,8 @@ def get_connection_oauth_resource_parameter(connection: dict) -> OAuthResourcePa
 
 
 def apply_connection_oauth_options(connection: dict, oauth_client_info: dict) -> dict:
+    if official_google_service(connection):
+        return {**oauth_client_info, 'scope': f'{IDENTITY_SCOPES} {DRIVE_SCOPE}', 'oauth_resource_parameter': 'omit'}
     info = connection.get('info') or {}
     config = connection.get('config') or {}
     oauth_scope = info.get('oauth_scope') or config.get('oauth_scope')
@@ -884,6 +892,20 @@ def build_oauth_request_params(client_info: OAuthClientInformationFull | None) -
 
 
 async def recover_oauth_client_metadata(connection: dict, oauth_client_info: dict) -> dict:
+    if official_google_service(connection):
+        from weai.integrations.google_workspace.provider import AUTHORIZATION_URL, TOKEN_URL
+        from weai.integrations.google_workspace.service import google_client_settings
+
+        settings, client_id, secret = await google_client_settings()
+        parsed = urllib.parse.urlsplit(settings.get('oauth.google.redirect_uri') or settings.get('weai.url') or '')
+        redirect_uris = [f'{parsed.scheme}://{parsed.netloc}{CALLBACK_PATH}'] if parsed.netloc else None
+        return {
+            'client_id': client_id, 'client_secret': secret, 'redirect_uris': redirect_uris,
+            'scope': f'{IDENTITY_SCOPES} {DRIVE_SCOPE}', 'resource': connection['url'],
+            'grant_types': ['authorization_code', 'refresh_token'], 'response_types': ['code'],
+            'server_metadata': {'issuer': 'https://accounts.google.com', 'authorization_endpoint': AUTHORIZATION_URL,
+                                'token_endpoint': TOKEN_URL, 'code_challenge_methods_supported': ['S256']},
+        }
     if oauth_client_info.get('scope') and oauth_client_info.get('resource'):
         return oauth_client_info
 
@@ -995,7 +1017,7 @@ class OAuthClientManager:
                 continue
 
             oauth_client_info = (connection.get('info') or {}).get('oauth_client_info', '')
-            if not oauth_client_info:
+            if not oauth_client_info and not official_google_service(connection):
                 continue
 
             try:
@@ -1137,7 +1159,7 @@ class OAuthClientManager:
 
         return client._server_metadata_url if hasattr(client, '_server_metadata_url') else None
 
-    async def get_oauth_token(self, user_id: str, client_id: str, force_refresh: bool = False):
+    async def get_oauth_token(self, user_id: str, client_id: str, force_refresh: bool = False, *, connection=None):
         """
         Get a valid OAuth token for the user, automatically refreshing if needed.
 
@@ -1149,12 +1171,34 @@ class OAuthClientManager:
         Returns:
             dict: OAuth token data with access_token, or None if no valid token available
         """
+        if client_id == WORKSPACE_PROVIDER:
+            return None
+        if connection is None:
+            connection = await configured_official_connection(client_id)
+        if official_google_service(connection):
+            from weai.integrations.google_workspace import GoogleWorkspaceConnectionError, get_google_workspace_service
+
+            try:
+                return await get_google_workspace_service().get_access_token(user_id, force_refresh=force_refresh)
+            except GoogleWorkspaceConnectionError as exc:
+                if exc.status_code in (401, 403):
+                    return None
+                raise
+        if client_id in {'mcp:' + alias for alias in GOOGLE_WORKSPACE_TOOL_IDS.values()}:
+            # Retired alias grants may belong to another Google identity or
+            # carry broad scopes. Reconfiguring a destination cannot revive them.
+            return None
         try:
             # Get the OAuth session
             session = await OAuthSessions.get_session_by_provider_and_user_id(client_id, user_id)
             if not session:
                 log.warning(f'No OAuth session found for user {user_id}, client_id {client_id}')
                 return None
+
+            granted_scope = session.token.get('scope') or ''
+            granted_scopes = granted_scope.split() if isinstance(granted_scope, str) else granted_scope
+            if any(str(scope).startswith('https://www.googleapis.com/auth/drive') for scope in granted_scopes):
+                return None  # Drive credentials are consumed only by the verified authority.
 
             if (
                 force_refresh
@@ -1992,6 +2036,8 @@ class OAuthManager:
             kwargs['audience'] = auth_config.OAUTH_AUDIENCE
         if OAUTH_AUTHORIZE_PARAMS:
             kwargs.update(OAUTH_AUTHORIZE_PARAMS)
+        if provider == 'google':
+            kwargs.update(scope=IDENTITY_SCOPES, include_granted_scopes='false')
 
         _remember_frontend_origin(request)
         return await client.authorize_redirect(request, redirect_uri, **kwargs)

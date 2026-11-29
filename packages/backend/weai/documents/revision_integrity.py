@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import io
+import zipfile
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -16,15 +18,44 @@ from .storage import ObjectStore
 log = logging.getLogger(__name__)
 
 
-def compute_patch_hash(*, base_revision: int, base_sha256: str, operations: list[dict], artifact_sha256: str) -> str:
+def equivalent_office_packages(actual: bytes, target: bytes) -> bool:
+    """Prove package structure/styles/media match, ignoring ZIP container metadata.
+
+    Canonicalize only the ZIP container into its named uncompressed parts. Every
+    part must match byte for byte, including complete XML, styles, relationships,
+    properties and media. Harmless serialization differences also fail closed;
+    equal extracted text alone cannot prove a rich document was restored.
+    """
+    def canonical_parts(content):
+        with zipfile.ZipFile(io.BytesIO(content)) as package:
+            entries = package.infolist()
+            names = [entry.filename for entry in entries]
+            if (len(entries) > 5000 or len(set(names)) != len(names)
+                    or sum(entry.file_size for entry in entries) > 100 * 1024 * 1024):
+                raise ValueError('Office package cannot be compared safely')
+            parts = {}
+            for entry in entries:
+                parts[entry.filename] = package.read(entry)
+            return parts
+    try:
+        return canonical_parts(actual) == canonical_parts(target)
+    except (ValueError, KeyError, OSError, zipfile.BadZipFile):
+        return False
+
+
+def compute_patch_hash(*, base_revision: int, base_sha256: str, operations: list[dict], artifact_sha256: str,
+                       workspace_binding: dict | None = None) -> str:
     """Bind approval to the base revision, normalized operations and exact staged bytes."""
+    payload = {
+        'base_revision': base_revision,
+        'base_sha256': base_sha256,
+        'operations': operations,
+        'artifact_sha256': artifact_sha256,
+    }
+    if workspace_binding is not None:
+        payload['workspace_binding'] = workspace_binding
     canonical = json.dumps(
-        {
-            'base_revision': base_revision,
-            'base_sha256': base_sha256,
-            'operations': operations,
-            'artifact_sha256': artifact_sha256,
-        },
+        payload,
         ensure_ascii=False,
         sort_keys=True,
         separators=(',', ':'),
@@ -107,6 +138,7 @@ async def ensure_preview_hashes(
             base_sha256=preview.base_sha256,
             operations=preview.operations,
             artifact_sha256=preview.artifact_sha256,
+            workspace_binding=preview.workspace_binding,
         )
     if commit:
         await db.commit()

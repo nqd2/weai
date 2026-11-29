@@ -75,11 +75,12 @@ def normalize_operations(operations: list[dict]) -> list[dict]:
 def _replace_runs(paragraph, old: str, new: str) -> None:
     # Preserve formatting when the match sits inside a run. Cross-run matches
     # retain paragraph style but use the first run's character style.
+    expected = paragraph.text.replace(old, new)
     for run in paragraph.runs:
         run.text = run.text.replace(old, new)
-    if old in paragraph.text:
+    if paragraph.text != expected:
         first = paragraph.runs[0] if paragraph.runs else paragraph.add_run()
-        first.text = paragraph.text.replace(old, new)
+        first.text = expected
         for run in paragraph.runs[1:]:
             run.text = ''
 

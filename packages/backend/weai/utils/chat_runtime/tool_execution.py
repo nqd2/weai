@@ -130,6 +130,9 @@ def requires_mcp_tool_confirmation(name: str, tool: dict | None) -> bool:
     """Require explicit user confirmation for mutating, deleting, or sharing MCP tools."""
     if not isinstance(tool, dict) or tool.get('type') != 'mcp':
         return False
+    if tool.get('google_workspace_service'):
+        from weai.utils.mcp.google_workspace_policy import tool_policy
+        return tool_policy(tool['google_workspace_service'], tool.get('mcp_tool_name') or name) == 'confirm'
     if tool.get('confirm_mutating_tools') is False:
         return False
 
@@ -159,7 +162,26 @@ async def _approval_denied(
     event_caller,
     tool: dict | None = None,
 ) -> bool:
-    if tool_call.get('approved') is True:
+    official = bool((tool or {}).get('google_workspace_service'))
+    if tool_call.get('workspace_target') and not official:
+        tool_call['_agent_approval_decision'] = 'rejected'
+        return True
+    if official and requires_mcp_tool_confirmation(name, tool):
+        from weai.utils.mcp.google_workspace_policy import valid_approval
+        if valid_approval(metadata.get('user_id'), metadata.get('chat_id'), metadata.get('message_id'), tool_call):
+            from weai.integrations.google_workspace import get_google_workspace_service, GoogleWorkspaceConnectionError
+            target = tool_call.get('workspace_target') or {}
+            if target.get('url') == tool.get('mcp_url') and target.get('service') == tool.get('google_workspace_service'):
+                try:
+                    current = await get_google_workspace_service().get_access_token(metadata.get('user_id'))
+                    if all(target.get(key) == current[key] for key in ('connection_id', 'generation')):
+                        tool_call['_agent_approval_decision'] = 'approved'
+                        return False
+                except GoogleWorkspaceConnectionError:
+                    pass
+        tool_call['_agent_approval_decision'] = 'rejected'
+        return True
+    if tool_call.get('approved') is True and not official:
         return False
 
     mcp_confirmation_required = requires_mcp_tool_confirmation(name, tool)
@@ -185,7 +207,8 @@ async def _approval_denied(
 
 
 async def _invoke_tool(
-    name: str, params: dict, tool: dict, direct_tool: bool, form_data: dict, metadata: dict, event_caller
+    name: str, params: dict, tool: dict, direct_tool: bool, form_data: dict, metadata: dict, event_caller,
+    workspace_target=None,
 ):
     if direct_tool:
         if not event_caller:
@@ -238,7 +261,39 @@ async def _invoke_tool(
             '__resource_scope_ids__': scope,
         },
     )
+    client = tool.get('client')
+    if tool.get('google_workspace_service') and workspace_target and client:
+        async with client.workspace_invocation_lock:
+            client.expected_workspace_binding = workspace_target
+            try:
+                return await function(**params)
+            finally:
+                client.expected_workspace_binding = None
     return await function(**params)
+
+
+def _is_definite_tool_failure(error: Exception) -> bool:
+    """Return True when the tool/server explicitly rejected the call (outcome is known, no uncertain side effect)."""
+    from weai.utils.mcp.client import MCPToolExecutionError
+
+    if isinstance(error, HTTPException) and 400 <= int(getattr(error, 'status_code', 0)) < 500:
+        return True
+    if isinstance(error, (ValueError, KeyError, TypeError)):
+        return True
+    return isinstance(error, MCPToolExecutionError) or type(error).__name__ in {'MCPError', 'McpError'}
+
+
+def _is_read_only_mcp_tool(tool: dict | None) -> bool:
+    """Return True when an MCP tool explicitly declares readOnlyHint=True and not destructiveHint=True."""
+    if not isinstance(tool, dict) or tool.get('type') != 'mcp':
+        return False
+    if tool.get('google_workspace_service'):
+        from weai.utils.mcp.google_workspace_policy import tool_policy
+        return tool_policy(tool['google_workspace_service'], tool.get('mcp_tool_name', '')) in {'read', 'preview'}
+    annotations = tool.get('annotations')
+    if not isinstance(annotations, dict):
+        return False
+    return annotations.get('readOnlyHint') is True and annotations.get('destructiveHint') is not True
 
 
 async def execute_tool_call(form_data, metadata, event_caller, tool_call):
@@ -272,7 +327,7 @@ async def execute_tool_call(form_data, metadata, event_caller, tool_call):
 
         durable_runtime = AgentRuntime.configured()
         approval_decision = tool_call.pop('_agent_approval_decision', None)
-        if approval_decision is None and tool_call.get('approved') is True:
+        if approval_decision is None and tool_call.get('approved') is True and not tool.get('google_workspace_service'):
             approval_decision = 'approved'
         if approval_decision:
             await durable_runtime.record_tool_approval(
@@ -305,17 +360,33 @@ async def execute_tool_call(form_data, metadata, event_caller, tool_call):
     tool_call['started_at'] = time.time()
     started = time.perf_counter()
     try:
-        result = await _invoke_tool(name, params, tool, direct_tool, form_data, metadata, event_caller)
+        result = await _invoke_tool(name, params, tool, direct_tool, form_data, metadata, event_caller,
+                                    workspace_target=tool_call.get('workspace_target'))
     except Exception as error:
+        definite_failure = _is_definite_tool_failure(error)
+        is_read_only_mcp = _is_read_only_mcp_tool(tool)
+        uncertain = not durable_retry_safe and not definite_failure and not is_read_only_mcp
+        error_message = str(error).strip()[:1000]
+        log.warning(
+            'Tool call %s failed (error_type=%s, uncertain=%s): %s',
+            name,
+            type(error).__name__,
+            uncertain,
+            error_message,
+        )
         if durable_runtime:
             await durable_runtime.fail_tool_call(
                 durable_turn_id,
                 str(durable_call_id),
-                {'code': 'tool_execution_failed', 'error_type': type(error).__name__},
+                {
+                    'code': 'mcp_tool_error' if definite_failure else 'tool_execution_failed',
+                    'error_type': type(error).__name__,
+                    'message': error_message,
+                },
                 attempt=invocation.attempt_count,
-                uncertain=not durable_retry_safe,
+                uncertain=uncertain,
             )
-            if not durable_retry_safe:
+            if uncertain:
                 raise HTTPException(
                     status_code=502,
                     detail={
@@ -324,7 +395,7 @@ async def execute_tool_call(form_data, metadata, event_caller, tool_call):
                     },
                 ) from error
             durable_runtime = None
-        result = {'error': str(error)}
+        result = {'error': error_message or type(error).__name__}
     finally:
         tool_call['ended_at'] = time.time()
         tool_call['duration'] = time.perf_counter() - started

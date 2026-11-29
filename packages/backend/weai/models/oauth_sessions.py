@@ -7,6 +7,7 @@ from typing import List, Optional
 
 from cryptography.fernet import Fernet
 from weai.env import OAUTH_SESSION_TOKEN_ENCRYPTION_KEY
+from weai.integrations.google_workspace.registry import PROVIDER as WORKSPACE_PROVIDER, configured_official_connection
 from weai.internal.db import Base, get_async_db_context
 from weai.utils.json_codec import JSONCodec
 from pydantic import BaseModel, ConfigDict
@@ -97,6 +98,10 @@ class OAuthSessionTable:
             log.error(f'Error decrypting tokens: {type(e).__name__}: {e}')
             raise
 
+    def _read_session_token(self, session):
+        # The Workspace service is the sole consumer of its encrypted refresh credential.
+        return {} if session.provider == WORKSPACE_PROVIDER else self._decrypt_token(session.token)
+
     async def create_session(
         self,
         user_id: str,
@@ -156,7 +161,7 @@ class OAuthSessionTable:
                         id=session.id,
                         user_id=session.user_id,
                         provider=session.provider,
-                        token=self._decrypt_token(session.token),
+                        token=self._read_session_token(session),
                         expires_at=session.expires_at,
                         created_at=session.created_at,
                         updated_at=session.updated_at,
@@ -180,7 +185,7 @@ class OAuthSessionTable:
                         id=session.id,
                         user_id=session.user_id,
                         provider=session.provider,
-                        token=self._decrypt_token(session.token),
+                        token=self._read_session_token(session),
                         expires_at=session.expires_at,
                         created_at=session.created_at,
                         updated_at=session.updated_at,
@@ -208,7 +213,7 @@ class OAuthSessionTable:
                         id=session.id,
                         user_id=session.user_id,
                         provider=session.provider,
-                        token=self._decrypt_token(session.token),
+                        token=self._read_session_token(session),
                         expires_at=session.expires_at,
                         created_at=session.created_at,
                         updated_at=session.updated_at,
@@ -234,7 +239,7 @@ class OAuthSessionTable:
                                 id=session.id,
                                 user_id=session.user_id,
                                 provider=session.provider,
-                                token=self._decrypt_token(session.token),
+                                token=self._read_session_token(session),
                                 expires_at=session.expires_at,
                                 created_at=session.created_at,
                                 updated_at=session.updated_at,
@@ -316,6 +321,11 @@ class OAuthSessionTable:
         self, user_id: str, provider: str, db: Optional[AsyncSession] = None
     ) -> bool:
         """Delete all OAuth sessions for a specific user and provider"""
+        if provider == WORKSPACE_PROVIDER or await configured_official_connection(provider):
+            from weai.integrations.google_workspace import get_google_workspace_service
+
+            await get_google_workspace_service().disconnect(user_id)
+            return True
         try:
             async with get_async_db_context(db) as db:
                 result = await db.execute(delete(OAuthSession).filter_by(user_id=user_id, provider=provider))

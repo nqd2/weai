@@ -1,5 +1,7 @@
 import { WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';
 
+declare const gapi: { load: (module: string, callback: () => void) => void };
+
 export interface PickedDriveFile {
 	id: string;
 	name: string;
@@ -10,142 +12,57 @@ export interface PickedDriveFile {
 const DEFAULT_MIME_TYPES =
 	'application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.google-apps.document,application/vnd.google-apps.spreadsheet,application/vnd.google-apps.presentation';
 
-// Google Drive Picker API configuration
-let API_KEY = '';
-let CLIENT_ID = '';
-
-// Function to fetch credentials from backend config
-async function getCredentials() {
-	const response = await fetch(`${WEAI_BASE_URL}/api/config`, { credentials: 'include' });
-	if (!response.ok) {
-		throw new Error('Failed to fetch Google Drive credentials');
-	}
-	const config = await response.json();
-	API_KEY = config.google_drive?.api_key;
-	CLIENT_ID = config.google_drive?.client_id;
-
-	if (!API_KEY || !CLIENT_ID) {
-		throw new Error('Google Drive API credentials not configured');
-	}
+export class GoogleDriveConnectionError extends Error {
+	readonly code = 'reconnect_required';
+	constructor(message = 'Connect Google Drive before choosing a file.') { super(message); }
 }
-const SCOPE = ['https://www.googleapis.com/auth/drive.file'];
 
-// Validate required credentials
-const validateCredentials = () => {
-	if (!API_KEY || !CLIENT_ID) {
-		throw new Error('Google Drive API credentials not configured');
-	}
-	if (API_KEY === '' || CLIENT_ID === '') {
-		throw new Error('Please configure valid Google Drive API credentials');
-	}
-};
-
-let pickerApiLoaded = false;
-let oauthToken: string | null = null;
-let initialized = false;
-
-export const loadGoogleDriveApi = () => {
-	return new Promise((resolve, reject) => {
-		if (typeof gapi === 'undefined') {
+// Only public configuration may be cached. Every Picker session resolves the
+// authenticated user's current server-side connection; no browser OAuth client.
+let pickerApiLoading: Promise<void> | undefined;
+export const loadGoogleDriveApi = (): Promise<void> => {
+	if (!pickerApiLoading) {
+		pickerApiLoading = new Promise<void>((resolve, reject) => {
+			const ready = () => gapi.load('picker', () => resolve());
+			if (typeof gapi !== 'undefined') { ready(); return; }
 			const script = document.createElement('script');
 			script.src = 'https://apis.google.com/js/api.js';
-			script.onload = () => {
-				gapi.load('picker', () => {
-					pickerApiLoaded = true;
-					resolve(true);
-				});
-			};
-			script.onerror = reject;
+			script.onload = ready;
+			script.onerror = () => reject(new Error('Unable to load Google Picker.'));
 			document.body.appendChild(script);
-		} else {
-			gapi.load('picker', () => {
-				pickerApiLoaded = true;
-				resolve(true);
-			});
-		}
+		}).catch((error) => { pickerApiLoading = undefined; throw error; });
+	}
+	return pickerApiLoading;
+};
+
+const pickerCredentials = async () => {
+	const principal = localStorage.token;
+	if (!principal) throw new GoogleDriveConnectionError();
+	const response = await fetch(`${WEAI_API_BASE_URL}/agent-runtime/drive/picker-token`, {
+		headers: { Authorization: `Bearer ${principal}` }, credentials: 'include'
 	});
-};
-
-export const loadGoogleAuthApi = () => {
-	return new Promise((resolve, reject) => {
-		if (typeof google === 'undefined') {
-			const script = document.createElement('script');
-			script.src = 'https://accounts.google.com/gsi/client';
-			script.onload = resolve;
-			script.onerror = reject;
-			document.body.appendChild(script);
-		} else {
-			resolve(true);
-		}
-	});
-};
-
-export const getAuthToken = async (): Promise<string> => {
-	if (!oauthToken) {
-		return new Promise<string>((resolve, reject) => {
-			const tokenClient = google.accounts.oauth2.initTokenClient({
-				client_id: CLIENT_ID,
-				scope: SCOPE.join(' '),
-				callback: (response: any) => {
-					if (response.access_token) {
-						oauthToken = response.access_token as string;
-						resolve(oauthToken);
-					} else {
-						reject(new Error('Failed to get access token'));
-					}
-				},
-				error_callback: (error: any) => {
-					reject(new Error(error.message || 'OAuth error occurred'));
-				}
-			});
-			tokenClient.requestAccessToken();
-		});
+	if (!response.ok) throw new GoogleDriveConnectionError();
+	const grant = await response.json();
+	if (!grant.connected || !grant.access_token || !Number.isFinite(grant.expires_at) || grant.expires_at * 1000 <= Date.now() + 5000) {
+		throw new GoogleDriveConnectionError();
 	}
-	return oauthToken;
-};
-
-const initialize = async () => {
-	if (!initialized) {
-		await getCredentials();
-		validateCredentials();
-		await Promise.all([loadGoogleDriveApi(), loadGoogleAuthApi()]);
-		initialized = true;
+	const configResponse = await fetch(`${WEAI_BASE_URL}/api/config`, { credentials: 'include' });
+	if (!configResponse.ok) throw new Error('Unable to load Google Picker configuration.');
+	const config = (await configResponse.json()).google_drive;
+	if (!config?.api_key || !/^\d+$/.test(String(config?.app_id ?? ''))) {
+		throw new Error('Google Picker API key and project number must be configured.');
 	}
-};
-
-const resolvePickerToken = async (explicitToken?: string | null): Promise<string> => {
-	if (explicitToken) {
-		return explicitToken;
-	}
-	if (typeof localStorage !== 'undefined' && localStorage.token) {
-		try {
-			const res = await fetch(`${WEAI_API_BASE_URL}/agent-runtime/drive/picker-token`, {
-				headers: { Authorization: `Bearer ${localStorage.token}` }
-			});
-			if (res.ok) {
-				const data = await res.json();
-				if (data?.access_token) {
-					return data.access_token;
-				}
-			}
-		} catch {
-			// Fall back to GIS browser token client.
-		}
-	}
-	const token = await getAuthToken();
-	if (!token) {
-		throw new Error('Unable to get OAuth token');
-	}
-	return token;
+	if (localStorage.token !== principal) throw new GoogleDriveConnectionError('Your account changed. Open Google Picker again.');
+	return { token: grant.access_token as string, apiKey: config.api_key as string, appId: String(config.app_id), principal };
 };
 
 const openPickerSession = async (options?: {
-	oauthToken?: string | null;
 	multiselect?: boolean;
 	mimeTypes?: string;
 }): Promise<{ token: string; docs: any[] } | null> => {
-	await initialize();
-	const token = await resolvePickerToken(options?.oauthToken);
+	const { token, apiKey, appId, principal } = await pickerCredentials();
+	await loadGoogleDriveApi();
+	if (localStorage.token !== principal) throw new GoogleDriveConnectionError();
 
 	return new Promise((resolve, reject) => {
 		try {
@@ -163,11 +80,12 @@ const openPickerSession = async (options?: {
 						.setMimeTypes(options?.mimeTypes ?? DEFAULT_MIME_TYPES)
 				)
 				.setOAuthToken(token)
-				.setDeveloperKey(API_KEY)
+				.setDeveloperKey(apiKey)
 				// drive.file only grants access to picked files when the picker knows the project number
-				.setAppId(CLIENT_ID.split('-')[0])
+				.setAppId(appId)
 				.setOrigin(window.location.origin)
 				.setCallback((data: any) => {
+					if (localStorage.token !== principal) { reject(new GoogleDriveConnectionError()); return; }
 					if (data[google.picker.Response.ACTION] === google.picker.Action.PICKED) {
 						resolve({
 							token,
@@ -186,7 +104,6 @@ const openPickerSession = async (options?: {
 };
 
 export const pickDriveFiles = async (options?: {
-	oauthToken?: string | null;
 	multiselect?: boolean;
 	mimeTypes?: string;
 }): Promise<PickedDriveFile[] | null> => {
@@ -200,62 +117,4 @@ export const pickDriveFiles = async (options?: {
 		mimeType: doc[google.picker.Document.MIME_TYPE] ?? '',
 		url: doc[google.picker.Document.URL] ?? ''
 	}));
-};
-
-export const createPicker = async () => {
-	try {
-		const session = await openPickerSession({ multiselect: true });
-		if (!session || session.docs.length === 0) {
-			return null;
-		}
-		const { token, docs } = session;
-		const doc = docs[0];
-		const fileId = doc[google.picker.Document.ID];
-		const fileName = doc[google.picker.Document.NAME];
-
-		if (!fileId || !fileName) {
-			throw new Error('Required file details missing');
-		}
-
-		const mimeType = doc[google.picker.Document.MIME_TYPE];
-		let downloadUrl: string;
-		if (mimeType.includes('google-apps')) {
-			let exportFormat = 'application/pdf';
-			if (mimeType.includes('document')) {
-				exportFormat = 'text/plain';
-			} else if (mimeType.includes('spreadsheet')) {
-				exportFormat = 'text/csv';
-			} else if (mimeType.includes('presentation')) {
-				exportFormat = 'text/plain';
-			}
-			downloadUrl = `https://www.googleapis.com/drive/v3/files/${fileId}/export?mimeType=${encodeURIComponent(exportFormat)}`;
-		} else {
-			downloadUrl = `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`;
-		}
-
-		const response = await fetch(downloadUrl, {
-			headers: {
-				Authorization: `Bearer ${token}`,
-				Accept: '*/*'
-			}
-		});
-		if (!response.ok) {
-			const errorText = await response.text();
-			throw new Error(`Failed to download file (${response.status}): ${errorText}`);
-		}
-
-		return {
-			id: fileId,
-			name: fileName,
-			url: downloadUrl,
-			blob: await response.blob(),
-			headers: {
-				Authorization: `Bearer ${token}`,
-				Accept: '*/*'
-			}
-		};
-	} catch (error) {
-		console.error('Google Drive Picker error:', error);
-		throw error;
-	}
 };

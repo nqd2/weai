@@ -76,8 +76,8 @@ async def test_bootstrap_v2_database_creates_all_tables_and_seeds(disposable_pg_
 
     summary = await bootstrap_v2_database(config)
 
-    assert summary["tables_created"] == 104
-    assert get_v2_current_revision(schema_url) == "0006_ar_model_tiers"
+    assert summary["tables_created"] == 105
+    assert get_v2_current_revision(schema_url) == "0008_workspace_documents"
     assert summary["environment_id"] == "development"
     assert summary["admin_email"] == "testadmin@hermes.test"
     assert len(summary["roles_seeded"]) == 4
@@ -96,7 +96,7 @@ async def test_bootstrap_v2_database_creates_all_tables_and_seeds(disposable_pg_
                 )
             ).all()
             ar_tables = [t for t in tables if t.startswith("ar_")]
-            assert len(ar_tables) == 104
+            assert len(ar_tables) == 105
 
             # 2. Verify roles
             roles = (await conn.scalars(text("SELECT name FROM ar_roles ORDER BY name"))).all()
@@ -171,7 +171,7 @@ def test_alembic_v2_migrations_upgrade_and_downgrade(disposable_pg_schema):
 
     run_v2_migrations(schema_url, "head")
 
-    assert get_v2_current_revision(schema_url) == "0006_ar_model_tiers"
+    assert get_v2_current_revision(schema_url) == "0008_workspace_documents"
     assert check_v2_migrations_up_to_date(schema_url) is True
 
     from sqlalchemy import create_engine
@@ -196,6 +196,34 @@ def test_alembic_v2_migrations_upgrade_and_downgrade(disposable_pg_schema):
     assert check_v2_migrations_up_to_date(schema_url) is False
 
 
+@pytest.mark.asyncio
+async def test_workspace_document_migration_blocks_historical_jobs_and_roundtrips_frozen_binding(disposable_pg_schema):
+    from weai.documents.models import SyncJob
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    schema_url, _ = disposable_pg_schema
+    run_v2_migrations(schema_url, '0007_google_workspace')
+    engine = create_async_engine(schema_url)
+    try:
+        async with engine.begin() as c:
+            await c.execute(text("INSERT INTO ar_document (id,owner_id,filename,mime_type,description_status,description_attempts,description_next_attempt_at,current_revision,created_at) VALUES ('doc','actor','report.docx','application/test','pending',0,now(),1,now())"))
+            await c.execute(text("INSERT INTO ar_revision (id,document_id,number,object_key,sha256,size,created_at) VALUES ('rev','doc',1,'object','digest',1,now())"))
+            await c.execute(text("INSERT INTO ar_sync_job (id,document_id,revision_id,status,attempts,next_attempt_at,created_at) VALUES ('job','doc','rev','pending',0,now(),now())"))
+        run_v2_migrations(schema_url, 'head')
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        binding = {'actor_user_id': 'actor', 'connection_id': 'grant', 'generation': 1, 'file_id': 'google-file'}
+        async with sessions() as db:
+            job = await db.get(SyncJob, 'job')
+            assert job.status == 'blocked'
+            assert job.workspace_binding is None
+            job.workspace_binding = binding
+            await db.commit()
+        async with sessions() as db:
+            assert (await db.get(SyncJob, 'job')).workspace_binding == binding
+    finally:
+        await engine.dispose()
+
+
 def test_v2_migration_does_not_create_retired_weai_tables(disposable_pg_schema):
     """A fresh release database must contain only supported product tables."""
     schema_url, schema_name = disposable_pg_schema
@@ -217,14 +245,14 @@ def test_v2_migration_does_not_create_retired_weai_tables(disposable_pg_schema):
         "ar_agent_session", "ar_agent_turn", "ar_agent_event",
         "ar_ow_user", "ar_ow_auth", "ar_ow_chat", "ar_ow_model",
     } <= tables
-    assert sum(name.startswith("ar_") for name in tables) == 104
+    assert sum(name.startswith("ar_") for name in tables) == 105
     assert not tables.intersection({
         "ar_ow_app", "ar_ow_automation", "ar_ow_automation_run",
         "ar_ow_calendar", "ar_ow_calendar_event", "ar_ow_calendar_event_attendee",
         "ar_ow_channel", "ar_ow_channel_file", "ar_ow_channel_member",
         "ar_ow_channel_webhook", "ar_ow_comment", "ar_ow_comment_reaction",
         "ar_ow_function", "ar_ow_function_history", "ar_ow_note",
-        "ar_ow_pinned_note", "ar_ow_shared_chat",
+        "ar_ow_pinned_note", "ar_ow_shared_chat", "ar_drive_credential",
     })
 
 

@@ -15,7 +15,6 @@ from weai.documents.drive import DriveClient, DriveError, sheet_range
 from weai.documents.models import (
     Document,
     DocumentChunk,
-    DriveCredential,
     Folder,
     Preview,
     ResourceIndexJob,
@@ -25,7 +24,6 @@ from weai.documents.models import (
     SyncJob,
     now,
 )
-from weai.documents.oauth import save_refresh_token
 from weai.documents.service import commit_preview, create_document, create_preview, owned_document
 
 
@@ -41,43 +39,15 @@ class MemoryStore:
 
 
 @pytest.mark.asyncio
-async def test_native_sheets_uses_quoted_ranges_and_literal_values():
-    assert sheet_range("Sales team's 2024", 'A1') == "'Sales team''s 2024'!A1"
+async def test_native_rest_write_path_is_retired():
     client = DriveClient('fake-token')
-    calls = []
-
-    async def request(method, url, **kwargs):
-        calls.append((method, url, kwargs))
-
-    client.request = request
     try:
-        await client.apply_native('sheet-id', 'application/vnd.google-apps.spreadsheet', [
-            {'op': 'set_cell', 'sheet': 'Sales 2024', 'cell': 'A1', 'value': '00123'},
-            {'op': 'append_row', 'sheet': 'Sales 2024', 'values': ['00456']},
-        ])
+        for mime in ('document', 'spreadsheet', 'presentation'):
+            with pytest.raises(DriveError, match='Revision Service MCP bridge'):
+                await client.apply_native('file-id', 'application/vnd.google-apps.' + mime,
+                                          [{'op': 'append_paragraph', 'text': 'Unsafe'}], 'rev-1')
     finally:
         await client.close()
-    assert "'Sales 2024'!A1" in calls[0][1]
-    assert "'Sales 2024'!A:ZZ" in calls[1][1]
-    assert all(call[2]['params']['valueInputOption'] == 'RAW' for call in calls)
-
-
-@pytest.mark.asyncio
-async def test_native_docs_write_requires_expected_revision():
-    client = DriveClient('fake-token')
-    calls = []
-
-    async def request(method, url, **kwargs):
-        calls.append((method, url, kwargs))
-
-    client.request = request
-    try:
-        await client.apply_native('doc-id', 'application/vnd.google-apps.document', [
-            {'op': 'append_paragraph', 'text': 'Hello'},
-        ], expected_revision='revision-1')
-    finally:
-        await client.close()
-    assert calls[0][2]['json']['writeControl'] == {'requiredRevisionId': 'revision-1'}
 
 
 @pytest.mark.asyncio
@@ -117,7 +87,7 @@ async def test_preview_commit_is_idempotent_and_owned():
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
     async with engine.begin() as connection:
         await connection.run_sync(lambda sync: Document.metadata.create_all(
-            sync, tables=[Folder.__table__, Document.__table__, Revision.__table__, RevisionApproval.__table__, RevisionOutbox.__table__, ResourceIndexJob.__table__, DocumentChunk.__table__, Preview.__table__, SyncJob.__table__, DriveCredential.__table__]))
+            sync, tables=[Folder.__table__, Document.__table__, Revision.__table__, RevisionApproval.__table__, RevisionOutbox.__table__, ResourceIndexJob.__table__, DocumentChunk.__table__, Preview.__table__, SyncJob.__table__]))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     store = MemoryStore()
     from io import BytesIO
@@ -158,78 +128,26 @@ async def test_preview_commit_is_idempotent_and_owned():
         ).order_by(ResourceIndexJob.revision))).scalars().all())
         assert [(item.revision, item.status) for item in index_jobs] == [(1, 'pending'), (2, 'pending')]
 
-        doc.drive_file_id = 'drive-file-1'
-        await db.commit()
-        preview = await create_preview(db, doc, 'owner', [{'op': 'replace_text', 'find': 'After', 'replace': 'Synced'}])
-        await build_preview(db, store, preview)
-        approval = {'base_revision': preview.base_revision, 'base_sha256': preview.base_sha256,
-                    'artifact_sha256': preview.artifact_sha256, 'patch_hash': preview.patch_hash}
-        _, drive_job = await commit_preview(db, store, 'owner', preview.id, approval=approval)
-        assert drive_job is not None and drive_job.status == 'pending'
-        assert len((await db.execute(select(SyncJob))).scalars().all()) == 1
-        assert len((await db.execute(select(ResourceIndexJob).where(
-            ResourceIndexJob.document_id == doc.id,
-        ))).scalars().all()) == 3
     await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_drive_refresh_tokens_are_encrypted_per_user(monkeypatch):
-    monkeypatch.setenv('AGENT_RUNTIME_TOKEN_ENCRYPTION_KEY', 'test-only-key')
+async def test_historical_unbound_sync_jobs_fail_closed_without_an_owner_token(monkeypatch):
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
-    async with engine.begin() as connection:
-        await connection.run_sync(lambda sync: DriveCredential.__table__.create(sync))
+    async with engine.begin() as c:
+        await c.run_sync(lambda s: Document.metadata.create_all(s, tables=[Document.__table__, Revision.__table__, SyncJob.__table__]))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions() as db:
-        await save_refresh_token(db, 'alice', 'alice-refresh-token')
-        await save_refresh_token(db, 'bob', 'bob-refresh-token')
-        credentials = (await db.execute(select(DriveCredential))).scalars().all()
-        assert {credential.user_id for credential in credentials} == {'alice', 'bob'}
-        assert all(b'refresh-token' not in credential.encrypted_refresh_token for credential in credentials)
-        assert credentials[0].encrypted_refresh_token != credentials[1].encrypted_refresh_token
-    await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_drive_version_conflict_keeps_internal_revision(monkeypatch):
-    engine = create_async_engine('sqlite+aiosqlite:///:memory:')
-    async with engine.begin() as connection:
-        await connection.run_sync(lambda sync: Document.metadata.create_all(
-            sync, tables=[Document.__table__, Revision.__table__, DocumentChunk.__table__, Preview.__table__, SyncJob.__table__, DriveCredential.__table__]))
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    doc_id, revision_id, job_id = str(uuid4()), str(uuid4()), str(uuid4())
-    async with sessions() as db:
-        db.add(Document(id=doc_id, owner_id='owner', filename='test.docx', mime_type='application/test',
-                        current_revision=2, drive_file_id='drive-123', drive_mime_type='application/test', drive_version='1'))
-        db.add(Revision(id=revision_id, document_id=doc_id, number=2, object_key='test',
-                        sha256=hashlib.sha256(b'changed').hexdigest(), size=7))
-        db.add(SyncJob(id=job_id, document_id=doc_id, revision_id=revision_id, status='processing', attempts=1))
+        db.add(Document(id='doc', owner_id='owner', filename='report.docx', mime_type='application/test', current_revision=2))
+        db.add(Revision(id='revision', document_id='doc', number=2, object_key='unused', sha256='x', size=1))
+        db.add(SyncJob(id='job', document_id='doc', revision_id='revision', status='pending'))
         await db.commit()
-
-    async def token_for(db, user_id):
-        return 'fake-token'
-
-    class FakeGateway:
-        async def call(self, route, **kwargs):
-            if route == 'metadata':
-                return {'id': 'drive-123', 'version': '2', 'capabilities': {'canEdit': True}}
-            if route == 'download':
-                return {'content_b64': base64.b64encode(b'collaborator changed').decode()}
-            raise AssertionError('Drive write must not occur after a version conflict')
-
-    store = MemoryStore()
-    store.objects['test'] = b'changed'
     monkeypatch.setattr(worker, 'AsyncSessionLocal', sessions)
-    monkeypatch.setattr(worker, 'access_token_for', token_for)
-    monkeypatch.setattr(worker, 'Gateway', FakeGateway)
-    monkeypatch.setattr(worker, 'ObjectStore', lambda: store)
-    await worker.process_sync(job_id)
+    await worker.process_sync('job')
     async with sessions() as db:
-        job = (await db.execute(select(SyncJob).where(SyncJob.id == job_id))).scalar_one()
-        revision = (await db.execute(select(Revision).where(Revision.id == revision_id))).scalar_one()
-        assert job.status == 'failed'
-        assert 'Drive conflict' in job.error
-        assert revision.size == 7
+        job = await db.get(SyncJob, 'job')
+        assert job.status == 'blocked'
+        assert 'no approving actor' in job.error
     await engine.dispose()
 
 
@@ -264,102 +182,4 @@ async def test_sync_jobs_wait_for_earlier_revision(monkeypatch):
         job.status = 'synced'
         await db.commit()
     assert await worker.claim_sync() == second_job
-    await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_drive_write_recovery_recognizes_uploaded_bytes(monkeypatch):
-    engine = create_async_engine('sqlite+aiosqlite:///:memory:')
-    async with engine.begin() as connection:
-        await connection.run_sync(lambda sync: Document.metadata.create_all(
-            sync, tables=[Document.__table__, Revision.__table__, DocumentChunk.__table__, SyncJob.__table__]))
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    doc_id, revision_id, job_id = str(uuid4()), str(uuid4()), str(uuid4())
-    async with sessions() as db:
-        db.add(Document(id=doc_id, owner_id='owner', filename='test.docx', mime_type='application/test',
-                        current_revision=2, drive_file_id='drive-123', drive_mime_type='application/test', drive_version='1'))
-        db.add(Revision(id=revision_id, document_id=doc_id, number=2, object_key='test',
-                        sha256=hashlib.sha256(b'changed').hexdigest(), size=7))
-        db.add(SyncJob(id=job_id, document_id=doc_id, revision_id=revision_id, status='processing', attempts=2))
-        await db.commit()
-
-    async def token_for(db, user_id):
-        return 'fake-token'
-
-    class FakeGateway:
-        async def call(self, route, **kwargs):
-            if route == 'metadata':
-                return {'id': 'drive-123', 'version': '2', 'capabilities': {'canEdit': True}}
-            if route == 'download':
-                return {'content_b64': base64.b64encode(b'changed').decode()}
-            raise AssertionError('Already uploaded content must not be written twice')
-
-    store = MemoryStore()
-    store.objects['test'] = b'changed'
-    monkeypatch.setattr(worker, 'AsyncSessionLocal', sessions)
-    monkeypatch.setattr(worker, 'access_token_for', token_for)
-    monkeypatch.setattr(worker, 'Gateway', FakeGateway)
-    monkeypatch.setattr(worker, 'ObjectStore', lambda: store)
-    await worker.process_sync(job_id)
-    async with sessions() as db:
-        doc = (await db.execute(select(Document).where(Document.id == doc_id))).scalar_one()
-        job = (await db.execute(select(SyncJob).where(SyncJob.id == job_id))).scalar_one()
-        assert doc.drive_version == '2' and job.status == 'synced'
-    await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_native_drive_sync_keeps_original_and_creates_office_companion(monkeypatch):
-    engine = create_async_engine('sqlite+aiosqlite:///:memory:')
-    async with engine.begin() as connection:
-        await connection.run_sync(lambda sync: Document.metadata.create_all(
-            sync, tables=[Document.__table__, Revision.__table__, DocumentChunk.__table__, Preview.__table__, SyncJob.__table__, DriveCredential.__table__]))
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    doc_id, revision_id, job_id = str(uuid4()), str(uuid4()), str(uuid4())
-    async with sessions() as db:
-        db.add(Document(id=doc_id, owner_id='owner', filename='report.docx', mime_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                        current_revision=2, drive_file_id='native-123',
-                        drive_mime_type='application/vnd.google-apps.document', drive_version='1'))
-        db.add(Revision(id=revision_id, document_id=doc_id, number=2, object_key='test',
-                        sha256=hashlib.sha256(b'changed').hexdigest(), size=7,
-                        operations=[{'op': 'replace_text', 'find': 'Before', 'replace': 'After'}]))
-        db.add(SyncJob(id=job_id, document_id=doc_id, revision_id=revision_id, status='processing', attempts=1))
-        await db.commit()
-
-    async def token_for(db, user_id):
-        assert user_id == 'owner'
-        return 'fake-token'
-
-    calls = []
-
-    class FakeGateway:
-        async def call(self, route, **kwargs):
-            calls.append((route, kwargs))
-            if route == 'metadata':
-                return {'id': 'native-123', 'version': '1' if len([x for x in calls if x[0] == 'metadata']) <= 2 else '2',
-                        'capabilities': {'canEdit': True}, 'parents': ['folder-1']}
-            if route == 'native-revision':
-                return {'revision_id': 'docs-revision-1'}
-            if route == 'upload':
-                return {'id': 'office-999'}
-            if route == 'find-created':
-                return {'file': None}
-            if route == 'apply-native':
-                return {'status': 'ok'}
-            raise AssertionError(route)
-
-    store = MemoryStore()
-    store.objects['test'] = b'changed'
-    monkeypatch.setattr(worker, 'AsyncSessionLocal', sessions)
-    monkeypatch.setattr(worker, 'access_token_for', token_for)
-    monkeypatch.setattr(worker, 'Gateway', FakeGateway)
-    monkeypatch.setattr(worker, 'ObjectStore', lambda: store)
-    await worker.process_sync(job_id)
-    async with sessions() as db:
-        doc = (await db.execute(select(Document).where(Document.id == doc_id))).scalar_one()
-        job = (await db.execute(select(SyncJob).where(SyncJob.id == job_id))).scalar_one()
-        assert (doc.drive_file_id, doc.office_companion_id, doc.drive_version) == ('native-123', 'office-999', '2')
-        assert job.status == 'synced'
-        assert [route for route, _ in calls] == ['metadata', 'native-revision', 'metadata', 'apply-native', 'find-created', 'upload', 'metadata']
-        assert next(kwargs['expected_revision'] for route, kwargs in calls if route == 'apply-native') == 'docs-revision-1'
     await engine.dispose()

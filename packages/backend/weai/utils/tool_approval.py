@@ -118,6 +118,26 @@ async def pause_for_tool_approval(
     result_call_ids = {
         item.get('call_id') for item in output if item.get('type') == 'function_call_output' and item.get('call_id')
     }
+    from weai.utils.mcp.google_workspace_policy import issue_proposal, valid_proposal
+    from weai.integrations.google_workspace import get_google_workspace_service
+    workspace_binding = None
+    for item in output:
+        tool = (metadata.get('tools') or {}).get(item.get('name'), {})
+        if (item.get('type') != 'function_call' or not tool.get('google_workspace_service')
+                or (item.get('call_id') or item.get('id')) in result_call_ids
+                or item.get('status') == 'rejected'):
+            continue
+        if valid_proposal(metadata.get('user_id'), chat_id, message_id, item):
+            continue
+        if item.get('workspace_proposal'):
+            raise HTTPException(status_code=409, detail='Workspace request changed or expired; regenerate it')
+        if workspace_binding is None:
+            workspace_binding = await get_google_workspace_service().get_access_token(metadata.get('user_id'))
+        item['workspace_target'] = {
+            'url': tool.get('mcp_url'), 'service': tool['google_workspace_service'],
+            'connection_id': workspace_binding['connection_id'], 'generation': workspace_binding['generation'],
+        }
+        item['workspace_proposal'] = issue_proposal(metadata.get('user_id'), chat_id, message_id, item)
     has_pending_approval = False
     for item in output:
         if item.get('type') == 'function_call' and not item.get('call_id') and item.get('id'):
@@ -177,6 +197,20 @@ async def resolve_tool_call_output(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
         )
+
+    from weai.integrations.google_workspace import official_google_service, get_google_workspace_service
+    workspace_targets = []
+    for connection in (await Config.get('tool_server.connections', []) or []) if form_data.action == 'approve' else []:
+        if service := official_google_service(connection):
+            workspace_targets.append((str((connection.get('info') or {}).get('id', '')), connection['url'], service))
+    workspace_binding = None
+    if form_data.action == 'approve' and workspace_targets:
+        # Resolve before acquiring the message lock; the credential authority
+        # owns its own transaction and current-principal checks.
+        try:
+            workspace_binding = await get_google_workspace_service().get_access_token(user.id)
+        except Exception:
+            pass
 
     async with Chats.edit_message_output(chat_id, message_id) as message:
         if not message:
@@ -247,6 +281,19 @@ async def resolve_tool_call_output(
                 )
             function_call['status'] = 'queued'
             function_call['approved'] = True
+            # Only this authenticated endpoint can mint a receipt accepted by
+            # official Workspace tools; a model/browser supplied boolean cannot.
+            from weai.utils.mcp.google_workspace_policy import issue_approval
+            if function_call.get('workspace_target'):
+                from weai.utils.mcp.google_workspace_policy import valid_proposal
+                target = function_call['workspace_target']
+                if not valid_proposal(user.id, chat_id, message_id, function_call):
+                    raise HTTPException(status_code=409, detail='Workspace request changed or expired; regenerate it')
+                if not workspace_binding or any(target.get(key) != workspace_binding[key] for key in ('connection_id', 'generation')):
+                    raise HTTPException(status_code=409, detail='Workspace connection changed; regenerate the request')
+                if not any(url == target.get('url') and service == target.get('service') for _, url, service in workspace_targets):
+                    raise HTTPException(status_code=409, detail='Workspace destination changed; regenerate the request')
+            function_call['workspace_approval'] = issue_approval(user.id, chat_id, message_id, function_call)
         elif form_data.action == 'reject':
             function_call['status'] = 'rejected'
             output.append(

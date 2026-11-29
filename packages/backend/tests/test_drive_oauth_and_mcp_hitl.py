@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from weai.documents import oauth as drive_oauth
 from weai.documents import routes as doc_routes
-from weai.documents.models import Base as DocumentsBase, DriveCredential
 from weai.utils.chat_runtime.tool_execution import (
     execute_tool_call,
     requires_mcp_tool_confirmation,
@@ -23,59 +22,12 @@ from weai.utils.chat_runtime.tool_resolution import (
 )
 
 
-def test_drive_oauth_defaults_to_drive_file_scope(monkeypatch):
-    monkeypatch.delenv('AGENT_RUNTIME_GOOGLE_SCOPES', raising=False)
-    monkeypatch.setenv('AGENT_RUNTIME_GOOGLE_CLIENT_ID', '990347055283-test.apps.googleusercontent.com')
-    monkeypatch.setenv('AGENT_RUNTIME_GOOGLE_REDIRECT_URI', 'http://127.0.0.1:8080/api/v1/agent-runtime/drive/callback')
-
-    assert drive_oauth.drive_scopes() == 'https://www.googleapis.com/auth/drive.file'
-    url = drive_oauth.authorization_url('state-123')
-    query = parse_qs(urlparse(url).query)
-    assert query['scope'] == ['https://www.googleapis.com/auth/drive.file']
-    assert query['access_type'] == ['offline']
-    assert query['prompt'] == ['consent']
-
-
 @pytest.mark.asyncio
-async def test_has_drive_credential_queries_real_drive_credential_table(monkeypatch):
-    monkeypatch.setenv('AGENT_RUNTIME_TOKEN_ENCRYPTION_KEY', 'test-encryption-secret')
-    engine = create_async_engine('sqlite+aiosqlite:///:memory:')
-    async with engine.begin() as conn:
-        await conn.run_sync(DocumentsBase.metadata.create_all, tables=[DriveCredential.__table__])
-
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with session_factory() as db:
-        assert await drive_oauth.has_drive_credential(db, 'user-1') is False
-        await drive_oauth.save_refresh_token(db, 'user-1', 'refresh-token-123')
-        assert await drive_oauth.has_drive_credential(db, 'user-1') is True
-        assert await drive_oauth.has_drive_credential(db, 'user-2') is False
-
-    await engine.dispose()
-
-
-def test_drive_callback_returns_to_workspace_documents_when_referer_present(monkeypatch):
-    from pathlib import Path
-    from weai import config as weai_config
-    from weai import env as weai_env
-
-    monkeypatch.setattr(weai_config, 'CORS_ALLOW_ORIGIN', ['http://127.0.0.1:5173'])
-    monkeypatch.setattr(weai_config, 'WEAI_URL', '')
-    monkeypatch.setattr(weai_env, 'FRONTEND_BUILD_DIR', Path('/nonexistent-frontend-build'))
-
-    request = SimpleNamespace(
-        headers={
-            'origin': 'http://127.0.0.1:5173',
-            'referer': 'http://127.0.0.1:5173/workspace/documents',
-        }
-    )
-    return_path = doc_routes._resolve_frontend_return_path(request)
-    assert return_path == '/workspace/documents'
-    assert (
-        doc_routes._drive_callback_redirect_url(
-            {'redirect_origin': 'http://127.0.0.1:5173', 'redirect_path': return_path}
-        )
-        == 'http://127.0.0.1:5173/workspace/documents?drive=connected'
-    )
+async def test_document_oauth_delegates_to_shared_user_authority(monkeypatch):
+    shared = SimpleNamespace(get_access_token=AsyncMock(return_value={'access_token': 'shared-token'}))
+    monkeypatch.setattr(drive_oauth, 'get_google_workspace_service', lambda: shared)
+    assert await drive_oauth.access_token_for(None, 'user-1') == 'shared-token'
+    shared.get_access_token.assert_awaited_once_with('user-1')
 
 
 def test_file_id_accepts_drive_urls_and_picker_file_ids():
@@ -88,16 +40,21 @@ def test_file_id_accepts_drive_urls_and_picker_file_ids():
 
 @pytest.mark.asyncio
 async def test_drive_status_and_picker_token_do_not_expose_refresh_token(monkeypatch):
+    import json
+    from weai.models.config import Config
     user = SimpleNamespace(id='user-1', role='user')
-    monkeypatch.setattr(doc_routes, 'has_drive_credential', AsyncMock(return_value=True))
-    monkeypatch.setattr(doc_routes, 'access_token_for', AsyncMock(return_value='short-lived-access-token'))
-
-    status_payload = await doc_routes.drive_status(user=user, db=SimpleNamespace())
-    assert status_payload == {'connected': True, 'scopes': ['https://www.googleapis.com/auth/drive.file']}
-
-    picker_payload = await doc_routes.drive_picker_token(user=user, db=SimpleNamespace())
-    assert picker_payload == {'connected': True, 'access_token': 'short-lived-access-token'}
-    assert 'refresh_token' not in picker_payload
+    shared = SimpleNamespace(
+        get_status=AsyncMock(return_value={'connected': True, 'scopes': ['https://www.googleapis.com/auth/drive.file']}),
+        get_access_token=AsyncMock(return_value={'access_token': 'short-lived-access-token', 'expires_at': 1234,
+                                                'account_email': 'user@example.test', 'refresh_token': 'never-expose'}))
+    monkeypatch.setattr(doc_routes, 'get_google_workspace_service', lambda: shared)
+    monkeypatch.setattr(Config, 'get', AsyncMock(return_value='990347055283'))
+    assert (await doc_routes.drive_status(user=user, db=None))['connected'] is True
+    response = await doc_routes.drive_picker_token(user=user, db=None)
+    payload = json.loads(response.body)
+    assert payload['access_token'] == 'short-lived-access-token'
+    assert 'refresh_token' not in payload
+    assert response.headers['cache-control'] == 'no-store'
 
 
 @pytest.mark.asyncio
@@ -236,3 +193,221 @@ async def test_mcp_hitl_confirmation_gate_blocks_mutating_tools_and_allows_reads
     assert len(confirmations) == 1
     assert confirmations[0]['type'] == 'confirmation'
     assert approved_result == [{'type': 'text', 'text': 'deleted'}]
+
+
+def test_build_drive_file_context_prompt_formats_and_deduplicates_picker_references():
+    from weai.utils.middleware import build_drive_file_context_prompt
+
+    assert build_drive_file_context_prompt([]) is None
+    assert build_drive_file_context_prompt([{'type': 'file', 'id': 'local-1', 'name': 'a.docx'}]) is None
+
+    prompt = build_drive_file_context_prompt([
+        {'type': 'file', 'id': 'local-1', 'name': 'local.docx'},
+        {
+            'type': 'drive_file',
+            'id': '1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY',
+            'drive_file_id': '1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY',
+            'name': '[BK Fintech] Nhân sự 2026',
+            'mime_type': 'application/vnd.google-apps.spreadsheet',
+            'url': 'https://docs.google.com/spreadsheets/d/1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY/edit',
+        },
+        {
+            'type': 'drive_file',
+            'id': '1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY',
+            'name': 'Duplicate should be ignored',
+        },
+    ])
+    assert prompt is not None
+    assert '[ATTACHED GOOGLE DRIVE FILES]' in prompt
+    assert 'file_id=1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY' in prompt
+    assert '[BK Fintech] Nhân sự 2026' in prompt
+    assert 'application/vnd.google-apps.spreadsheet' in prompt
+    assert 'Duplicate should be ignored' not in prompt
+    assert 'local.docx' not in prompt
+
+
+@pytest.mark.asyncio
+async def test_chat_completion_files_handler_skips_drive_file_references():
+    from weai.utils.chat_runtime.file_retrieval import chat_completion_files_handler
+
+    events = []
+
+    async def emitter(event):
+        events.append(event)
+
+    body = {
+        'messages': [{'role': 'user', 'content': 'Summarize this sheet'}],
+        'metadata': {
+            'files': [
+                {
+                    'type': 'drive_file',
+                    'id': '1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY',
+                    'drive_file_id': '1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY',
+                    'name': '[BK Fintech] Nhân sự 2026',
+                    'mime_type': 'application/vnd.google-apps.spreadsheet',
+                }
+            ]
+        },
+    }
+
+    returned_body, result = await chat_completion_files_handler(
+        request=None,  # type: ignore[arg-type]
+        body=body,
+        extra_params={'__event_emitter__': emitter},
+        user=None,  # type: ignore[arg-type]
+    )
+
+    assert returned_body is body
+    assert result == {'sources': []}
+    assert events == []
+
+
+@pytest.mark.asyncio
+async def test_mcp_is_error_returns_definite_error_to_model_instead_of_outcome_unknown(monkeypatch):
+    from fastapi import HTTPException
+    from weai.agent_runtime.runtime import AgentRuntime
+    from weai.utils.chat_runtime.tool_execution import execute_tool_call
+    from weai.utils.mcp.client import MCPClient, MCPToolExecutionError
+
+    # 1. MCPClient.normalize_tool_result raises MCPToolExecutionError on isError=True
+    with pytest.raises(MCPToolExecutionError, match='File cannot be exported'):
+        MCPClient.normalize_tool_result(
+            {'isError': True, 'content': [{'type': 'text', 'text': 'File cannot be exported'}]}
+        )
+
+    recorded_failures = []
+
+    class _FakeInvocation:
+        retry_safe = False
+        attempt_count = 1
+        result_data = None
+
+    class _FakeRuntime:
+        async def begin_tool_call(self, *args, **kwargs):
+            return _FakeInvocation(), True
+
+        async def record_tool_approval(self, *args, **kwargs):
+            return None
+
+        async def fail_tool_call(self, turn_id, call_id, error, *, attempt, uncertain):
+            recorded_failures.append((call_id, error, uncertain))
+
+        async def complete_tool_call(self, *args, **kwargs):
+            raise AssertionError('complete_tool_call must not run after failure')
+
+    monkeypatch.setattr(AgentRuntime, 'configured', classmethod(lambda cls: _FakeRuntime()))
+
+    async def mcp_explicit_error(**kwargs):
+        raise MCPToolExecutionError('Google Drive API returned 403 cannotExportFile')
+
+    async def mcp_transport_drop(**kwargs):
+        raise TimeoutError('upstream MCP timed out')
+
+    read_tool = {
+        'type': 'mcp',
+        'mcp_tool_name': 'read_file_content',
+        'annotations': {'readOnlyHint': True},
+        'callable': mcp_explicit_error,
+        'direct': False,
+        'spec': {'parameters': {'properties': {}}},
+    }
+    mutating_tool = {
+        'type': 'mcp',
+        'mcp_tool_name': 'update_file',
+        'annotations': {'readOnlyHint': False},
+        'callable': mcp_transport_drop,
+        'direct': False,
+        'spec': {'parameters': {'properties': {}}},
+    }
+
+    metadata = {
+        'chat_id': 'saved-chat-1',
+        'user_id': 'user-1',
+        'agent_turn_id': 'turn-1',
+        'agent_turn_attempt': 1,
+        'params': {'tool_approval_mode': 'full'},
+        'tools': {
+            'google-drive_read_file_content': read_tool,
+            'google-drive_update_file': mutating_tool,
+        },
+    }
+
+    # Explicit MCP isError=True is a definite failure (uncertain=False), returning the real error to the model.
+    _, result, *_ = await execute_tool_call(
+        {},
+        metadata,
+        None,
+        {
+            'call_id': 'call-read-1',
+            'name': 'google-drive_read_file_content',
+            'arguments': '{"fileId": "file-123"}',
+        },
+    )
+    assert result == {'error': 'Google Drive API returned 403 cannotExportFile'}
+    assert recorded_failures[-1] == (
+        'call-read-1',
+        {
+            'code': 'mcp_tool_error',
+            'error_type': 'MCPToolExecutionError',
+            'message': 'Google Drive API returned 403 cannotExportFile',
+        },
+        False,
+    )
+
+    # Unexpected transport failure on a mutating MCP tool MUST still quarantine as outcome_unknown.
+    async def approve_caller(_event):
+        return True
+
+    with pytest.raises(HTTPException) as exc_info:
+        await execute_tool_call(
+            {},
+            metadata,
+            approve_caller,
+            {
+                'call_id': 'call-write-1',
+                'name': 'google-drive_update_file',
+                'arguments': '{"fileId": "file-123"}',
+            },
+        )
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail['code'] == 'tool_outcome_unknown'
+    assert recorded_failures[-1][0] == 'call-write-1'
+    assert recorded_failures[-1][2] is True
+
+    # Deterministic 4xx HTTPException (e.g. 404 Document not found) is a definite failure, not outcome_unknown.
+    async def missing_doc(**kwargs):
+        raise HTTPException(status_code=404, detail='Document not found')
+
+    metadata['tools']['read_editable_document'] = {
+        'type': 'builtin',
+        'callable': missing_doc,
+        'direct': False,
+        'spec': {'parameters': {'properties': {}}},
+    }
+    _, not_found_result, *_ = await execute_tool_call(
+        {},
+        metadata,
+        None,
+        {
+            'call_id': 'call-read-404',
+            'name': 'read_editable_document',
+            'arguments': '{"document_id": "missing-id"}',
+        },
+    )
+    assert not_found_result == {'error': '404: Document not found'}
+    assert recorded_failures[-1][0] == 'call-read-404'
+    assert recorded_failures[-1][2] is False
+
+
+@pytest.mark.asyncio
+async def test_drive_picker_never_falls_back_to_independent_or_fuzzy_mcp_grants(monkeypatch):
+    import json
+    from weai.integrations.google_workspace import GoogleWorkspaceConnectionError
+    shared = SimpleNamespace(get_access_token=AsyncMock(side_effect=GoogleWorkspaceConnectionError(
+        'reconnect_required', 'Reconnect Workspace', 401)))
+    monkeypatch.setattr(doc_routes, 'get_google_workspace_service', lambda: shared)
+    legacy = SimpleNamespace(get_oauth_token=AsyncMock(return_value={'access_token': 'legacy-token'}))
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(oauth_client_manager=legacy)))
+    response = await doc_routes.drive_picker_token(request=request, user=SimpleNamespace(id='user-1'), db=None)
+    assert json.loads(response.body) == {'connected': False, 'access_token': None, 'reason': 'reconnect_required'}
+    legacy.get_oauth_token.assert_not_awaited()

@@ -469,6 +469,41 @@ async def _read_resource_evidence(owner_id, metadata, query):
     return await ResourceRequestPipeline(search_chat_files).read(owner_id, metadata, query)
 
 
+def build_drive_file_context_prompt(files: list[dict] | None) -> str | None:
+    """Build a bounded system prompt block listing Google Drive files selected via Picker."""
+    if not files:
+        return None
+    lines: list[str] = []
+    seen: set[str] = set()
+    for item in files:
+        if not isinstance(item, dict) or item.get('type') != 'drive_file':
+            continue
+        file_id = str(item.get('drive_file_id') or item.get('id') or '').strip()
+        if not file_id or file_id in seen:
+            continue
+        seen.add(file_id)
+        name = str(item.get('name') or file_id).strip().replace('\n', ' ')[:200]
+        mime_type = str(item.get('mime_type') or item.get('content_type') or '').strip().replace('\n', ' ')[:120]
+        url = str(item.get('url') or '').strip().replace('\n', ' ')[:300]
+        details = [f'file_id={file_id}']
+        if mime_type:
+            details.append(f'mime_type={mime_type}')
+        if url:
+            details.append(f'url={url}')
+        lines.append(f'- {name} ({", ".join(details)})')
+        if len(lines) >= 20:
+            break
+    if not lines:
+        return None
+    return (
+        '[ATTACHED GOOGLE DRIVE FILES]\n'
+        'The user explicitly selected the following Google Drive file(s) via Google Picker and granted '
+        'drive.file access to WeAI. Use the connected Google Drive MCP tools with these exact file_id '
+        'values to read, inspect, or edit them (mutating operations require user confirmation):\n'
+        + '\n'.join(lines)
+    )
+
+
 async def process_chat_payload(request, form_data, user, metadata, model):
     # Ensure chat_id is always a string — external API clients may omit it.
     if not isinstance(metadata.get('chat_id'), str):
@@ -953,6 +988,11 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         # files = [*files, *[{"type": "url", "url": url, "name": url} for url in urls]]
         # Remove duplicate files based on their content
         files = list({json.dumps(f, sort_keys=True): f for f in files}.values())
+        drive_context_prompt = build_drive_file_context_prompt(files)
+        if drive_context_prompt:
+            form_data['messages'] = add_or_update_system_message(
+                drive_context_prompt, form_data['messages'], append=True
+            )
 
     await prepare_resource_execution(request, metadata, prompt, user, model, Config.get)
     metadata.update(

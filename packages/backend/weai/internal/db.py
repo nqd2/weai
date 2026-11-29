@@ -272,6 +272,20 @@ def _make_async_url(url: str) -> str:
     return url
 
 
+def _postgres_connect_args(url: str) -> dict[str, Any]:
+    """Enable libpq TCP keepalives on PostgreSQL connections so NAT/Docker proxies do not silently drop idle sockets."""
+    if not _is_postgres_url(url):
+        return {}
+    existing_params = parse_qs(urlparse(url).query, keep_blank_values=True)
+    defaults = {
+        'keepalives': 1,
+        'keepalives_idle': 30,
+        'keepalives_interval': 10,
+        'keepalives_count': 3,
+    }
+    return {key: value for key, value in defaults.items() if key not in existing_params}
+
+
 def _json_codec_kwargs(kwargs: dict) -> dict:
     """Default an engine to JSONCodec for native ``JSON`` columns.
 
@@ -415,6 +429,8 @@ elif 'sqlite' in SQLALCHEMY_DATABASE_URL:
 
     event.listen(engine, 'connect', on_connect)
 else:
+    _sync_connect_args = _postgres_connect_args(SQLALCHEMY_DATABASE_URL)
+    _sync_extra_kwargs = {'connect_args': _sync_connect_args} if _sync_connect_args else {}
     if isinstance(DATABASE_POOL_SIZE, int):
         if DATABASE_POOL_SIZE > 0:
             engine = _create_engine(
@@ -425,11 +441,22 @@ else:
                 pool_recycle=DATABASE_POOL_RECYCLE,
                 pool_pre_ping=True,
                 poolclass=QueuePool,
+                **_sync_extra_kwargs,
             )
         else:
-            engine = _create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True, poolclass=NullPool)
+            engine = _create_engine(
+                SQLALCHEMY_DATABASE_URL,
+                pool_pre_ping=True,
+                poolclass=NullPool,
+                **_sync_extra_kwargs,
+            )
     else:
-        engine = _create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
+        engine = _create_engine(
+            SQLALCHEMY_DATABASE_URL,
+            pool_recycle=DATABASE_POOL_RECYCLE,
+            pool_pre_ping=True,
+            **_sync_extra_kwargs,
+        )
 
 enable_iam_token_auth(engine)
 
@@ -492,6 +519,8 @@ if 'sqlite' in ASYNC_SQLALCHEMY_DATABASE_URL:
         if isinstance(context.original_exception, asyncio.CancelledError):
             context.is_disconnect = False
 else:
+    _async_connect_args = _postgres_connect_args(ASYNC_SQLALCHEMY_DATABASE_URL)
+    _async_extra_kwargs = {'connect_args': _async_connect_args} if _async_connect_args else {}
     if isinstance(DATABASE_POOL_SIZE, int):
         if DATABASE_POOL_SIZE > 0:
             async_engine = _create_async_engine(
@@ -501,17 +530,21 @@ else:
                 pool_timeout=DATABASE_POOL_TIMEOUT,
                 pool_recycle=DATABASE_POOL_RECYCLE,
                 pool_pre_ping=True,
+                **_async_extra_kwargs,
             )
         else:
             async_engine = _create_async_engine(
                 ASYNC_SQLALCHEMY_DATABASE_URL,
                 pool_pre_ping=True,
                 poolclass=NullPool,
+                **_async_extra_kwargs,
             )
     else:
         async_engine = _create_async_engine(
             ASYNC_SQLALCHEMY_DATABASE_URL,
+            pool_recycle=DATABASE_POOL_RECYCLE,
             pool_pre_ping=True,
+            **_async_extra_kwargs,
         )
 
 enable_iam_token_auth(async_engine)

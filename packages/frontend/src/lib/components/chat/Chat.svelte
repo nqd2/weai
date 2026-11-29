@@ -14,8 +14,12 @@
 	import { executeChatSubmission } from './chatSubmissionExecutor';
 	import { createChatRequestQueueController } from './chatRequestQueueController';
 	import { createChatFileAskController } from './chatFileAskController';
-	import { buildChatRequestFiles } from './chatResourceManifest';
+	import {
+		buildChatRequestFiles,
+		hasDriveFileAttachment
+	} from './chatResourceManifest';
 	import { buildChatRequestMessages } from './chatRequestMessages';
+	import { workspaceToolIds, restoredOAuthToolIds } from '$lib/utils/google-workspace-tools';
 	import { buildChatRequestToolRouting } from './chatRequestToolRouting';
 	import {
 		buildChatRequestFeatures,
@@ -40,7 +44,7 @@
 	import { findPendingToolApproval } from './chatToolApproval';
 	import { createToolApprovalModeHandler } from './chatToolApprovalMode';
 	import { createChatTaskLifecycle } from './chatTaskLifecycle';
-	import { createChatDraftController, prepareChatInputDraft } from './chatDraftController';
+	import { createChatDraftController, prepareChatInputDraft, prepareOAuthChatInputDraft } from './chatDraftController';
 	import { fetchAndUploadDriveFile } from './chatDriveUpload';
 	import { createManualContextCompactionController } from './chatManualCompaction';
 	import { syncChatRoom as syncChatRoomWithController } from './chatSocketRoomSynchronizer';
@@ -345,7 +349,40 @@
 	$: embeddedHeaderTitle = embeddedTitle || $chatTitle || $i18n.t('Chat');
 
 	let selectedToolIds: string[] = [];
+	let autoEnabledDriveMcpForChatId = '';
+	const getChatDriveWorkspaceToolIds = (): string[] => {
+		if (!($tools?.length ?? 0) || !hasDriveFileAttachment(chatFiles, history?.messages)) {
+			return [];
+		}
+		return workspaceToolIds($tools, [
+			...chatFiles,
+			...Object.values(history?.messages ?? {}).flatMap((message: any) => message.files ?? [])
+		]);
+	};
+	$: if (
+		!settingDefaults &&
+		$chatId &&
+		autoEnabledDriveMcpForChatId !== $chatId &&
+		($tools?.length ?? 0) > 0 &&
+		hasDriveFileAttachment(chatFiles, history?.messages)
+	) {
+		const driveMcpToolIds = getChatDriveWorkspaceToolIds();
+		if (driveMcpToolIds.length > 0) {
+			const missingDriveTools = driveMcpToolIds.filter((id) => !selectedToolIds.includes(id));
+			if (missingDriveTools.length > 0) {
+				selectedToolIds = [...selectedToolIds, ...missingDriveTools];
+			}
+			autoEnabledDriveMcpForChatId = $chatId;
+		}
+	}
 	let selectedSkillIds: string[] = [];
+	const restoreOAuthSelection = () => {
+		const pending = sessionStorage.getItem('pendingOAuthToolId');
+		if (!pending) return;
+		selectedToolIds = restoredOAuthToolIds(selectedToolIds, pending, $tools ?? []);
+		sessionStorage.removeItem('pendingOAuthToolId');
+		sessionStorage.removeItem('oauthRedirectInProgressToolId');
+	};
 	let selectedFilterIds: string[] = [];
 	let pendingOAuthTools: {
 		id: string;
@@ -1130,6 +1167,13 @@
 			}
 			if (defaults.terminalId) defaults.codeInterpreterEnabled = false;
 			defaultsModelIds = modelIds;
+			const driveWorkspaceToolIds = !preserveSelections ? getChatDriveWorkspaceToolIds() : [];
+			if (driveWorkspaceToolIds.length > 0) {
+				defaults.selectedToolIds = [
+					...new Set([...(defaults.selectedToolIds ?? []), ...driveWorkspaceToolIds])
+				];
+				autoEnabledDriveMcpForChatId = $chatId;
+			}
 			({
 				selectedToolIds,
 				selectedSkillIds,
@@ -2631,13 +2675,7 @@
 		}
 
 		// Restore tool selection after OAuth redirect
-		const pendingToolId = sessionStorage.getItem('pendingOAuthToolId');
-		if (pendingToolId) {
-			sessionStorage.removeItem('pendingOAuthToolId');
-			if (!selectedToolIds.includes(pendingToolId)) {
-				selectedToolIds = [...selectedToolIds, pendingToolId];
-			}
-		}
+		restoreOAuthSelection();
 
 		loading = false;
 		await tick();
@@ -2861,6 +2899,7 @@
 
 				if (signal.aborted) return;
 				if (loading) {
+					let restoredPrompt: string | null = null;
 					try {
 						if (chatIdProp && !$temporaryChatEnabled) updateLastReadAt(chatIdProp);
 
@@ -2872,14 +2911,17 @@
 						const restored = await restoreChatInput(
 							sessionStorage.getItem(`chat-input${chatIdProp ? `-${chatIdProp}` : ''}`)
 						);
+						if (restored) restoredPrompt = prompt;
 						if (signal.aborted) return;
 						await setDefaults(restored);
 						if (signal.aborted) return;
+						restoreOAuthSelection();
 					} finally {
 						if (!signal.aborted) loading = false;
 					}
 					await tick();
 					if (signal.aborted) return;
+					if (restoredPrompt !== null) messageInput?.setText(restoredPrompt);
 					if (!$page.url.searchParams.has('message')) scrollToBottom();
 					messageInput?.focus({ preventScroll: true });
 				}
@@ -4382,8 +4424,12 @@
 	) => {
 		await tick();
 		saveSessionSelectedModels();
-		await saveDraft(draft, null, false);
-		initiateOAuthRedirect(tool);
+		try {
+			await draftController.saveForOAuth(prepareOAuthChatInputDraft({ ...draft, files }), getDraftChatId());
+			await initiateOAuthRedirect(tool);
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : String(error));
+		}
 	};
 
 	const clearDraft = draftController.clear;

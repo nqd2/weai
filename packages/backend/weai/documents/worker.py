@@ -12,13 +12,12 @@ from fastapi import HTTPException
 from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import aliased
 
-from weai.internal.db import AsyncSessionLocal
+from weai.internal.db import AsyncSessionLocal, lock_document_authorization
 
 from .drive import NATIVE_TO_OFFICE, DriveError, Gateway
 from .document_analysis_tasks import process_analysis_step
 from .edits import extract_text
-from .models import Document, Preview, ResourceIndexJob, ResourceTask, Revision, SyncJob, now
-from .oauth import access_token_for
+from .models import Document, Preview, ResourceIndexJob, ResourceTask, Revision, RevisionApproval, SyncJob, now
 from .resource_indexing import (
     MAX_INDEX_ATTEMPTS,
     enqueue_missing_resource_index_jobs,
@@ -82,6 +81,14 @@ async def claim_preview():
 
 
 async def claim_sync():
+    async with AsyncSessionLocal() as recovery_db:
+        uncertain = list(await recovery_db.scalars(select(SyncJob).where(
+            SyncJob.status == 'writing', SyncJob.next_attempt_at <= now()).with_for_update(skip_locked=True)))
+        for job in uncertain:
+            job.status = 'reconciliation_required'
+            job.error = 'Worker stopped after durable send intent; reconcile the external write before continuing.'
+        if uncertain:
+            await recovery_db.commit()
     earlier_job = aliased(SyncJob)
     earlier_revision = aliased(Revision)
     current_revision = aliased(Revision)
@@ -349,135 +356,76 @@ async def cleanup_abandoned_previews(retention_days: int = 7, limit: int = 100):
 
 
 async def process_sync(job_id: str):
+    from .google_workspace import authorize_service, call_native, native_write_arguments, parse_mcp_result, validate_binding
+    from .library import accessible_document
+    from .revision_integrity import compute_patch_hash
+
     async with AsyncSessionLocal() as db:
-        job = (await db.execute(select(SyncJob).where(SyncJob.id == job_id))).scalar_one()
-        doc = (await db.execute(select(Document).where(Document.id == job.document_id))).scalar_one()
-        revision = (await db.execute(select(Revision).where(Revision.id == job.revision_id))).scalar_one()
-        gateway = Gateway()
+        job = await db.scalar(select(SyncJob).where(SyncJob.id == job_id).with_for_update())
+        if job is None or job.status in {'synced', 'blocked', 'reconciliation_required'}:
+            return
+        if job.write_started_at is not None:
+            job.status = 'reconciliation_required'
+            job.error = 'External write may have occurred; reconcile before any further attempt.'
+            await db.commit()
+            return
         try:
-            token = await access_token_for(db, doc.owner_id)
+            binding = job.workspace_binding
+            if not isinstance(binding, dict) or not binding.get('actor_user_id'):
+                raise HTTPException(409, 'Historical sync has no approving actor; create a new preview.')
+            actor = binding['actor_user_id']
+            await lock_document_authorization(db, exclusive=False)
+            principal = await authorize_service(actor, binding.get('service'))
+            doc = await accessible_document(db, job.document_id, actor, 'write', lock=True, is_admin=principal.role == 'admin')
+            revision = await db.get(Revision, job.revision_id)
+            if revision is None or doc.current_revision != revision.number:
+                raise HTTPException(409, 'Local document revision changed before Google sync.')
+            preview = await db.get(Preview, revision.preview_id) if revision.preview_id else None
+            approval = await db.scalar(select(RevisionApproval).where(
+                RevisionApproval.preview_id == revision.preview_id, RevisionApproval.consumed_at.is_not(None)))
+            if (
+                preview is None or approval is None or approval.approver_id != actor
+                or preview.workspace_binding != binding or preview.operations != revision.operations
+                or preview.artifact_sha256 != revision.sha256
+                or approval.patch_hash != preview.patch_hash
+                or compute_patch_hash(base_revision=preview.base_revision, base_sha256=preview.base_sha256,
+                    operations=revision.operations, artifact_sha256=revision.sha256,
+                    workspace_binding=binding) != approval.patch_hash
+            ):
+                raise HTTPException(409, 'Google sync no longer matches the exact authoritative document approval.')
+            grant = await validate_binding(binding, actor, doc)
             content = await get_verified_revision_content(ObjectStore(), revision)
-            if doc.drive_file_id:
-                metadata = await gateway.call('metadata', access_token=token, file_id=doc.drive_file_id)
-                if not metadata.get('capabilities', {}).get('canEdit'):
-                    raise DriveError('User no longer has edit access to this Drive file')
-                if str(metadata['version']) != doc.drive_version:
-                    remote = base64.b64decode(
-                        (
-                            await gateway.call(
-                                'download', access_token=token, file_id=doc.drive_file_id, mime_type=doc.drive_mime_type
-                            )
-                        )['content_b64']
-                    )
-                    same = (
-                        _same_native_content(remote, content, doc.filename)
-                        if doc.drive_mime_type in NATIVE_TO_OFFICE
-                        else hashlib.sha256(remote).digest() == hashlib.sha256(content).digest()
-                    )
-                    if not same:
-                        raise DriveError(
-                            'Drive conflict: file changed since the last internal sync; reimport before retry'
-                        )
-                    if doc.drive_mime_type in NATIVE_TO_OFFICE:
-                        found = await gateway.call(
-                            'find-created', access_token=token, document_id=doc.id, role='office_companion'
-                        )
-                        companion = await gateway.call(
-                            'upload',
-                            access_token=token,
-                            name=doc.filename,
-                            mime_type=doc.mime_type,
-                            content_b64=base64.b64encode(content).decode(),
-                            file_id=found['file']['id'] if found['file'] else None,
-                            parents=metadata.get('parents'),
-                            app_properties={'ar_document_id': doc.id, 'ar_role': 'office_companion'},
-                        )
-                        doc.office_companion_id = companion['id']
-                    doc.drive_version = str(metadata['version'])
-                    job.status = 'synced'
-                    job.error = None
-                    await db.commit()
-                    return
-                if doc.drive_mime_type in NATIVE_TO_OFFICE:
-                    expected_revision = (
-                        await gateway.call(
-                            'native-revision',
-                            access_token=token,
-                            file_id=doc.drive_file_id,
-                            mime_type=doc.drive_mime_type,
-                        )
-                    )['revision_id']
-                    checked = await gateway.call('metadata', access_token=token, file_id=doc.drive_file_id)
-                    if str(checked['version']) != doc.drive_version:
-                        raise DriveError('Drive conflict: file changed before write; reimport before retry')
-                    if expected_revision is None:
-                        checked = await gateway.call('metadata', access_token=token, file_id=doc.drive_file_id)
-                        if str(checked['version']) != doc.drive_version:
-                            raise DriveError('Drive conflict: file changed before write; reimport before retry')
-                    await gateway.call(
-                        'apply-native',
-                        access_token=token,
-                        file_id=doc.drive_file_id,
-                        mime_type=doc.drive_mime_type,
-                        operations=revision.operations or [],
-                        expected_revision=expected_revision,
-                    )
-                    if not doc.office_companion_id:
-                        found = await gateway.call(
-                            'find-created', access_token=token, document_id=doc.id, role='office_companion'
-                        )
-                        if found['file']:
-                            doc.office_companion_id = found['file']['id']
-                    companion = await gateway.call(
-                        'upload',
-                        access_token=token,
-                        name=doc.filename,
-                        mime_type=doc.mime_type,
-                        content_b64=base64.b64encode(content).decode(),
-                        file_id=doc.office_companion_id,
-                        parents=metadata.get('parents'),
-                        app_properties={'ar_document_id': doc.id, 'ar_role': 'office_companion'},
-                    )
-                    doc.office_companion_id = companion['id']
-                else:
-                    checked = await gateway.call('metadata', access_token=token, file_id=doc.drive_file_id)
-                    if str(checked['version']) != doc.drive_version:
-                        raise DriveError('Drive conflict: file changed before write; reimport before retry')
-                    await gateway.call(
-                        'upload',
-                        access_token=token,
-                        name=doc.filename,
-                        mime_type=doc.mime_type,
-                        content_b64=base64.b64encode(content).decode(),
-                        file_id=doc.drive_file_id,
-                    )
-                latest = await gateway.call('metadata', access_token=token, file_id=doc.drive_file_id)
-                doc.drive_version = str(latest['version'])
+            native = binding['service'] != 'drive'
+            if native:
+                name, arguments = native_write_arguments(binding, revision.operations or [])
+            # Durable send intent: a crash/timeout after this point can never be blindly retried.
+            job.write_started_at = now()
+            job.status = 'writing'
+            job.next_attempt_at = now() + timedelta(minutes=5)
+            await db.commit()
+            # Reacquire current permission and connection lock at the external effect boundary.
+            await lock_document_authorization(db, exclusive=False)
+            principal = await authorize_service(actor, binding.get('service'))
+            doc = await accessible_document(db, job.document_id, actor, 'write', lock=True, is_admin=principal.role == 'admin')
+            if doc.current_revision != revision.number:
+                raise HTTPException(409, 'Local document revision changed before Google write.')
+            grant = await validate_binding(binding, actor, doc)
+            if native:
+                parse_mcp_result(await call_native(actor, binding['service'], name, arguments, grant['access_token'], expected_binding=binding))
             else:
-                found = await gateway.call('find-created', access_token=token, document_id=doc.id, role='source')
-                created = await gateway.call(
-                    'upload',
-                    access_token=token,
-                    name=doc.filename,
-                    mime_type=doc.mime_type,
-                    content_b64=base64.b64encode(content).decode(),
-                    file_id=found['file']['id'] if found['file'] else None,
-                    app_properties={'ar_document_id': doc.id, 'ar_role': 'source'},
-                )
-                doc.drive_file_id = created['id']
-                doc.drive_mime_type = doc.mime_type
-                doc.drive_version = str(
-                    (await gateway.call('metadata', access_token=token, file_id=doc.drive_file_id))['version']
-                )
+                await Gateway().call('upload', access_token=grant['access_token'], name=doc.filename,
+                                     mime_type=doc.mime_type, content_b64=base64.b64encode(content).decode(),
+                                     file_id=binding['file_id'])
+            # A failed post-write read is also uncertain: preserve the send intent for reconciliation.
+            latest = await Gateway().call('metadata', access_token=grant['access_token'], file_id=binding['file_id'])
+            doc.drive_version = str(latest['version'])
             job.status = 'synced'
             job.error = None
         except Exception as exc:
-            log.exception('Drive sync failed for %s', job_id)
-            job.status = 'failed'
-            job.error = str(exc)[:2000]
-            job.next_attempt_at = now() + timedelta(seconds=min(3600, 2 ** min(job.attempts, 10)))
-            if 'Drive conflict:' in job.error or 'no longer has edit access' in job.error:
-                job.attempts = 5
+            log.warning('Drive sync stopped for %s: %s', job_id, type(exc).__name__)
+            job.status = 'reconciliation_required' if job.write_started_at else 'blocked'
+            detail = exc.detail if isinstance(exc, HTTPException) else 'External write outcome is unknown; reconciliation required.'
+            job.error = str(detail)[:2000]
         await db.commit()
 
 

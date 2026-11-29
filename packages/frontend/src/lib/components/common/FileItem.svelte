@@ -88,7 +88,11 @@
 				class="size-10 shrink-0 flex justify-center items-center bg-gray-100/80 dark:bg-white/10 rounded-xl"
 			>
 				{#if !loading}
-					<MaterialFileIcon filename={decodeString(name)} className="size-6" />
+					<MaterialFileIcon
+						filename={decodeString(name)}
+						mimeType={item?.mime_type || item?.content_type}
+						className="size-6"
+					/>
 				{:else}
 					<Spinner />
 				{/if}
@@ -103,9 +107,11 @@
 								? $i18n.t('Note')
 								: type === 'chat'
 									? $i18n.t('Chat')
-									: type === 'file' || type === 'filesystem'
-										? $i18n.t('File')
-										: $i18n.t('Document')}
+									: type === 'drive_file'
+										? $i18n.t('Google Drive')
+										: type === 'file' || type === 'filesystem'
+											? $i18n.t('File')
+											: $i18n.t('Document')}
 						placement="top"
 					>
 						{#if type === 'collection'}
@@ -117,7 +123,11 @@
 						{:else if type === 'folder'}
 							<Folder className="size-3.5" />
 						{:else}
-							<MaterialFileIcon filename={decodeString(name)} className="size-4" />
+							<MaterialFileIcon
+								filename={decodeString(name)}
+								mimeType={item?.mime_type || item?.content_type}
+								className="size-4"
+							/>
 						{/if}
 					</Tooltip>
 				{:else}
@@ -139,6 +149,8 @@
 				>
 					{#if type === 'file' || type === 'filesystem'}
 						{$i18n.t('File')}
+					{:else if type === 'drive_file'}
+						{$i18n.t('Google Drive')}
 					{:else if type === 'note'}
 						{$i18n.t('Note')}
 					{:else if type === 'doc'}
@@ -167,8 +179,8 @@
 								{formatFileSize(size)}
 							</div>
 						{:else}
-							<div class="max-w-[35%] shrink-0 truncate text-[0.6875rem] capitalize text-gray-500">
-								{type}
+							<div class="max-w-[35%] shrink-0 truncate text-[0.6875rem] {type === 'drive_file' ? '' : 'capitalize'} text-gray-500">
+								{type === 'drive_file' ? $i18n.t('Google Drive') : type}
 							</div>
 						{/if}
 					</div>

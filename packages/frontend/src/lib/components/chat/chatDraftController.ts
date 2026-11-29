@@ -9,6 +9,19 @@ export function prepareChatInputDraft<T extends { files: any[] }>(input: T): T {
 	};
 }
 
+/** Explicit navigation preserves uploaded attachments, including images. */
+export function prepareOAuthChatInputDraft<T extends { files: any[] }>(input: T): T {
+	return { ...input, files: input.files.map((item) => {
+		const { file, user, access_grants, headers, ...reference } = item;
+		const stable = reference.id || reference.file_id || (reference.url && !reference.url.startsWith('blob:'));
+		if (reference.status === 'uploading' || reference.status === 'processing' ||
+			((reference.type === 'image' || (typeof File !== 'undefined' && file instanceof File)) && !stable)) {
+			throw new Error('Finish uploading attachments before connecting Google Drive. Your draft is still here.');
+		}
+		return reference;
+	}) };
+}
+
 export function createChatDraftController(storage: DraftStorage) {
 	let pendingWrite: ReturnType<typeof setTimeout> | null = null;
 
@@ -38,5 +51,12 @@ export function createChatDraftController(storage: DraftStorage) {
 		storage.removeItem(keyFor(chatId));
 	}
 
-	return { save, clear };
+	async function saveForOAuth(draft: { prompt: string | null }, chatId: string | null = null) {
+		cancelPendingWrite();
+		const serialized = JSON.stringify(draft);
+		if (serialized.length > 95_000) throw new Error('This draft is too large to preserve while connecting. Shorten it before continuing.');
+		storage.setItem(keyFor(chatId), serialized);
+	}
+
+	return { save, clear, saveForOAuth };
 }

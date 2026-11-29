@@ -1,23 +1,36 @@
 """
-Tool search: large tool schemas are left out of the provider `tools` array and listed by name in an
-`<available_tools>` system prompt block. `search_tools` returns the full definitions of matching tools,
-which the model invokes through `call_tool`. Discovery does not change the provider `tools` array.
+Codex-style deferred tool discovery: core tools stay loaded directly while MCP servers,
+external/OpenAPI connections, custom tools, terminal tools, and secondary builtins are
+deferred behind BM25 `search_tools` + provider-agnostic `call_tool`.
+
+Active deferred tool sources are listed concisely in `search_tools`'s own description
+(no system-prompt tool dump), and `search_tools` returns compacted schemas (<= 5KB) and
+bounded descriptions (<= 8KB + operation index + artifact spillover).
 """
+
+from __future__ import annotations
 
 import fnmatch
 import re
 import unicodedata
+from collections import OrderedDict
 
 import regex
 from weai.models.config import Config
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import add_or_update_system_message
+from weai.utils.tool_schema_compaction import extract_schema_property_names
 
 SEARCH_TOOL_NAME = 'search_tools'
 CALL_TOOL_NAME = 'call_tool'
 MANIFEST_DESCRIPTION_MAX_CHARS = 100
 MAX_SEARCH_COUNT = 20
 DEFAULT_SEARCH_COUNT = 5
+MAX_SOURCE_LINE_CHARS = 220
+MAX_SOURCE_LISTING_CHARS = 4_000
+# Safety valve when an admin explicitly disables chat.tool_search.enable but attached
+# tool schemas still threaten the 95,000-char request preparation budget.
+AUTO_TOOL_SCHEMA_BUDGET_CHARS = 68_000
+CORE_DIRECT_TOOLS = frozenset({'ask_user', 'read_agent_artifact'})
 RESOURCE_SUMMARY_TOOLS = {
     'list_editable_documents',
     'start_document_summary_task',
@@ -32,6 +45,18 @@ RESOURCE_DOCUMENT_TOOLS = RESOURCE_SUMMARY_TOOLS | {
     'publish_document_output', 'propose_document_edit', 'read_agent_artifact',
     'cancel_document_task', 'resume_document_task',
 }
+
+_BUILTIN_SOURCE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ('knowledge', ('knowledge',)),
+    ('memory', ('memory', 'memories')),
+    ('chats', ('chat',)),
+    ('tasks', ('task',)),
+    ('notes', ('note',)),
+    ('skills', ('skill',)),
+    ('workspace', ('workspace', 'editable_document', 'document_')),
+    ('web', ('web', 'fetch_url', 'search_web')),
+    ('media', ('image', 'audio', 'video')),
+)
 
 
 def _resource_summary_tools_required(metadata: dict) -> bool:
@@ -53,6 +78,7 @@ def _resource_summary_tools_required(metadata: dict) -> bool:
         and (metadata.get('params') or {}).get('function_calling') != 'legacy'
     )
 
+
 _MANIFEST_RE = re.compile(r'\n?<available_tools>\n.*?</available_tools>', re.DOTALL)
 
 
@@ -72,20 +98,162 @@ async def get_tool_search_config() -> dict | None:
     }
 
 
+def _resolve_tool_source(name: str, tool: dict) -> str:
+    """Return a clean, connection-agnostic source label for any tool entry in ``tools_dict``."""
+    tool_type = str(tool.get('type') or '').strip().lower()
+    if tool_type == 'mcp':
+        server_id = str(tool.get('mcp_server_id') or '').strip()
+        if server_id:
+            return server_id
+        return name.split('_', 1)[0] if '_' in name else 'mcp'
+
+    server = tool.get('server')
+    if isinstance(server, dict):
+        info = server.get('info') if isinstance(server.get('info'), dict) else {}
+        label = (
+            info.get('id')
+            or info.get('name')
+            or info.get('title')
+            or server.get('name')
+            or server.get('id')
+        )
+        if label:
+            return str(label).strip()
+    if tool_type == 'terminal':
+        return 'terminal'
+    if tool_type in {'external', 'direct'}:
+        raw_id = str(tool.get('tool_id') or '').strip()
+        if raw_id:
+            return raw_id.removeprefix('server:')
+        return tool_type
+
+    raw_tool_id = str(tool.get('tool_id') or '').strip()
+    if raw_tool_id and not raw_tool_id.startswith('builtin:'):
+        return raw_tool_id.removeprefix('server:')
+
+    lowered = name.lower()
+    for group, keywords in _BUILTIN_SOURCE_RULES:
+        if any(keyword in lowered for keyword in keywords):
+            return group
+    return 'utilities'
+
+
+def _short_tool_label(name: str, source: str, tool: dict) -> str:
+    """Strip redundant `<source>_` prefix when displaying a tool under its own source heading."""
+    mcp_tool_name = tool.get('mcp_tool_name')
+    if isinstance(mcp_tool_name, str) and mcp_tool_name.strip():
+        return mcp_tool_name.strip()
+    prefix = f'{source}_'
+    if name.startswith(prefix) and len(name) > len(prefix):
+        return name[len(prefix) :]
+    return name
+
+
+def build_tool_search_description(tools_dict: dict[str, dict], deferred: list[str]) -> str:
+    """Build a Codex-style `search_tools` description listing active deferred tool sources."""
+    grouped: OrderedDict[str, list[str]] = OrderedDict()
+    for name in sorted(deferred):
+        tool = tools_dict.get(name) or {}
+        source = _resolve_tool_source(name, tool)
+        grouped.setdefault(source, []).append(_short_tool_label(name, source, tool))
+
+    # Show connected external/MCP sources first, then builtin capability groups alphabetically.
+    builtin_groups = {group for group, _ in _BUILTIN_SOURCE_RULES} | {'utilities'}
+    ordered_sources = sorted(grouped.keys(), key=lambda src: (src in builtin_groups, src.lower()))
+
+    source_lines: list[str] = []
+    used_chars = 0
+    for source in ordered_sources:
+        labels = grouped[source]
+        count = len(labels)
+        header = f'- {source} ({count} {"tool" if count == 1 else "tools"}): '
+        preview_parts: list[str] = []
+        preview_len = len(header)
+        omitted = 0
+        for idx, label in enumerate(labels):
+            sep = ', ' if preview_parts else ''
+            remaining_after = count - idx - 1
+            suffix = f', +{remaining_after} more' if remaining_after > 0 else ''
+            if preview_len + len(sep) + len(label) + len(suffix) > MAX_SOURCE_LINE_CHARS and preview_parts:
+                omitted = count - idx
+                break
+            preview_parts.append(label)
+            preview_len += len(sep) + len(label)
+        line = header + ', '.join(preview_parts)
+        if omitted:
+            line += f', +{omitted} more'
+        if used_chars + len(line) + 1 > MAX_SOURCE_LISTING_CHARS:
+            remaining_sources = len(ordered_sources) - len(source_lines)
+            source_lines.append(f'- (+{remaining_sources} more tool sources; query by keyword)')
+            break
+        source_lines.append(line)
+        used_chars += len(line) + 1
+
+    sources_block = '\n'.join(source_lines) if source_lines else 'None currently enabled.'
+    return (
+        '# Tool discovery\n\n'
+        'Searches over deferred tool metadata with BM25 and returns compact definitions '
+        f'(compacted parameters and bounded descriptions) for invocation via `{CALL_TOOL_NAME}`.\n\n'
+        f'You have access to deferred tools from the following sources:\n{sources_block}\n\n'
+        f'Call `{SEARCH_TOOL_NAME}` with keywords or exact tool name(s) (comma-separated for batch lookup) '
+        f'before calling `{CALL_TOOL_NAME}(tool_name, params)`. Never tell the user a capability is unavailable '
+        'without searching first.'
+    )
+
+
 def select_deferred_tools(
     tools_dict: dict[str, dict], config: dict, *, protected_names: set[str] | None = None
 ) -> list[str]:
-    """Sorted names of tools whose schema exceeds the threshold and that are not always loaded."""
-    patterns = config['always_loaded']
-    protected_names = protected_names or set()
+    """Sorted names of tools whose schema exceeds the threshold and that are not protected/always-loaded."""
+    patterns = config.get('always_loaded') or []
+    defer_threshold = max(0, int(config.get('defer_threshold') or 0))
+    defer_builtins = bool(config.get('defer_builtin_tools', True))
+    protected = (protected_names or set()) | CORE_DIRECT_TOOLS
     return sorted(
         name
         for name, tool in tools_dict.items()
-        if (config['defer_builtin_tools'] or tool.get('type') != 'builtin')
-        and name not in protected_names
+        if (defer_builtins or tool.get('type') != 'builtin')
+        and name not in protected
         and not any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
-        and len(JSONCodec.dumps(tool.get('spec') or {})) > config['defer_threshold']
+        and len(JSONCodec.dumps(tool.get('spec') or {})) > defer_threshold
     )
+
+
+def select_schema_budget_deferred_tools(
+    tools_dict: dict[str, dict],
+    *,
+    budget_chars: int = AUTO_TOOL_SCHEMA_BUDGET_CHARS,
+    protected_names: set[str] | None = None,
+) -> list[str]:
+    """Fallback safety deferral if tool search is disabled yet inline schemas crowd the 95k char budget."""
+    spec_sizes = {name: len(JSONCodec.dumps(tool.get('spec') or {})) for name, tool in tools_dict.items()}
+    total_chars = sum(spec_sizes.values())
+    if total_chars <= budget_chars:
+        return []
+
+    protected = (protected_names or set()) | CORE_DIRECT_TOOLS
+    deferred: set[str] = set()
+
+    for name in sorted(
+        (n for n, tool in tools_dict.items() if tool.get('type') == 'builtin' and n not in protected),
+        key=lambda n: (-spec_sizes[n], n),
+    ):
+        if total_chars <= budget_chars:
+            break
+        deferred.add(name)
+        total_chars -= spec_sizes[name]
+
+    if total_chars > budget_chars:
+        for name in sorted(
+            (n for n in tools_dict if n not in protected and n not in deferred),
+            key=lambda n: (-spec_sizes[n], n),
+        ):
+            if total_chars <= budget_chars:
+                break
+            deferred.add(name)
+            total_chars -= spec_sizes[name]
+
+    return sorted(deferred)
 
 
 def _truncate_description(description: str | None) -> str:
@@ -96,6 +264,7 @@ def _truncate_description(description: str | None) -> str:
 
 
 def build_deferred_tools_manifest(tools_dict: dict[str, dict], deferred: list[str]) -> str:
+    """Legacy helper retained for callers/tests inspecting XML manifest formatting."""
     entries = ''
     for name in deferred:
         description = _truncate_description(tools_dict[name].get('spec', {}).get('description'))
@@ -116,31 +285,39 @@ def build_deferred_tools_manifest(tools_dict: dict[str, dict], deferred: list[st
 async def apply_tool_search(
     form_data: dict, metadata: dict, tools_dict: dict[str, dict], extra_tools: list[dict] | None = None
 ) -> set[str]:
-    """Add discovery and dispatch when tools can be deferred; return names to omit from provider tools."""
+    """Expose Codex-style `search_tools` + `call_tool` when tools are deferred; return omitted tool names."""
     names = set(tools_dict) | {(tool.get('function') or tool).get('name') for tool in extra_tools or []}
-    config = not names.intersection({SEARCH_TOOL_NAME, CALL_TOOL_NAME}) and await get_tool_search_config()
+    already_present = bool(names.intersection({SEARCH_TOOL_NAME, CALL_TOOL_NAME}))
+    config = None if already_present else await get_tool_search_config()
+    active_document_task = bool(
+        metadata.get('resource_aware_files') and metadata.get('resource_execution_requested')
+    )
     budget_deferral = (
         not config
-        and not names.intersection({SEARCH_TOOL_NAME, CALL_TOOL_NAME})
-        and metadata.get('resource_aware_files')
-        and metadata.get('resource_execution_requested')
+        and not already_present
+        and active_document_task
         and len(JSONCodec.dumps([tool.get('spec') or {} for tool in tools_dict.values()]))
         > max(12_000, int(metadata.get('resource_file_context_char_budget') or 6000) * 2)
     )
     if budget_deferral:
-        # Reuse discovery/dispatch for unrelated capabilities rather than crowding
-        # the active document turn with their schemas. Permissions are unchanged.
         config = {'defer_threshold': 0, 'always_loaded': [], 'defer_builtin_tools': True}
+
     summary_phase = metadata.get('resource_summary_task_phase')
     protected_names = (
-        RESOURCE_SUMMARY_TOOLS
+        set(RESOURCE_SUMMARY_TOOLS)
         if _resource_summary_tools_required(metadata)
         or (metadata.get('resource_summary_task_required') and summary_phase in {'list', 'start', 'status'})
         else set()
     )
-    if budget_deferral:
+    if active_document_task:
         protected_names = protected_names | RESOURCE_DOCUMENT_TOOLS
-    deferred = select_deferred_tools(tools_dict, config, protected_names=protected_names) if config else []
+
+    if config:
+        deferred = select_deferred_tools(tools_dict, config, protected_names=protected_names)
+    elif not already_present:
+        deferred = select_schema_budget_deferred_tools(tools_dict, protected_names=protected_names)
+    else:
+        deferred = []
     if not deferred:
         return set()
 
@@ -152,17 +329,18 @@ async def apply_tool_search(
     )
 
     metadata['deferred_tools'] = deferred
-    form_data['messages'] = add_or_update_system_message(
-        build_deferred_tools_manifest(tools_dict, deferred),
-        form_data['messages'],
-        append=True,
-    )
+    user_payload = {'id': metadata.get('user_id')} if metadata.get('user_id') else None
+    search_spec = dict(get_builtin_tool_spec(search_tools))
+    search_spec['description'] = build_tool_search_description(tools_dict, deferred)
+
     tools_dict[SEARCH_TOOL_NAME] = {
         'tool_id': f'builtin:{SEARCH_TOOL_NAME}',
         'callable': await get_async_tool_function_and_apply_extra_params(
-            search_tools, {'__metadata__': metadata}, get_builtin_function_introspection(search_tools)
+            search_tools,
+            {'__metadata__': metadata, '__user__': user_payload},
+            get_builtin_function_introspection(search_tools),
         ),
-        'spec': get_builtin_tool_spec(search_tools),
+        'spec': search_spec,
         'type': 'builtin',
     }
     # Middleware resolves this before approvals and execution, preserving the target tool's behavior.
@@ -172,8 +350,8 @@ async def apply_tool_search(
         'spec': {
             'name': CALL_TOOL_NAME,
             'description': (
-                'Invoke a tool found by search_tools. Use its exact name and encode its arguments as a JSON '
-                'object string matching the returned definition. Use "{}" for a tool without arguments.'
+                'Invoke a deferred tool found by search_tools. Pass its exact name as tool_name and encode '
+                'its arguments as a JSON object string in params. Use "{}" for a tool without arguments.'
             ),
             'parameters': {
                 'type': 'object',
@@ -223,7 +401,7 @@ def resolve_tool_call(tool_call: dict, tools: dict[str, dict]) -> str | None:
 
 
 def strip_deferred_tools_manifest(system_prompt: str | None) -> str | None:
-    """Remove the manifest from a system prompt that is reused by a request which builds its own."""
+    """Remove any legacy `<available_tools>` manifest from a reused system prompt."""
     return _MANIFEST_RE.sub('', system_prompt) if system_prompt else system_prompt
 
 
@@ -247,25 +425,51 @@ def tokenize(text: str | None) -> list[str]:
     return tokens
 
 
-def _document_text(name: str, spec: dict) -> str:
-    properties = (spec.get('parameters') or {}).get('properties') or {}
-    return ' '.join([name, str(spec.get('description') or ''), *properties.keys()])
+def _document_text(name: str, spec: dict, tool: dict | None = None) -> str:
+    parts = [name, name.replace('_', ' '), str(spec.get('description') or '')]
+    if isinstance(tool, dict):
+        source = _resolve_tool_source(name, tool)
+        parts.extend([source, source.replace('-', ' ').replace('_', ' ')])
+        mcp_tool_name = tool.get('mcp_tool_name')
+        if isinstance(mcp_tool_name, str) and mcp_tool_name:
+            parts.extend([mcp_tool_name, mcp_tool_name.replace('_', ' ')])
+    parts.extend(extract_schema_property_names(spec.get('parameters')))
+    return ' '.join(part for part in parts if part)
 
 
-def search_deferred_tools(query: str, candidates: dict[str, dict], count: int = DEFAULT_SEARCH_COUNT) -> list[str]:
-    """Rank candidate tools (name -> spec) against the query; an exact tool name wins outright."""
+def search_deferred_tools(
+    query: str,
+    candidates: dict[str, dict],
+    count: int = DEFAULT_SEARCH_COUNT,
+    *,
+    tool_meta: dict[str, dict] | None = None,
+) -> list[str]:
+    """Rank candidate tools (name -> spec) against the query; exact tool names win outright."""
     from rank_bm25 import BM25Okapi
 
+    limit = max(1, min(count, MAX_SEARCH_COUNT))
     query = (query or '').strip()
+    if not candidates or not query:
+        return []
     if query in candidates:
         return [query]
 
+    # Support comma-separated batch exact tool lookups (e.g. "google-docs_read_doc, google-docs_update_doc").
+    if ',' in query:
+        requested = [part.strip() for part in query.split(',') if part.strip()]
+        exact_matches = list(dict.fromkeys(name for name in requested if name in candidates))
+        if exact_matches and len(exact_matches) == len(requested):
+            return exact_matches[:limit]
+
     query_tokens = tokenize(query)
-    if not candidates or not query_tokens:
+    if not query_tokens:
         return []
 
     names = list(candidates)
-    documents = [tokenize(_document_text(name, candidates[name])) or ['_'] for name in names]
+    documents = [
+        tokenize(_document_text(name, candidates[name], (tool_meta or {}).get(name))) or ['_']
+        for name in names
+    ]
     # BM25 IDF is zero for a term found in half the corpus, common with small tool sets,
     # so raw token overlap keeps every matching term rankable.
     bm25 = BM25Okapi(documents).get_scores(query_tokens)
@@ -275,4 +479,4 @@ def search_deferred_tools(query: str, candidates: dict[str, dict], count: int = 
     }
 
     ranked = sorted((name for name in names if scores[name] > 0), key=lambda name: (-scores[name], name))
-    return ranked[: max(1, min(count, MAX_SEARCH_COUNT))]
+    return ranked[:limit]

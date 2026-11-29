@@ -56,7 +56,7 @@ from weai.config import (
     ENV,
     FRONTEND_BUILD_DIR,
     GOOGLE_DRIVE_API_KEY,
-    GOOGLE_DRIVE_CLIENT_ID,
+    GOOGLE_DRIVE_APP_ID,
     IFRAME_CSP,
     OAUTH_PROVIDERS,
     STATIC_DIR,
@@ -129,6 +129,7 @@ from weai.events import (
     get_event_catalog as get_event_catalog_items,
 )
 from weai.internal.db import engine, get_async_session
+from weai.integrations.google_workspace.registry import PROVIDER as WORKSPACE_PROVIDER, configured_official_connection
 from weai.models.access_grants import AccessGrants
 from weai.models.channels import Channels
 from weai.models.chats import ChatForm, Chats
@@ -2511,7 +2512,8 @@ async def get_app_config(request: Request, response: Response):
         'ui.enable_message_rating',
         'users.enable_status',
         'google_drive.enable',
-        'google_drive.client_id',
+        'oauth.google.client_id',
+        'google_drive.app_id',
         'google_drive.api_key',
         'memories.enable',
         'ui.default_models',
@@ -2539,6 +2541,11 @@ async def get_app_config(request: Request, response: Response):
         'name': app.state.WEAI_NAME,
         'version': VERSION,
         'default_locale': str(DEFAULT_LOCALE),
+        'google_drive': {
+            'client_id': os.getenv('GOOGLE_WORKSPACE_CLIENT_ID') or config.get('oauth.google.client_id') or '',
+            'api_key': config.get('google_drive.api_key') or GOOGLE_DRIVE_API_KEY,
+            'app_id': config.get('google_drive.app_id') or GOOGLE_DRIVE_APP_ID,
+        },
         'i18n': config.get('ui.i18n') or {},
         'oauth': {
             # Hide providers (and thus the login buttons / auto-redirect) when OAuth
@@ -2627,14 +2634,6 @@ async def get_app_config(request: Request, response: Response):
                     },
                 },
                 'permissions': {**(config.get('user.permissions') or {})},
-                'google_drive': {
-                    'client_id': (
-                        config.get('google_drive.client_id')
-                        or GOOGLE_DRIVE_CLIENT_ID
-                        or os.getenv('AGENT_RUNTIME_GOOGLE_CLIENT_ID', '')
-                    ),
-                    'api_key': config.get('google_drive.api_key') or GOOGLE_DRIVE_API_KEY,
-                },
                 'ui': {
                     'default_interface_settings': config.get('ui.default_interface_settings'),
                     'visibility': config.get('ui.visibility'),
@@ -2961,6 +2960,14 @@ async def oauth_client_authorize(
     if not ENABLE_TOOL_SERVERS:
         raise HTTPException(status_code=403, detail='Tool servers are disabled')
 
+    if client_id == WORKSPACE_PROVIDER:
+        raise HTTPException(status_code=404)
+    if await configured_official_connection(client_id):
+        from weai.integrations.google_workspace import get_google_workspace_service
+
+        return await get_google_workspace_service().begin_authorization(
+            request, user, return_to=request.query_params.get('return_to'),
+        )
     client = await oauth_client_manager.get_client(client_id)
     client_info = await oauth_client_manager.get_client_info(client_id)
     if client is None or client_info is None:
@@ -3002,6 +3009,16 @@ async def oauth_client_callback(
     request: Request,
     response: Response,
 ):
+    if client_id == WORKSPACE_PROVIDER:
+        raise HTTPException(status_code=404)
+    # Picker also uses this registered callback when MCP tools are disabled.
+    is_workspace_state = request.query_params.get('state', '').startswith('gw1.')
+    if (client_id == 'mcp:google-drive' and is_workspace_state) or await configured_official_connection(client_id):
+        from weai.integrations.google_workspace import get_google_workspace_service
+
+        return await get_google_workspace_service().complete_authorization(request)
+    if is_workspace_state:
+        raise HTTPException(status_code=400, detail='Invalid Google Workspace callback')
     if not ENABLE_TOOL_SERVERS:
         raise HTTPException(status_code=403, detail='Tool servers are disabled')
 

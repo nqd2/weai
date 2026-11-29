@@ -166,6 +166,20 @@ async def _connect_mcp_tool_server(request, form_data, user, extra_params, tool_
 
             async def make_tool_function(client, function_name):
                 async def tool_function(**kwargs):
+                    service = getattr(client, 'google_workspace_service', None)
+                    if service:
+                        from weai.utils.mcp.google_workspace_policy import tool_policy
+                        policy = tool_policy(service, function_name)
+                        if policy == 'blocked':
+                            return {'status': 'blocked', 'code': 'unsupported_workspace_tool', 'message': 'This Workspace tool is unavailable under the supported policy.'}
+                        if policy == 'preview':
+                            from weai.documents.google_workspace import preview_mcp_edit
+                            preview = await preview_mcp_edit(user, service, function_name, kwargs)
+                            metadata = extra_params.get('__metadata__') or {}
+                            if preview.get('preview_id') and metadata.get('chat_id'):
+                                from weai.documents.google_workspace import attach_mcp_preview_to_chat
+                                await attach_mcp_preview_to_chat(user, preview['preview_id'], metadata['chat_id'])
+                            return preview
                     return await client.call_tool(function_name, function_args=kwargs)
 
                 return tool_function
@@ -184,6 +198,8 @@ async def _connect_mcp_tool_server(request, form_data, user, extra_params, tool_
                 'mcp_server_id': server_id,
                 'mcp_tool_name': tool_spec['name'],
                 'annotations': tool_def.get('annotations') or {},
+                'google_workspace_service': getattr(client, 'google_workspace_service', None),
+                'mcp_url': getattr(client, 'mcp_url', None),
             }
     except HTTPException as exc:
         event_emitter = extra_params.get('__event_emitter__')

@@ -20,4 +20,11 @@ describe('materialFileIcon', () => {
 		expect(getMaterialIconName('')).toBe('document');
 		expect(getMaterialIconPath('report.docx')).toBe('/material-icons/word.svg');
 	});
+
+	it('maps Google Workspace MIME types when Drive file names lack extensions', () => {
+		expect(getMaterialIconName('Q4 Roadmap', 'application/vnd.google-apps.document')).toBe('word');
+		expect(getMaterialIconName('[BK Fintech] Nhân sự 2026', 'application/vnd.google-apps.spreadsheet')).toBe('table');
+		expect(getMaterialIconName('Pitch Deck', 'application/vnd.google-apps.presentation')).toBe('powerpoint');
+		expect(getMaterialIconPath('Q4 Roadmap', 'application/vnd.google-apps.document')).toBe('/material-icons/word.svg');
+	});
 });

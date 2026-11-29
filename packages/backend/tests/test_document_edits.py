@@ -92,3 +92,47 @@ def test_extract_text_handles_sparse_rows_in_read_only_xlsx():
 
     assert 'Internship' in text
     assert '\t0' in text
+
+
+def test_docx_replacement_containing_find_applies_once_and_preserves_run_formatting():
+    document = Document()
+    paragraph = document.add_paragraph()
+    paragraph.add_run('Before Before').bold = True
+    paragraph.add_run(' unchanged').italic = True
+    source = BytesIO(); document.save(source)
+    edited = Document(BytesIO(apply_operations(source.getvalue(), 'report.docx', [
+        {'op': 'replace_text', 'find': 'Before', 'replace': 'Before!'},
+    ])))
+    assert edited.paragraphs[0].text == 'Before! Before! unchanged'
+    assert [(run.text, run.bold, run.italic) for run in edited.paragraphs[0].runs] == [
+        ('Before! Before!', True, None), (' unchanged', None, True),
+    ]
+
+
+def test_docx_mixed_same_and_cross_run_replacements_use_original_text_once():
+    document = Document()
+    paragraph = document.add_paragraph(style='Title')
+    paragraph.add_run('Before Be').bold = True
+    paragraph.add_run('fore').italic = True
+    source = BytesIO(); document.save(source)
+    edited = Document(BytesIO(apply_operations(source.getvalue(), 'report.docx', [
+        {'op': 'replace_text', 'find': 'Before', 'replace': 'Before!'},
+    ])))
+    assert edited.paragraphs[0].text == 'Before! Before!'
+    assert edited.paragraphs[0].style.name == 'Title'
+    assert edited.paragraphs[0].runs[0].bold is True
+
+
+def test_pptx_replacement_containing_find_applies_once_and_preserves_run_formatting():
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    box = slide.shapes.add_textbox(0, 0, 1000000, 1000000)
+    box.text_frame.paragraphs[0].add_run().text = 'Before'
+    box.text_frame.paragraphs[0].runs[0].font.bold = True
+    source = BytesIO(); deck.save(source)
+    edited = Presentation(BytesIO(apply_operations(source.getvalue(), 'slides.pptx', [
+        {'op': 'replace_text', 'find': 'Before', 'replace': 'Before!'},
+    ])))
+    paragraph = edited.slides[0].shapes[0].text_frame.paragraphs[0]
+    assert paragraph.text == 'Before!'
+    assert paragraph.runs[0].font.bold is True

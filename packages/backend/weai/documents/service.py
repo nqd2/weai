@@ -157,7 +157,8 @@ async def publish_generated_document(
     return doc, revision, None
 
 
-async def create_preview(db: AsyncSession, doc: Document, user_id: str, operations: list[dict]) -> Preview:
+async def create_preview(db: AsyncSession, doc: Document, user_id: str, operations: list[dict],
+                         *, workspace_binding: dict | None = None) -> Preview:
     try:
         operations = normalize_operations(operations)
     except ValueError as exc:
@@ -183,9 +184,15 @@ async def create_preview(db: AsyncSession, doc: Document, user_id: str, operatio
                for op in operations):
             raise HTTPException(400, 'Formatting or formula option cannot be synchronized to this Google-native file')
     base = await revision_for(db, doc.id, doc.current_revision)
+    if doc.drive_file_id:
+        from .google_workspace import freeze_binding, native_write_arguments
+        workspace_binding = workspace_binding or await freeze_binding(user_id, doc)
+        if doc.drive_mime_type in NATIVE_TO_OFFICE:
+            native_write_arguments(workspace_binding, operations)
     preview = Preview(id=str(uuid4()), document_id=doc.id, owner_id=user_id,
                       base_revision=doc.current_revision, base_sha256=base.sha256,
                       drive_version=doc.drive_version,
+                      workspace_binding=workspace_binding,
                       operations=operations, status='pending')
     db.add(preview)
     await db.commit()
@@ -196,6 +203,8 @@ async def create_artifact_preview(
     db: AsyncSession, store: ObjectStore, doc: Document, user_id: str, content: bytes,
 ) -> Preview:
     """Stage a complete sandbox output as a version-bound proposal for an existing document."""
+    if doc.drive_file_id:
+        raise HTTPException(409, 'Google files require supported native operations and a new actor-bound preview.')
     suffix = PurePosixPath(doc.filename).suffix.lower()
     if suffix == '.pdf':
         raise HTTPException(400, 'PDF is read-only')
@@ -275,6 +284,7 @@ async def build_preview(db: AsyncSession, store: ObjectStore, preview: Preview) 
             base_sha256=preview.base_sha256,
             operations=preview.operations,
             artifact_sha256=artifact_sha256,
+            workspace_binding=preview.workspace_binding,
         )
         preview.diff = (diff or 'No text changes; review the preview file for formatting changes.\n')[:100_000]
         preview.status = 'ready'

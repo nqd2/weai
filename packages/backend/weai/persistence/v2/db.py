@@ -59,8 +59,24 @@ def create_v2_async_engine(database_url: str | None = None, **kwargs) -> AsyncEn
         except ImportError:
             pass
 
+    from urllib.parse import parse_qs, urlparse
+
+    existing_params = parse_qs(urlparse(normalized_url).query, keep_blank_values=True)
+    default_connect_args = {
+        key: value
+        for key, value in (
+            ("keepalives", 1),
+            ("keepalives_idle", 30),
+            ("keepalives_interval", 10),
+            ("keepalives_count", 3),
+        )
+        if key not in existing_params
+    }
+    merged_connect_args = {**default_connect_args, **(kwargs.pop("connect_args", None) or {})}
     engine_kwargs = {
         "pool_pre_ping": True,
+        "pool_recycle": 300,
+        **({"connect_args": merged_connect_args} if merged_connect_args else {}),
         **kwargs,
     }
     return create_async_engine(normalized_url, **engine_kwargs)

@@ -94,15 +94,41 @@ const EXTENSION_TO_ICON: Record<string, string> = {
 	avi: 'video'
 };
 
-export function getMaterialIconName(filename: string | null | undefined): string {
-	if (!filename || typeof filename !== 'string') return 'document';
-	const cleaned = filename.trim().split(/[\\/]/).pop() ?? '';
-	const dotIdx = cleaned.lastIndexOf('.');
-	if (dotIdx <= 0 || dotIdx === cleaned.length - 1) return 'document';
-	const ext = cleaned.slice(dotIdx + 1).toLowerCase();
-	return EXTENSION_TO_ICON[ext] ?? 'document';
+const MIME_TO_ICON: Record<string, string> = {
+	'application/vnd.google-apps.document': 'word',
+	'application/vnd.google-apps.spreadsheet': 'table',
+	'application/vnd.google-apps.presentation': 'powerpoint',
+	'application/vnd.google-apps.folder': 'folder',
+	'application/pdf': 'pdf',
+	'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'word',
+	'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'table',
+	'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'powerpoint'
+};
+
+export function getMaterialIconName(
+	filename: string | null | undefined,
+	mimeType?: string | null
+): string {
+	if (filename && typeof filename === 'string') {
+		const cleaned = filename.trim().split(/[\\/]/).pop() ?? '';
+		const dotIdx = cleaned.lastIndexOf('.');
+		if (dotIdx > 0 && dotIdx < cleaned.length - 1) {
+			const ext = cleaned.slice(dotIdx + 1).toLowerCase();
+			if (EXTENSION_TO_ICON[ext]) {
+				return EXTENSION_TO_ICON[ext];
+			}
+		}
+	}
+	const normalizedMime = (mimeType ?? '').trim().toLowerCase().split(';')[0];
+	if (normalizedMime && MIME_TO_ICON[normalizedMime]) {
+		return MIME_TO_ICON[normalizedMime];
+	}
+	return 'document';
 }
 
-export function getMaterialIconPath(filename: string | null | undefined): string {
-	return `/material-icons/${getMaterialIconName(filename)}.svg`;
+export function getMaterialIconPath(
+	filename: string | null | undefined,
+	mimeType?: string | null
+): string {
+	return `/material-icons/${getMaterialIconName(filename, mimeType)}.svg`;
 }

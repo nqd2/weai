@@ -6,14 +6,12 @@ import base64
 import hashlib
 import os
 import re
-import secrets
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, Response, UploadFile
-from fastapi.responses import RedirectResponse
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
@@ -25,7 +23,8 @@ from weai.utils.auth import get_verified_user
 from .drive import DriveError, Gateway, NATIVE_TO_OFFICE
 from .edits import normalize_operations
 from .models import ChatResource, Document, Folder, Preview, ResourceTask, Revision, SyncJob, now
-from .oauth import access_token_for, authorization_url, drive_scopes, exchange_code, has_drive_credential, save_refresh_token
+from .oauth import access_token_for
+from weai.integrations.google_workspace import get_google_workspace_service, GoogleWorkspaceConnectionError
 from .service import (
     MAX_BYTES,
     create_document,
@@ -714,126 +713,42 @@ async def retry_sync(document_id: str, user=Depends(get_verified_user), db=Depen
     return {'sync_job_id': job.id, 'status': job.status}
 
 
-def _signer():
-    secret = os.getenv('WEAI_SECRET_KEY')
-    if not secret:
-        raise HTTPException(503, 'WEAI_SECRET_KEY is required for OAuth')
-    return URLSafeTimedSerializer(secret, salt='agent-runtime-drive-oauth')
-
-
-def _allowed_frontend_origins() -> list[str]:
-    from weai.config import CORS_ALLOW_ORIGIN, WEAI_URL
-
-    origins: list[str] = []
-    for candidate in [WEAI_URL, *CORS_ALLOW_ORIGIN]:
-        value = (candidate or '').strip().rstrip('/')
-        if not value or value == '*':
-            continue
-        parsed = urlparse(value)
-        if parsed.scheme in ('http', 'https') and parsed.netloc:
-            origin = f'{parsed.scheme}://{parsed.netloc}'
-            if origin not in origins:
-                origins.append(origin)
-    return origins
-
-
-def _resolve_frontend_origin(request: Request) -> str | None:
-    allowed = _allowed_frontend_origins()
-    for header_name in ('origin', 'referer'):
-        raw = (request.headers.get(header_name) or '').strip()
-        if not raw:
-            continue
-        parsed = urlparse(raw)
-        if parsed.scheme in ('http', 'https') and parsed.netloc:
-            origin = f'{parsed.scheme}://{parsed.netloc}'
-            if origin in allowed:
-                return origin
-    return None
-
-
-def _resolve_frontend_return_path(request: Request) -> str | None:
-    allowed = _allowed_frontend_origins()
-    raw = (request.headers.get('referer') or '').strip()
-    if not raw:
-        return None
-    parsed = urlparse(raw)
-    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
-        return None
-    origin = f'{parsed.scheme}://{parsed.netloc}'
-    if origin not in allowed:
-        return None
-    path = parsed.path or '/'
-    if not path.startswith('/') or path.startswith('//') or '\\' in path:
-        return None
-    return path
-
-
-def _drive_callback_redirect_url(signed: dict) -> str:
-    from weai.env import FRONTEND_BUILD_DIR
-
-    allowed = _allowed_frontend_origins()
-    raw_path = signed.get('redirect_path')
-    suffix = '/'
-    if isinstance(raw_path, str) and raw_path.startswith('/') and not raw_path.startswith('//') and '\\' not in raw_path:
-        suffix = f'{raw_path}?drive=connected' if raw_path != '/' else '/?drive=connected'
-    origin = signed.get('redirect_origin')
-    if isinstance(origin, str) and origin in allowed:
-        return f'{origin}{suffix}'
-    if not FRONTEND_BUILD_DIR.exists() and allowed:
-        return f'{allowed[0]}{suffix}'
-    return suffix
-
 
 @router.get('/drive/status')
 async def drive_status(user=Depends(get_verified_user), db=Depends(get_async_session)):
-    return {
-        'connected': await has_drive_credential(db, user.id),
-        'scopes': drive_scopes().split(),
-    }
+    return await get_google_workspace_service().get_status(user.id)
 
 
 @router.get('/drive/picker-token')
-async def drive_picker_token(user=Depends(get_verified_user), db=Depends(get_async_session)):
-    if not await has_drive_credential(db, user.id):
-        return {'connected': False, 'access_token': None}
+async def drive_picker_token(request: Request = None, user=Depends(get_verified_user), db=Depends(get_async_session)):
+    from weai.models.config import Config
     try:
-        token = await access_token_for(db, user.id)
-    except Exception:
-        return {'connected': False, 'access_token': None}
-    return {'connected': True, 'access_token': token}
+        grant = await get_google_workspace_service().get_access_token(user.id)
+        content = {key: grant[key] for key in ('access_token', 'expires_at', 'account_email')}
+        content.update(connected=True, app_id=await Config.get('google_drive.app_id', os.getenv('GOOGLE_DRIVE_APP_ID', '')))
+        return JSONResponse(content, headers={'Cache-Control': 'no-store', 'Pragma': 'no-cache'})
+    except GoogleWorkspaceConnectionError as exc:
+        return JSONResponse({'connected': False, 'access_token': None, 'reason': exc.code},
+                            status_code=exc.status_code, headers={'Cache-Control': 'no-store'})
 
 
 @router.get('/drive/connect')
 async def connect_drive(request: Request, user=Depends(get_verified_user)):
-    nonce = secrets.token_urlsafe(24)
-    payload = {'user_id': user.id, 'nonce': nonce}
-    redirect_origin = _resolve_frontend_origin(request)
-    if redirect_origin:
-        payload['redirect_origin'] = redirect_origin
-    redirect_path = _resolve_frontend_return_path(request)
-    if redirect_path:
-        payload['redirect_path'] = redirect_path
-    state = _signer().dumps(payload)
-    from fastapi.responses import JSONResponse
-
-    response = JSONResponse({'authorization_url': authorization_url(state)})
-    response.set_cookie('ar_drive_oauth_nonce', nonce, max_age=600, httponly=True,
-                        samesite='lax', secure=request.url.scheme == 'https')
+    redirect = await get_google_workspace_service().begin_authorization(
+        request, user, return_to=request.query_params.get('return_to'))
+    response = JSONResponse({'authorization_url': redirect.headers['location']}, headers={'Cache-Control': 'no-store'})
+    for key, value in redirect.raw_headers:
+        if key.lower() == b'set-cookie':
+            response.raw_headers.append((key, value))
     return response
+
+
+@router.delete('/drive/connection')
+async def disconnect_drive(user=Depends(get_verified_user)):
+    await get_google_workspace_service().disconnect(user.id)
+    return {'connected': False}
 
 
 @router.get('/drive/callback')
-async def drive_callback(request: Request, code: str, state: str, db=Depends(get_async_session)):
-    try:
-        signed = _signer().loads(state, max_age=600)
-    except (BadSignature, SignatureExpired):
-        raise HTTPException(400, 'Invalid OAuth state')
-    if not secrets.compare_digest(signed['nonce'], request.cookies.get('ar_drive_oauth_nonce', '')):
-        raise HTTPException(400, 'OAuth browser session mismatch')
-    token = await exchange_code(code)
-    if not token.get('refresh_token'):
-        raise HTTPException(400, 'Google did not return an offline refresh token')
-    await save_refresh_token(db, signed['user_id'], token['refresh_token'])
-    response = RedirectResponse(_drive_callback_redirect_url(signed))
-    response.delete_cookie('ar_drive_oauth_nonce')
-    return response
+async def drive_callback(request: Request):
+    raise HTTPException(410, 'Reconnect Google Workspace using /drive/connect; this callback is retired.')

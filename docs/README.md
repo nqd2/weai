@@ -4,6 +4,8 @@ Các bản spec dưới đây ghi lại những phương án từng được ngh
 
 ## Đặc tả production hiện hành
 
+- [Google Workspace](design/google-workspace.md): đăng nhập Google, kết nối từng người dùng, Picker, bốn MCP và luồng duyệt revision.
+
 - [Đặc tả sử dụng, thiết kế kỹ thuật, kiểm thử và audit Agent Runtime](design/agent-runtime-use-cases-design-and-tests.md): toàn bộ giao diện sản phẩm; expected outputs; persistence mới cho cả WeAI; không legacy compatibility và không Ollama. Test scenarios trong tài liệu chưa là kết quả đã chạy.
 - [ADR-001](adr/ADR-001-agent-runtime-production-path.md), [ADR-002](adr/ADR-002-agent-runtime-contract-domain-boundaries.md) và [implementation plan](plans/production-agent-implementation-plan.md) xác định execution path, ownership và production gates.
 - Baseline production là 10–20 người dùng duy nhất trong rolling 30-day window; đây không phải giới hạn concurrent users. Availability 99,9% là mục tiêu nội bộ, chưa phải SLA. Quyền reset DB local khi triển khai không áp dụng production. Lịch sử kết quả kiểm thử trong progress ledger được giữ nguyên.

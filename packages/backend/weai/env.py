@@ -221,11 +221,11 @@ try:
 except (ValueError, TypeError):
     DATABASE_POOL_TIMEOUT = 30
 
-_pool_recycle_raw = os.getenv('DATABASE_POOL_RECYCLE', '3600')
+_pool_recycle_raw = os.getenv('DATABASE_POOL_RECYCLE', '300')
 try:
-    DATABASE_POOL_RECYCLE = int(_pool_recycle_raw) if _pool_recycle_raw else 3600
+    DATABASE_POOL_RECYCLE = int(_pool_recycle_raw) if _pool_recycle_raw else 300
 except (ValueError, TypeError):
-    DATABASE_POOL_RECYCLE = 3600
+    DATABASE_POOL_RECYCLE = 300
 
 DATABASE_ENABLE_SQLITE_WAL = os.getenv('DATABASE_ENABLE_SQLITE_WAL', 'True').lower() == 'true'
 

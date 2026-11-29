@@ -167,7 +167,7 @@ async def get_tools(
                 server_id = splits[-1] if len(splits) > 1 else server_id
 
                 session_token = await request.app.state.oauth_client_manager.get_oauth_token(
-                    user.id, f'mcp:{server_id}'
+                    user.id, f'mcp:{server_id}', connection=server
                 )
 
             tool_id = f'server:mcp:{info.get("id")}'
@@ -303,6 +303,8 @@ async def mcp_app_rpc(request: Request, id: str, form_data: MCPAppRPCForm, user=
                         'additional_csp': IFRAME_CSP,
                     }
                 if form_data.method == 'tools/call':
+                    if getattr(client, 'google_workspace_service', None):
+                        raise HTTPException(status_code=403, detail='Workspace calls must use the approved chat or document flow')
                     target = client.tool_definitions.get(params['name'])
                     if not target or not tool_visible_to(target, 'app'):
                         raise HTTPException(status_code=403, detail='Tool is unavailable to this app')

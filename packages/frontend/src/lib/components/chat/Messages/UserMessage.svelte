@@ -291,6 +291,7 @@
 								{:else}
 									<FileItem
 										item={file}
+										url={file.url}
 										name={file.name}
 										type={file.type}
 										size={file?.size}

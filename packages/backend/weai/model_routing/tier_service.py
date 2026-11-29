@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import HTTPException
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import OperationalError
 
 from weai.internal.db import Base, get_async_db
 from weai.model_routing.tier_schema_v1 import tier_tables
@@ -291,12 +292,7 @@ class TierRepository:
         if current_minute >= context.free_account_minute_limit:
             raise policy_error('free_capacity_exhausted', 429, minute_end)
 
-    async def begin_dispatch(self, context: DispatchContext, fingerprint: str, now: datetime) -> None:
-        """Reserve and mark sent atomically at the last step before transport.
-
-        A committed row always counts, even if the process stops before receiving headers.
-        Duplicate dispatches cannot invoke transport again.
-        """
+    async def _begin_dispatch_once(self, context: DispatchContext, fingerprint: str, now: datetime) -> None:
         async with self.session_factory() as db, db.begin():
             role = await self._lock_identity(db, context.user_id)
             previous = (
@@ -350,6 +346,20 @@ class TierRepository:
             )
             if inserted is None:
                 raise policy_error('duplicate_dispatch', 409)
+
+    async def begin_dispatch(self, context: DispatchContext, fingerprint: str, now: datetime) -> None:
+        """Reserve and mark sent atomically at the last step before transport.
+
+        A committed row always counts, even if the process stops before receiving headers.
+        Duplicate dispatches cannot invoke transport again.
+        """
+        try:
+            await self._begin_dispatch_once(context, fingerprint, now)
+        except OperationalError as exc:
+            if not getattr(exc, 'connection_invalidated', False):
+                raise
+            # A dropped pooled socket before commit never sent an upstream request; retry once on a fresh connection.
+            await self._begin_dispatch_once(context, fingerprint, now)
 
     async def recently_rate_limited(self, connection_id: str, model_id: str) -> bool:
         cutoff = datetime.now(timezone.utc) - timedelta(minutes=1)

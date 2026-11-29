@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChatResourceManifestDependencies } from "./chatResourceManifest";
-import { buildChatRequestFiles } from "./chatResourceManifest";
+import {
+  buildChatRequestFiles,
+  hasDriveFileAttachment,
+  resolveGoogleDriveMcpToolIds,
+} from "./chatResourceManifest";
 
 type Dependencies = ChatResourceManifestDependencies;
 
@@ -76,5 +80,45 @@ describe("chat resource manifest preparation", () => {
     });
 
     expect(result.files).toEqual([trackedFile]);
+  });
+
+  it("retains and deduplicates Google Drive file references without downloading them", () => {
+    const driveRef = {
+      id: "1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY",
+      drive_file_id: "1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY",
+      type: "drive_file",
+      name: "[BK Fintech] Nhân sự 2026",
+      mime_type: "application/vnd.google-apps.spreadsheet",
+    };
+    const duplicate = { ...driveRef, url: "https://docs.google.com/spreadsheets/d/1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY/edit" };
+    const { result } = createHarness({
+      chatFiles: [driveRef],
+      messages: [{ files: [driveRef] }],
+      userFiles: [duplicate],
+    });
+
+    expect(result.files).toHaveLength(1);
+    expect(result.files[0].drive_file_id).toBe("1p4lRFTeMT90761irTTmfWJRaHBI1tpoMZ1Yyp525ALY");
+  });
+
+  it("detects drive_file attachments in chat history and resolves authenticated Google Drive MCP tools", () => {
+    expect(hasDriveFileAttachment([], {})).toBe(false);
+    expect(
+      hasDriveFileAttachment([], {
+        m1: { files: [{ type: "drive_file", id: "1VQE5Bbwqdw8xyYBXDbkUBuaaq5CiyYmhT9tfSY_x6P0" }] },
+      }),
+    ).toBe(true);
+    expect(
+      hasDriveFileAttachment([{ type: "drive_file", id: "1VQE5Bbwqdw8xyYBXDbkUBuaaq5CiyYmhT9tfSY_x6P0" }], {}),
+    ).toBe(true);
+
+    expect(
+      resolveGoogleDriveMcpToolIds([
+        { id: "server:mcp:google-drive", name: "Google Drive", authenticated: true },
+        { id: "server:mcp:drive-unauth", name: "Drive Unauth", authenticated: false },
+        { id: "server:mcp:github", name: "GitHub", authenticated: true },
+        { id: "builtin:drive", name: "Drive Local", authenticated: true },
+      ]),
+    ).toEqual(["server:mcp:google-drive"]);
   });
 });
