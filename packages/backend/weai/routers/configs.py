@@ -277,6 +277,9 @@ async def set_tool_servers_config(
     connections = [connection.model_dump() for connection in form_data.TOOL_SERVER_CONNECTIONS]
     await Config.upsert({'tool_server.connections': connections})
 
+    from weai.utils.mcp.tool_cache import invalidate_mcp_tool_cache
+
+    invalidate_mcp_tool_cache()
     await set_tool_servers(request)
 
     for connection in connections if ENABLE_TOOL_SERVERS else []:
@@ -655,6 +658,9 @@ async def verify_tool_servers_config(request: Request, form_data: ToolServerConn
 
                     await client.connect(form_data.url, headers=headers)
                     specs = await client.list_tool_specs()
+                    from weai.utils.mcp.tool_cache import invalidate_mcp_tool_cache
+
+                    invalidate_mcp_tool_cache()
                     return {
                         'status': True,
                         'specs': specs,

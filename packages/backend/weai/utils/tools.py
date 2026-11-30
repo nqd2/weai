@@ -264,18 +264,35 @@ async def connect_mcp_server(
         event_caller=extra_params.get('__event_call__') if metadata.get('session_id') else None,
         server_name=server_id,
     )
+    mcp_url = mcp_server_connection.get('url', '')
     client.google_workspace_service = google_service
-    client.mcp_url = mcp_server_connection.get('url', '')
+    client.mcp_url = mcp_url
     client.workspace_invocation_lock = asyncio.Lock()
-    try:
-        await client.connect(
-            url=mcp_server_connection.get('url', ''),
+
+    function_name_filter_list = (mcp_server_connection.get('config') or {}).get('function_name_filter_list', '')
+    if isinstance(function_name_filter_list, str):
+        function_name_filter_list = [name for name in function_name_filter_list.split(',') if name.strip()]
+
+    from weai.utils.mcp.tool_cache import mcp_tool_cache
+
+    cache_user_id = getattr(user, 'id', None) or ''
+    cached = mcp_tool_cache.get(server_id, mcp_url, function_name_filter_list, cache_user_id)
+    if cached is not None and hasattr(client, 'configure_lazy_connect'):
+        client.instructions = cached.instructions
+        client.tool_definitions = cached.tool_definitions
+        client.configure_lazy_connect(
+            url=mcp_url,
             headers=headers if headers else None,
             auth=auth,
         )
-        function_name_filter_list = (mcp_server_connection.get('config') or {}).get('function_name_filter_list', '')
-        if isinstance(function_name_filter_list, str):
-            function_name_filter_list = function_name_filter_list.split(',')
+        return client, cached.tool_specs
+
+    try:
+        await client.connect(
+            url=mcp_url,
+            headers=headers if headers else None,
+            auth=auth,
+        )
 
         tool_specs = await client.list_tool_specs()
         if google_service:
@@ -292,6 +309,15 @@ async def connect_mcp_server(
                 for name, tool in client.tool_definitions.items()
                 if is_string_allowed(name, function_name_filter_list)
             }
+        mcp_tool_cache.set(
+            server_id,
+            mcp_url,
+            function_name_filter_list,
+            cache_user_id,
+            tool_specs=tool_specs,
+            tool_definitions=getattr(client, 'tool_definitions', {}) or {},
+            instructions=getattr(client, 'instructions', None),
+        )
         return client, tool_specs
     except BaseException:
         await client.disconnect()

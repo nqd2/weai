@@ -18,7 +18,12 @@ from collections import OrderedDict
 import regex
 from weai.models.config import Config
 from weai.utils.json_codec import JSONCodec
-from weai.utils.tool_schema_compaction import extract_schema_property_names
+from weai.utils.tool_schema_compaction import (
+    DEFAULT_COMPACT_TOOL_SCHEMA_BYTES,
+    compact_json_schema,
+    compact_tool_description,
+    extract_schema_property_names,
+)
 
 SEARCH_TOOL_NAME = 'search_tools'
 CALL_TOOL_NAME = 'call_tool'
@@ -27,6 +32,9 @@ MAX_SEARCH_COUNT = 20
 DEFAULT_SEARCH_COUNT = 5
 MAX_SOURCE_LINE_CHARS = 220
 MAX_SOURCE_LISTING_CHARS = 4_000
+MAX_STICKY_PROMOTED_TOOLS = 8
+MAX_STICKY_PROMOTED_CHARS = 16_000
+STICKY_TOOL_DESCRIPTION_CHARS = 2_500
 # Safety valve when an admin explicitly disables chat.tool_search.enable but attached
 # tool schemas still threaten the 95,000-char request preparation budget.
 AUTO_TOOL_SCHEMA_BUDGET_CHARS = 68_000
@@ -282,6 +290,110 @@ def build_deferred_tools_manifest(tools_dict: dict[str, dict], deferred: list[st
     )
 
 
+def _unwrap_executed_tool_name(name: str | None, arguments: object) -> str | None:
+    if not isinstance(name, str) or not name.strip():
+        return None
+    tool_name = name.strip()
+    if tool_name != CALL_TOOL_NAME:
+        return tool_name
+    parsed = arguments
+    if isinstance(arguments, str):
+        try:
+            parsed = JSONCodec.loads(arguments)
+        except Exception:
+            return None
+    if isinstance(parsed, dict):
+        inner = parsed.get('tool_name')
+        if isinstance(inner, str) and inner.strip():
+            return inner.strip()
+    return None
+
+
+def extract_executed_tool_names(messages: list[dict] | None) -> list[str]:
+    """Return unique tool names actually executed in prior turns, ordered MRU (most recent first)."""
+    if not isinstance(messages, list):
+        return []
+    ignored = {SEARCH_TOOL_NAME, CALL_TOOL_NAME} | CORE_DIRECT_TOOLS
+    seen: set[str] = set()
+    ordered: list[str] = []
+
+    def _record(candidate: str | None) -> None:
+        if not candidate or candidate in ignored or candidate in seen:
+            return
+        seen.add(candidate)
+        ordered.append(candidate)
+
+    for message in reversed(messages):
+        if not isinstance(message, dict) or message.get('role') != 'assistant':
+            continue
+        tool_calls = message.get('tool_calls')
+        if isinstance(tool_calls, list):
+            for call in reversed(tool_calls):
+                if not isinstance(call, dict):
+                    continue
+                fn = call.get('function') if isinstance(call.get('function'), dict) else {}
+                _record(_unwrap_executed_tool_name(fn.get('name'), fn.get('arguments')))
+        output_items = message.get('output')
+        if isinstance(output_items, list):
+            for item in reversed(output_items):
+                if not isinstance(item, dict) or item.get('type') != 'function_call':
+                    continue
+                _record(_unwrap_executed_tool_name(item.get('name'), item.get('arguments')))
+    return ordered
+
+
+def promote_sticky_tools(
+    form_data: dict,
+    tools_dict: dict[str, dict],
+    deferred: list[str],
+    *,
+    max_tools: int = MAX_STICKY_PROMOTED_TOOLS,
+    max_chars: int = MAX_STICKY_PROMOTED_CHARS,
+) -> tuple[list[str], list[str]]:
+    """Promote previously executed deferred tools directly into the turn's tool list with compacted specs."""
+    if not deferred or max_tools <= 0 or max_chars <= 0:
+        return [], list(deferred)
+    deferred_set = set(deferred)
+    candidates = [name for name in extract_executed_tool_names(form_data.get('messages')) if name in deferred_set]
+    if not candidates:
+        return [], list(deferred)
+
+    promoted: list[str] = []
+    used_chars = 0
+    for name in candidates:
+        if len(promoted) >= max_tools:
+            break
+        tool = tools_dict.get(name)
+        if not isinstance(tool, dict):
+            continue
+        spec = tool.get('spec') or {}
+        bounded_desc, _ = compact_tool_description(
+            spec.get('description'),
+            max_chars=STICKY_TOOL_DESCRIPTION_CHARS,
+        )
+        compact_spec = {
+            **spec,
+            'description': bounded_desc,
+            'parameters': compact_json_schema(
+                spec.get('parameters'),
+                max_bytes=DEFAULT_COMPACT_TOOL_SCHEMA_BYTES,
+            ),
+        }
+        entry_chars = len(JSONCodec.dumps(compact_spec, ensure_ascii=False))
+        if used_chars + entry_chars > max_chars:
+            continue
+        # Copy the tool dict so we never mutate cached MCP tool_specs in place.
+        tools_dict[name] = {**tool, 'spec': compact_spec}
+        promoted.append(name)
+        used_chars += entry_chars
+
+    if not promoted:
+        return [], list(deferred)
+    promoted_set = set(promoted)
+    remaining = [name for name in deferred if name not in promoted_set]
+    return promoted, remaining
+
+
 async def apply_tool_search(
     form_data: dict, metadata: dict, tools_dict: dict[str, dict], extra_tools: list[dict] | None = None
 ) -> set[str]:
@@ -318,6 +430,12 @@ async def apply_tool_search(
         deferred = select_schema_budget_deferred_tools(tools_dict, protected_names=protected_names)
     else:
         deferred = []
+    if not deferred:
+        return set()
+
+    promoted, deferred = promote_sticky_tools(form_data, tools_dict, deferred)
+    if promoted:
+        metadata['sticky_promoted_tools'] = promoted
     if not deferred:
         return set()
 

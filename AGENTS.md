@@ -84,8 +84,9 @@ These instructions apply to the entire repository. Follow the latest user reques
 ## WeAI release notes
 
 - Follow [the WeAI release notes guide](docs/release-notes-guide.md) whenever adding or editing `packages/backend/weai/releases/releases.json`.
+- Use the `0.X.Y` release scheme: bump `X` (`0.X.0`) for feature releases and bump `Y` (`0.X.Y`, `Y > 0`) strictly for bugfix releases of `0.X` (`Fixed` required, `Added` disallowed; enforced by `release_manifest.py`).
 - Write strictly for **end users**, not developers: describe user-visible capabilities and outcomes in plain everyday language, never internal implementation details (no CORS, WebSocket, OAuth/JWT, modal, schema, env var, or CSS/refactor notes).
-- Keep entries plain-text only (no HTML tags, URLs, or Markdown links; enforced by `release_manifest.py`), keep version strings aligned with `packages/backend/pyproject.toml` and `packages/frontend/package.json`, and validate with `WEAI_RELEASE_VERSION=<ver> python scripts/check_release_manifest.py --production`.
+- Keep entries plain-text only (no HTML tags, URLs, or Markdown links; enforced by `release_manifest.py`), keep version strings aligned with `packages/backend/pyproject.toml`, `packages/frontend/package.json`, and `packages/frontend/src/lib/components/common/BuildVersion.svelte`, and validate with `WEAI_RELEASE_VERSION=<ver> python scripts/check_release_manifest.py --production`.
 
 ## Frontend UI conventions
 

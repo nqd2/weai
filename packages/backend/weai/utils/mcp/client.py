@@ -85,6 +85,29 @@ class MCPClient:
         self.server_name = server_name
         self.instructions: Optional[str] = None
         self.tool_definitions: dict[str, dict] = {}
+        self._connect_params: Optional[tuple[str, Optional[dict], Optional[httpx2.Auth]]] = None
+        self._connect_lock: Optional[asyncio.Lock] = None
+
+    def configure_lazy_connect(
+        self, url: str, headers: Optional[dict] = None, auth: Optional[httpx2.Auth] = None
+    ) -> None:
+        """Store connection parameters so the session opens only when a tool/resource call executes."""
+        self._connect_params = (url, headers, auth)
+
+    async def ensure_connected(self) -> None:
+        if self.client is not None:
+            return
+        if self._connect_params is None:
+            raise RuntimeError('MCP client is not connected.')
+        if self._connect_lock is None:
+            self._connect_lock = asyncio.Lock()
+        async with self._connect_lock:
+            if self.client is not None:
+                return
+            if self._connect_params is None:
+                raise RuntimeError('MCP client is not connected.')
+            url, headers, auth = self._connect_params
+            await self.connect(url, headers=headers, auth=auth)
 
     async def elicit(self, context, params):
         try:
@@ -161,8 +184,7 @@ class MCPClient:
                 connected.set_exception(RuntimeError('MCP client failed to connect.'))
 
     async def list_tool_specs(self) -> list[dict]:
-        if not self.client:
-            raise RuntimeError('MCP client is not connected.')
+        await self.ensure_connected()
 
         tools = []
         cursor = None
@@ -192,8 +214,7 @@ class MCPClient:
         return tool_specs
 
     async def call_tool_raw(self, function_name: str, function_args: dict) -> dict:
-        if not self.client:
-            raise RuntimeError('MCP client is not connected.')
+        await self.ensure_connected()
 
         # math.inf is the SDK's own "no timeout"; None would fall back to MCP_INITIALIZE_TIMEOUT.
         tool_call_timeout = math.inf
@@ -302,8 +323,7 @@ class MCPClient:
         return document, ui
 
     async def list_resources(self, cursor: Optional[str] = None) -> Optional[dict]:
-        if not self.client:
-            raise RuntimeError('MCP client is not connected.')
+        await self.ensure_connected()
 
         result = await self.client.list_resources(cursor=cursor)
         if not result:
@@ -315,8 +335,7 @@ class MCPClient:
         return resources
 
     async def read_resource(self, uri: str) -> Optional[dict]:
-        if not self.client:
-            raise RuntimeError('MCP client is not connected.')
+        await self.ensure_connected()
 
         result = await self.client.read_resource(uri)
         if not result:
@@ -331,6 +350,7 @@ class MCPClient:
         This method is idempotent — calling it multiple times or on a
         client that was never connected is safe.
         """
+        self._connect_params = None
         session_task = self.session_task
         if session_task is None:
             return

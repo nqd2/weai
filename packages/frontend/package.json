@@ -1,6 +1,6 @@
 {
 	"name": "weai",
-	"version": "0.1.3",
+	"version": "0.4.1",
 	"private": true,
 	"scripts": {
 		"crypto:verify": "node scripts/encryption/artifact.mjs",

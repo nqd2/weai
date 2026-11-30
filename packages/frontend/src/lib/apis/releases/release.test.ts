@@ -30,8 +30,8 @@ describe('WeAI release notes', () => {
 
 	it('loads the release history endpoint', async () => {
 		const releases = [
-			{ version: '0.1.3', released_at: '2026-11-27', sections: { Added: ['Notes'] } },
-			{ version: '0.1.2', released_at: '2026-11-23', sections: { Added: ['Older'] } }
+			{ version: '0.4.1', released_at: '2026-11-30', sections: { Fixed: ['Fix'] } },
+			{ version: '0.4.0', released_at: '2026-11-27', sections: { Added: ['Older'] } }
 		];
 		const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => releases });
 		vi.stubGlobal('fetch', fetch);

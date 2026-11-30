@@ -301,3 +301,80 @@ async def test_search_tools_enforces_response_budget_and_deduplicates_within_tur
     assert exact_parsed['tools'][0]['name'] == full_names[0]
     assert not exact_parsed['tools'][0].get('already_loaded')
     assert 'parameters' in exact_parsed['tools'][0]
+
+
+@pytest.mark.asyncio
+async def test_sticky_promotion_promotes_executed_tools_mru_with_compacted_specs_and_budget(monkeypatch):
+    from weai.utils import tool_search
+    from weai.utils.json_codec import JSONCodec
+
+    monkeypatch.setattr(
+        tool_search,
+        'get_tool_search_config',
+        AsyncMock(return_value={'defer_threshold': 0, 'always_loaded': [], 'defer_builtin_tools': True}),
+    )
+
+    tools = {
+        'ask_user': {'type': 'builtin', 'spec': {'name': 'ask_user', 'description': 'Ask user', 'parameters': {'type': 'object', 'properties': {}}}},
+        'read_agent_artifact': {'type': 'builtin', 'spec': {'name': 'read_agent_artifact', 'description': 'Read artifact', 'parameters': {'type': 'object', 'properties': {}}}},
+    }
+    original_specs = {}
+    for idx in range(10):
+        name = f'mcp_tool_{idx}'
+        spec = {
+            'name': name,
+            'description': f'Tool {idx} manual.\n' + ('detail ' * 700),
+            'parameters': {
+                'type': 'object',
+                'properties': {'id': {'type': 'string', 'description': 'Target id'}},
+                'required': ['id'],
+            },
+        }
+        original_specs[name] = spec
+        tools[name] = {'type': 'mcp', 'mcp_server_id': 'demo', 'mcp_tool_name': f'tool_{idx}', 'spec': spec}
+
+    # Turn 1 executed mcp_tool_0 via call_tool and mcp_tool_1 directly;
+    # Turn 2 executed mcp_tool_2..9 via call_tool / output function_call plus search_tools (which must be ignored).
+    messages = [
+        {'role': 'user', 'content': 'Turn 1'},
+        {
+            'role': 'assistant',
+            'tool_calls': [
+                {'id': 'c0', 'function': {'name': 'search_tools', 'arguments': '{"query":"demo"}'}},
+                {'id': 'c1', 'function': {'name': 'call_tool', 'arguments': '{"tool_name":"mcp_tool_0","params":"{}"}'}},
+                {'id': 'c2', 'function': {'name': 'mcp_tool_1', 'arguments': '{}'}},
+            ],
+        },
+        {'role': 'user', 'content': 'Turn 2'},
+        {
+            'role': 'assistant',
+            'output': [
+                {'type': 'function_call', 'name': 'call_tool', 'arguments': '{"tool_name":"mcp_tool_2","params":"{}"}'},
+                {'type': 'function_call', 'name': 'mcp_tool_3', 'arguments': '{}'},
+                {'type': 'function_call', 'name': 'mcp_tool_4', 'arguments': '{}'},
+                {'type': 'function_call', 'name': 'mcp_tool_5', 'arguments': '{}'},
+                {'type': 'function_call', 'name': 'mcp_tool_6', 'arguments': '{}'},
+                {'type': 'function_call', 'name': 'mcp_tool_7', 'arguments': '{}'},
+                {'type': 'function_call', 'name': 'mcp_tool_8', 'arguments': '{}'},
+            ],
+        },
+        {'role': 'user', 'content': 'Turn 3'},
+    ]
+
+    metadata = {'tools': tools, 'user_id': 'user-1'}
+    deferred = await tool_search.apply_tool_search({'messages': messages}, metadata, tools)
+
+    promoted = metadata.get('sticky_promoted_tools') or []
+    # MRU order: mcp_tool_8 down to mcp_tool_1/0, capped by MAX_STICKY_PROMOTED_TOOLS and MAX_STICKY_PROMOTED_CHARS.
+    assert promoted[0] == 'mcp_tool_8'
+    assert len(promoted) <= tool_search.MAX_STICKY_PROMOTED_TOOLS
+    assert 'mcp_tool_9' not in promoted  # Never executed in history
+    assert 'mcp_tool_9' in deferred
+
+    total_promoted_chars = sum(len(JSONCodec.dumps(tools[name]['spec'], ensure_ascii=False)) for name in promoted)
+    assert total_promoted_chars <= tool_search.MAX_STICKY_PROMOTED_CHARS
+    for name in promoted:
+        assert name not in deferred
+        # Promoted spec is compacted and original cached spec dict is untouched.
+        assert len(tools[name]['spec']['description']) < len(original_specs[name]['description'])
+        assert tools[name]['spec'] is not original_specs[name]

@@ -3,39 +3,68 @@
     "released_at": "2026-11-18",
     "sections": {
       "Added": [
-        "WeAI has its own release notes, available from the About screen."
+        "Free and Plus plans with automatic model routing tailored to each tier.",
+        "Dedicated WeAI release notes available anytime from the About screen."
       ]
     }
   },
   "0.1.1": {
+    "released_at": "2026-11-19",
+    "sections": {
+      "Fixed": [
+        "Fixed an issue where an expired sign-in session could block loading the app until cookies were cleared.",
+        "Resolved an error that could interrupt chat tool updates on complex inputs."
+      ]
+    }
+  },
+  "0.2.0": {
     "released_at": "2026-11-20",
     "sections": {
       "Added": [
         "Format-preserving Word document translation that keeps tables, images, styles, and table of contents intact.",
-        "Private workspace tools that allow agents to inspect, edit, and run multi-step tasks on project files.",
+        "Private workspace tools that let agents inspect, edit, and run multi-step tasks on project files.",
         "Live execution cards in chat showing step-by-step progress and direct download links for generated files."
       ],
       "Improved": [
-        "Expanded tool-call iteration limit so agents can execute long-running multi-turn document tasks without interruption.",
-        "Reliability and context management for large documents and multi-step background tasks."
+        "Better reliability and context management for large documents and multi-step background tasks."
       ]
     }
   },
-  "0.1.2": {
+  "0.2.1": {
+    "released_at": "2026-11-22",
+    "sections": {
+      "Fixed": [
+        "Fixed premature cutoffs during long multi-step document tasks by expanding the active step allowance."
+      ]
+    }
+  },
+  "0.3.0": {
     "released_at": "2026-11-23",
     "sections": {
       "Added": [
         "Interactive file cards in chat messages with recognizable file-type icons, instant preview, and one-click download for generated and shared files.",
-        "Personalized welcome greetings on the New Chat screen."
+        "Personalized welcome greetings on the New Chat screen.",
+        "Clearer model selection showing provider labels up front and listing only chat-ready models."
       ],
       "Improved": [
         "Fairer usage allowance: daily and monthly limits now count messages you send rather than internal multi-step tool actions or background tasks.",
-        "Smoother reliability on Free plan models with automatic recovery when a model is temporarily busy.",
-        "Consistent file-type icons across chat attachments and a cleaner model selector experience."
+        "Smoother reliability on Free plan models with automatic fallback when a model is temporarily busy."
       ]
     }
   },
-  "0.1.3": {
+  "0.3.1": {
+    "released_at": "2026-11-24",
+    "sections": {
+      "Fixed": [
+        "Replies now recover automatically if your connection briefly drops or reconnects while a response is being generated.",
+        "Fixed scrolling and layout issues across Settings and user management screens."
+      ],
+      "Improved": [
+        "Simplified Free plan model selection into one unified Free tier."
+      ]
+    }
+  },
+  "0.4.0": {
     "released_at": "2026-11-27",
     "sections": {
       "Added": [
@@ -45,7 +74,22 @@
       ],
       "Improved": [
         "A cleaner Document Library with instant filtering, recognizable file icons, plain-language edit previews, and direct Workspace access.",
-        "Smarter model selection, sharper Settings readability, and automatic reply recovery when your connection briefly interrupts."
+        "Sharper Settings readability across light and dark themes."
+      ]
+    }
+  },
+  "0.4.1": {
+    "released_at": "2026-11-30",
+    "sections": {
+      "Improved": [
+        "Unified personal Google Workspace connection so signing in once covers Google Drive, Docs, Sheets, and Slides directly from chat.",
+        "Attach Google Drive files directly in chat with recognizable file icons to inspect, summarize, or propose edits with side-by-side approval previews without manually exporting copies.",
+        "Faster, lighter follow-up turns in longer conversations when working with connected tools, avoiding context-limit interruptions and repeated tool lookups.",
+        "More dependable sessions and clearer feedback when an external file cannot be opened or updated."
+      ],
+      "Fixed": [
+        "Fixed an issue where proposing an edit to a recently viewed Google Doc could fail with a version conflict instead of opening a preview.",
+        "Fixed connection interruptions and unclear tool failure messages when accessing external Google files."
       ]
     }
   }
