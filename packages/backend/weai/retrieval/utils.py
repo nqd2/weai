@@ -41,7 +41,6 @@ from weai.models.chats import Chats
 from weai.models.files import Files
 from weai.models.folders import Folders
 from weai.models.knowledge import Knowledges
-from weai.models.notes import Notes
 from weai.models.config import Config
 from weai.models.users import UserModel
 from weai.retrieval.loaders.youtube import YoutubeLoader
@@ -1368,38 +1367,6 @@ async def get_sources_from_items(
                         'documents': [[item.get('content')]],
                         'metadatas': [[{'name': item.get('name')}]],
                     }
-
-        elif item.get('type') == 'note':
-            # Note Attached
-            note = await Notes.get_note_by_id(item.get('id'))
-
-            if note and (
-                user.role == 'admin'
-                or note.user_id == user.id
-                or await AccessGrants.has_access(
-                    user_id=user.id,
-                    resource_type='note',
-                    resource_id=note.id,
-                    permission='read',
-                )
-            ):
-                # User has access to the note
-                query_result = {
-                    'documents': [[page['content'].get('md', '') for page in note.data['pages']]],
-                    'metadatas': [
-                        [
-                            {
-                                'file_id': note.id,
-                                'note_id': note.id,
-                                'page_id': page['id'],
-                                'parent_id': page.get('parent_id'),
-                                'name': f'{note.title} / {page["title"]}',
-                                'source': f'/notes/{note.id}?page={page["id"]}',
-                            }
-                            for page in note.data['pages']
-                        ]
-                    ],
-                }
 
         elif item.get('type') == 'chat':
             # Chat Attached

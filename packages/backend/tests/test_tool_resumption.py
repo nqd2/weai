@@ -43,7 +43,6 @@ def _install_preparation(monkeypatch):
         AsyncMock(side_effect=lambda form_data, user=None: form_data),
     )
     monkeypatch.setattr(tool_resumption, 'normalize_messages_for_model', lambda _form_data: None)
-    monkeypatch.setattr(tool_resumption, 'ENABLE_FUNCTIONS', False)
 
 
 def _request_data(message):
@@ -123,26 +122,3 @@ async def test_interrupted_execution_is_marked_incomplete_before_reraising(monke
     assert message['output'][1]['output'] == [
         {'type': 'input_text', 'text': 'Error: tool execution was interrupted; its outcome is unknown.'}
     ]
-
-
-@pytest.mark.asyncio
-async def test_request_filter_rejection_happens_before_tool_claim_or_execution(monkeypatch):
-    message = _message()
-    _install_message_store(monkeypatch, message)
-    _install_preparation(monkeypatch)
-    execute = AsyncMock()
-    run_filter = AsyncMock(side_effect=HTTPException(status_code=403, detail='request rejected'))
-    monkeypatch.setattr(tool_resumption, 'execute_tool_call', execute)
-    monkeypatch.setattr(tool_resumption, 'ENABLE_FUNCTIONS', True)
-    monkeypatch.setattr(tool_resumption, 'get_filter_functions', AsyncMock(return_value=[object()]))
-    monkeypatch.setattr(tool_resumption, 'get_filter_context', lambda _request: object())
-    monkeypatch.setattr(tool_resumption, 'get_system_oauth_token', AsyncMock(return_value=None))
-    monkeypatch.setattr(tool_resumption, 'process_filter_functions', run_filter)
-
-    with pytest.raises(HTTPException) as error:
-        await middleware.resume_tool_calls(**_request_data(message))
-
-    assert error.value.status_code == 403
-    execute.assert_not_awaited()
-    run_filter.assert_awaited_once()
-    assert message['output'][0]['status'] == 'pending'

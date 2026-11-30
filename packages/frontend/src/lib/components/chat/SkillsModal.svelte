@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolveLocalizedResource } from '$lib/utils/localizedContent';
 	import { getContext } from 'svelte';
-	import { skills, terminalSkills } from '$lib/stores';
+	import { skills } from '$lib/stores';
 
 	import Modal from '../common/Modal.svelte';
 	import Collapsible from '../common/Collapsible.svelte';
@@ -12,9 +12,7 @@
 
 	let selectedSkills = [];
 
-	$: selectedSkills = [...($skills ?? []), ...($terminalSkills ?? [])].filter((skill) =>
-		selectedSkillIds.includes(skill.id)
-	);
+	$: selectedSkills = ($skills ?? []).filter((skill) => selectedSkillIds.includes(skill.id));
 
 	const i18n = getContext('i18n');
 </script>

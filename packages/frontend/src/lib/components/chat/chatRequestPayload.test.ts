@@ -6,10 +6,8 @@ import {
 } from './chatRequestPayload';
 
 const toolRouting = {
-  filterIds: ['filter-1'],
   toolIds: ['tool-1'],
   skillIds: ['skill-1'],
-  terminalId: 'terminal-1',
   toolServers: [{ id: 'server-1' }],
 };
 
@@ -65,10 +63,8 @@ describe('buildChatRequestPayload', () => {
         stop: ['END'],
       },
       files: [{ id: 'file-1' }],
-      filter_ids: ['filter-1'],
       tool_ids: ['tool-1'],
       skill_ids: ['skill-1'],
-      terminal_id: 'terminal-1',
       tool_servers: [{ id: 'server-1' }],
       features: { web_search: true },
       variables: { name: 'Duc' },
@@ -141,9 +137,6 @@ describe('buildChatRequestFeatures', () => {
       },
     },
     user: { role: 'user', permissions: { features: {} } },
-    showCallOverlay: false,
-    callMode: 'current',
-    bridgeConnected: false,
     codeInterpreterEnabled: true,
     webSearchActive: false,
     settingsMemory: undefined,
@@ -159,28 +152,20 @@ describe('buildChatRequestFeatures', () => {
         }),
       ),
     ).toEqual({
-      voice: false,
       code_interpreter: false,
       web_search: true,
       memory: true,
     });
   });
 
-  it('allows admins and turns voice on for the active call overlay or connected bridge', () => {
+  it('allows admins to enable code interpreter', () => {
     expect(
       buildChatRequestFeatures(
         createInput({
           user: { role: 'admin', permissions: { features: {} } },
-          showCallOverlay: true,
         }),
       ),
-    ).toEqual({ voice: true, code_interpreter: true, web_search: false, memory: true });
-
-    expect(
-      buildChatRequestFeatures(
-        createInput({ bridgeConnected: true, config: { features: {} } }),
-      ),
-    ).toEqual({ voice: true, code_interpreter: false, web_search: false });
+    ).toEqual({ code_interpreter: true, web_search: false, memory: true });
   });
 
   it('uses the explicit memory setting before the configured default', () => {
@@ -192,7 +177,6 @@ describe('buildChatRequestFeatures', () => {
         }),
       ),
     ).toEqual({
-      voice: false,
       code_interpreter: false,
       web_search: false,
     });

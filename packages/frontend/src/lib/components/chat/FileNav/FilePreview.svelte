@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { getContext, tick } from 'svelte';
-	import { downloadFileBlob } from '$lib/apis/terminal';
 	import MarkdownDocument from './MarkdownDocument.svelte';
 	import { settings, config } from '$lib/stores';
 	import { injectCsp } from '$lib/utils/csp';
@@ -157,12 +156,7 @@
 	$: csvDelimiter = getExt(selectedFile) === 'tsv' ? '\t' : ',';
 	$: isPptx = getExt(selectedFile) === 'pptx';
 
-	// For HTML files on system terminals (proxy URL), use path-based serving
-	// so the iframe can resolve relative CSS/JS/image references via cookie auth.
-	$: serveUrl =
-		isHtml && selectedFile && baseUrl && baseUrl.includes('/api/v1/terminals/')
-			? `${baseUrl}/files/serve/${selectedFile.replace(/^\//, '')}`
-			: null;
+	$: serveUrl = null;
 	// Simple CSV parser that handles quoted fields
 	const parseCsv = (text: string, delimiter: string): string[][] => {
 		const rows: string[][] = [];
@@ -341,19 +335,7 @@
 				<ModelPreview
 					data={fileModelData}
 					path={selectedFile ?? ''}
-					loadResource={baseUrl
-						? async (path, signal) => {
-								const result = await downloadFileBlob(
-									baseUrl,
-									apiKey,
-									path,
-									chatId ?? undefined,
-									signal
-								);
-								if (!result) throw new Error('Could not load model resource.');
-								return result.blob;
-							}
-						: undefined}
+					loadResource={undefined}
 				/>
 			{:catch}
 				<div class="p-4 text-sm text-gray-500 dark:text-gray-400">{$i18n.t('Preview failed')}</div>

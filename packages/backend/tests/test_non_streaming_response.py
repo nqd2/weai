@@ -36,10 +36,8 @@ def _context(event_emitter, *, continuing=False):
 
 
 def _disable_post_turn_work(monkeypatch):
-    monkeypatch.setattr(middleware, 'ENABLE_API_OUTLET_FILTERS', False)
     monkeypatch.setattr(middleware, 'log_model_usage', lambda *args: None)
     monkeypatch.setattr(middleware, 'publish_chat_finished_event', AsyncMock())
-    monkeypatch.setattr(middleware, 'outlet_filter_handler', AsyncMock())
     monkeypatch.setattr(middleware, 'background_tasks_handler', AsyncMock())
 
 

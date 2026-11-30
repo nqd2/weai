@@ -706,25 +706,6 @@ async def execute_code(
 
 # Memory tool implementations are re-exported from memory_resources.py.
 
-# Note tools remain available from this legacy module for registry compatibility.
-from weai.tools.note_resources import (
-    _emit_note_updated as _emit_note_updated,
-    _has_write_access_to_note as _has_write_access_to_note,
-    replace_note_content as replace_note_content,
-    search_notes as search_notes,
-    view_note as view_note,
-    write_note as write_note,
-)
-
-
-
-
-
-
-
-
-
-
 # Chat tools remain available from this legacy module for registry compatibility.
 from weai.tools.chat_resources import (
     search_chats as search_chats,
@@ -818,15 +799,6 @@ async def timer(
         parent_chat_id=__chat_id__ or '',
         parent_message_id=__message_id__,
     )
-
-
-# Channels tools — keep legacy imports available to the built-in registry.
-from weai.tools.channel_resources import (
-    search_channel_messages as search_channel_messages,
-    search_channels as search_channels,
-    view_channel_message as view_channel_message,
-    view_channel_thread as view_channel_thread,
-)
 
 
 # Knowledge base tools
@@ -1739,7 +1711,6 @@ async def list_knowledge(
         from weai.models.access_grants import AccessGrants
         from weai.models.files import Files
         from weai.models.knowledge import Knowledges
-        from weai.models.notes import Notes
 
         user_id = __user__.get('id')
         user_role = __user__.get('role', 'user')
@@ -1747,7 +1718,6 @@ async def list_knowledge(
 
         knowledge_bases = []
         files = []
-        notes = []
 
         for item in __model_knowledge__:
             item_type = item.get('type')
@@ -1799,30 +1769,10 @@ async def list_knowledge(
                         }
                     )
 
-            elif item_type == 'note':
-                note = await Notes.get_note_by_id(item_id)
-                if note and (
-                    user_role == 'admin'
-                    or note.user_id == user_id
-                    or await AccessGrants.has_access(
-                        user_id=user_id,
-                        resource_type='note',
-                        resource_id=note.id,
-                        permission='read',
-                    )
-                ):
-                    notes.append(
-                        {
-                            'id': note.id,
-                            'title': note.title,
-                        }
-                    )
-
         return JSONCodec.dumps(
             {
                 'knowledge_bases': knowledge_bases,
                 'files': files,
-                'notes': notes,
             },
             ensure_ascii=False,
         )
@@ -1878,7 +1828,6 @@ async def query_knowledge_files(
         from weai.models.access_grants import AccessGrants
         from weai.models.files import Files
         from weai.models.knowledge import Knowledges
-        from weai.models.notes import Notes
         from weai.retrieval.external import retrieve_external_knowledge
         from weai.retrieval.utils import query_collection
 
@@ -1893,7 +1842,7 @@ async def query_knowledge_files(
 
         collection_names = []
         external_knowledges = []
-        note_results = []  # Notes aren't vectorized, handle separately
+        note_results = []
 
         # If model has attached knowledge, use those
         if __model_knowledge__:
@@ -1925,29 +1874,6 @@ async def query_knowledge_files(
                     file = await Files.get_file_by_id(item_id)
                     if file:
                         collection_names.append(f'file-{item_id}')
-
-                elif item_type == 'note':
-                    # Note - always return full content as context
-                    note = await Notes.get_note_by_id(item_id)
-                    if note and (
-                        user_role == 'admin'
-                        or note.user_id == user_id
-                        or await AccessGrants.has_access(
-                            user_id=user_id,
-                            resource_type='note',
-                            resource_id=note.id,
-                            permission='read',
-                        )
-                    ):
-                        content = note.data.get('content', {}).get('md', '')
-                        note_results.append(
-                            {
-                                'content': content,
-                                'source': note.title,
-                                'note_id': note.id,
-                                'type': 'note',
-                            }
-                        )
 
         elif knowledge_ids:
             # User specified specific KBs
@@ -2813,22 +2739,3 @@ async def update_task(
     except Exception as e:
         log.exception(f'update_task_status error: {e}')
         return JSONCodec.dumps({'error': str(e)})
-
-
-# Registry-compatible exports for scheduled automations.
-from weai.tools.automation_resources import (
-    create_automation,
-    delete_automation,
-    list_automations,
-    toggle_automation,
-    update_automation,
-)
-
-
-# Registry-compatible exports for calendar tools.
-from weai.tools.calendar_resources import (
-    create_calendar_event,
-    delete_calendar_event,
-    search_calendar_events,
-    update_calendar_event,
-)

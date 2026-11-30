@@ -1,4 +1,4 @@
-import { OfficePackage, presentationSlides, children } from './comments/package';
+import { OfficePackage, presentationSlides, children } from './officePackage';
 /**
  * Lightweight PPTX → Image renderer.
  *

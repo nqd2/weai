@@ -10,7 +10,6 @@
 	import { getSkills } from '$lib/apis/skills';
 	import { getSessionUser } from '$lib/apis/auths';
 	import { getBanners } from '$lib/apis/configs';
-	import { getTerminalServers } from '$lib/apis/terminal';
 	import { getUserSettings, updateUserSettings } from '$lib/apis/users';
 	import { getRelease, type Release } from '$lib/apis/releases/release';
 	import { shouldShowRelease } from '$lib/utils/releaseVisibility';
@@ -27,15 +26,12 @@
 		tools,
 		skills,
 		socket,
-		functions,
 		tags,
 		banners,
 		showSettings,
 		showChangelog,
 		temporaryChatEnabled,
 		toolServers,
-		terminalServers,
-		selectedTerminalId,
 		showSearch,
 		showSidebar,
 		showTabs,
@@ -127,7 +123,6 @@
 	const setToolServers = async () => {
 		if (!$config?.features?.enable_tool_servers) {
 			toolServers.set([]);
-			terminalServers.set([]);
 			return;
 		}
 		let toolServersData = await getToolServersData(
@@ -145,56 +140,6 @@
 			return true;
 		});
 		toolServers.set(toolServersData);
-
-		// Inject enabled terminal servers as always-on tool servers
-		const enabledTerminals = (
-			$config?.features?.enable_direct_integrations
-				? (($settings as any)?.terminalServers ?? [])
-				: []
-		).filter((s: any) => s.enabled || s.url === $selectedTerminalId);
-
-		// Fetch terminal servers the user has access to (for FileNav + terminal_id)
-		const systemTerminals = await getTerminalServers(localStorage.token);
-		terminalServers.set([
-			...(enabledTerminals.length > 0
-				? (
-						await getToolServersData(
-							enabledTerminals.map((t: any) => ({
-								url: t.url,
-								auth_type: t.auth_type ?? 'bearer',
-								key: t.key ?? '',
-								path: t.path ?? '/openapi.json',
-								config: { enable: true }
-							}))
-						)
-					)
-						.filter((data) => {
-							if (!data || data.error) {
-								toast.error(
-									$i18n.t(`Failed to connect to {{URL}} terminal server`, {
-										URL: data?.url
-									})
-								);
-								return false;
-							}
-							return true;
-						})
-						.map((data, i) => ({
-							...data,
-							key: enabledTerminals[i]?.key ?? '',
-							config: enabledTerminals[i]?.config ?? data?.config ?? {}
-						}))
-				: []),
-			// Store with proxy URL and session key for FileNav file browsing
-			...systemTerminals.map((t) => ({
-				id: t.id,
-				url: `${WEAI_API_BASE_URL}/terminals/${t.id}`,
-				name: t.name,
-				key: localStorage.token,
-				contexts: t.contexts ?? {},
-				config: t.config ?? {}
-			}))
-		]);
 	};
 
 	const setBanners = async () => {
@@ -305,13 +250,8 @@
 			return;
 		}
 
-		selectedTerminalId.set(
-			$config?.features?.enable_tool_servers ? (localStorage.selectedTerminalId ?? null) : null
-		);
-
 		setToolServers().catch((e) => {
 			console.error('Failed to load tool servers:', e);
-			terminalServers.set([]);
 		});
 
 		const setupKeyboardShortcuts = () => {
@@ -439,16 +379,6 @@
 		await showTabs.set(!$mobile ? localStorage.showTabs === 'true' : false);
 		showTabs.subscribe((value) => {
 			localStorage.showTabs = value ? 'true' : 'false';
-		});
-
-		// Persist selectedTerminalId across page loads
-		selectedTerminalId.subscribe((value) => {
-			if (!$config?.features?.enable_tool_servers) return;
-			if (value === null) {
-				delete localStorage.selectedTerminalId;
-			} else {
-				localStorage.selectedTerminalId = value;
-			}
 		});
 
 		await tick();

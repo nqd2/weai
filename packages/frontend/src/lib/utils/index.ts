@@ -1,12 +1,6 @@
-import type { ResourceComment } from '$lib/apis/comments';
-import type { Writable } from 'svelte/store';
-import { v4 as uuidv4 } from 'uuid';
 import sha256 from 'js-sha256';
 import { parse as parseYaml } from 'yaml';
 import DOMPurify, { type UponSanitizeAttributeHookEvent } from 'dompurify';
-import { WEAI_BASE_URL } from '$lib/constants';
-import type { FileNavOpenRequest } from '$lib/stores';
-import { normalizeDocumentTargetPage } from '$lib/utils/documentPreview';
 
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
@@ -18,8 +12,6 @@ dayjs.extend(relativeTime);
 dayjs.extend(isToday);
 dayjs.extend(isYesterday);
 dayjs.extend(localizedFormat);
-
-import { TTS_RESPONSE_SPLIT } from '$lib/types';
 
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 
@@ -1139,70 +1131,6 @@ export const extractSentences = (text: string) => {
 	});
 
 	return sentences.map(cleanText).filter(Boolean);
-};
-
-export const extractParagraphsForAudio = (text: string) => {
-	const codeBlocks: string[] = [];
-	let index = 0;
-
-	// Temporarily replace code blocks with placeholders and store the blocks separately
-	text = text.replace(codeBlockRegex, (match) => {
-		const placeholder = `\u0000${index}\u0000`; // Use a unique placeholder
-		codeBlocks[index++] = match;
-		return placeholder;
-	});
-
-	// Split the modified text into paragraphs based on newlines, avoiding these blocks
-	let paragraphs = text.split(/\n+/);
-
-	// Restore code blocks and process paragraphs
-	paragraphs = paragraphs.map((paragraph) => {
-		// Check if the paragraph includes a placeholder for a code block
-		return paragraph.replace(/\u0000(\d+)\u0000/g, (_, idx) => codeBlocks[idx]);
-	});
-
-	return paragraphs.map(cleanText).filter(Boolean);
-};
-
-export const extractSentencesForAudio = (text: string) => {
-	return extractSentences(text).reduce((mergedTexts, currentText) => {
-		const lastIndex = mergedTexts.length - 1;
-		if (lastIndex >= 0) {
-			const previousText = mergedTexts[lastIndex];
-			const wordCount = previousText.split(/\s+/).length;
-			const charCount = previousText.length;
-			if (wordCount < 4 || charCount < 50) {
-				mergedTexts[lastIndex] = previousText + ' ' + currentText;
-			} else {
-				mergedTexts.push(currentText);
-			}
-		} else {
-			mergedTexts.push(currentText);
-		}
-		return mergedTexts;
-	}, [] as string[]);
-};
-
-export const getMessageContentParts = (content: string, splitOn: string = 'punctuation') => {
-	// Strip details before splitting code fences, which can separate their tags and leak reasoning into TTS (#22197).
-	content = content.replace(/<details[^>]*>[\s\S]*?<\/details>/gi, '');
-
-	const messageContentParts: string[] = [];
-
-	switch (splitOn) {
-		default:
-		case TTS_RESPONSE_SPLIT.PUNCTUATION:
-			messageContentParts.push(...extractSentencesForAudio(content));
-			break;
-		case TTS_RESPONSE_SPLIT.PARAGRAPHS:
-			messageContentParts.push(...extractParagraphsForAudio(content));
-			break;
-		case TTS_RESPONSE_SPLIT.NONE:
-			messageContentParts.push(cleanText(content));
-			break;
-	}
-
-	return messageContentParts;
 };
 
 export const blobToFile = (blob, fileName) => {
@@ -2482,71 +2410,3 @@ export const parseFrontmatter = (content: string): Record<string, unknown> => {
 export const formatSkillName = (name) => {
 	return name.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 };
-
-/**
- * Open the file browser panel to display a specific file.
- * Used by both the direct tool execution path (client-side) and the
- * backend event path (server-side) so behaviour is consistent.
- *
- * Stores are passed in by the caller to keep this utility pure.
- */
-export const displayFileHandler = (
-	path: string,
-	stores: {
-		showTabs: Pick<Writable<boolean>, 'set'>;
-		showFileNavPath: Writable<FileNavOpenRequest | null>;
-	},
-	options: { page?: unknown } = {}
-) => {
-	if (path) {
-		stores.showTabs.set(true);
-		const page = normalizeDocumentTargetPage(options.page);
-		stores.showFileNavPath.set(page ? { path, page } : path);
-	}
-};
-
-export function groupReplies(items: ResourceComment[], parentId: string) {
-	const children = new Map<string, ResourceComment[]>();
-	for (const comment of [...items].sort(
-		(a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id)
-	)) {
-		const target = comment.reply_to_id ?? parentId;
-		const siblings = children.get(target) ?? [];
-		siblings.push(comment);
-		children.set(target, siblings);
-	}
-	return children;
-}
-
-export function scrollToComment(id: string) {
-	const element = document.getElementById(`comment-${id}`);
-	element?.scrollIntoView({ block: 'center' });
-	element?.animate([{ backgroundColor: '#a5a5c544' }, { backgroundColor: 'transparent' }], {
-		duration: 2200
-	});
-}
-
-export function commentLink(
-	comment: Pick<
-		ResourceComment,
-		'id' | 'resource_type' | 'resource_id' | 'target_type' | 'target_id'
-	>
-) {
-	const query = new URLSearchParams({ comment: comment.id });
-	let path = '/';
-	if (comment.resource_type === 'chat') path = `/c/${encodeURIComponent(comment.resource_id)}`;
-	if (comment.resource_type === 'note') path = `/notes/${encodeURIComponent(comment.resource_id)}`;
-	if (['model', 'skill', 'tool'].includes(comment.resource_type)) {
-		path = `/workspace/${comment.resource_type}s/edit`;
-		query.set('id', comment.resource_id);
-	}
-	if (comment.resource_type === 'prompt')
-		path = `/workspace/prompts/${encodeURIComponent(comment.resource_id)}`;
-	if (comment.resource_type === 'knowledge')
-		path = `/workspace/knowledge/${encodeURIComponent(comment.resource_id)}`;
-	if (comment.target_type === 'chat_message' && comment.target_id)
-		query.set('message', comment.target_id);
-	if (comment.target_type === 'note_page' && comment.target_id)
-		query.set('page', comment.target_id);
-	return `${path}?${query}`;
-}

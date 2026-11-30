@@ -131,10 +131,8 @@ from weai.events import (
 from weai.internal.db import engine, get_async_session
 from weai.integrations.google_workspace.registry import PROVIDER as WORKSPACE_PROVIDER, configured_official_connection
 from weai.models.access_grants import AccessGrants
-from weai.models.channels import Channels
 from weai.models.chats import ChatForm, Chats
 from weai.models.config import Config
-from weai.models.messages import Messages
 from weai.models.models import Models, normalize_model_tags
 from weai.models.groups import Groups, resolve_group_default_models
 from weai.models.users import Users
@@ -193,7 +191,6 @@ from weai.tasks import (
 from weai.utils import logger
 from weai.utils.access_control import has_permission
 from weai.utils.access_control.folders import has_folder_write_access
-from weai.utils.actions import chat_action as chat_action_handler
 from weai.utils.asgi_middleware import AppHTTPMiddleware, BrowserCORSMiddleware
 from weai.utils.audit import AuditLevel, AuditLoggingMiddleware
 from weai.utils.dev_wire_log import DevJsonWireMiddleware
@@ -1336,49 +1333,6 @@ async def chat_completion(
         if metadata.get('chat_id') and user:
             chat_id = metadata['chat_id']
 
-            # Gate channel: branch — caller needs write access on the channel, and the
-            # supplied message_id must belong to that channel and be the caller's own.
-            if chat_id.startswith('channel:'):
-                channel_id = chat_id.removeprefix('channel:')
-                channel = await Channels.get_channel_by_id(channel_id)
-                if not channel:
-                    raise HTTPException(
-                        status_code=status.HTTP_404_NOT_FOUND,
-                        detail=ERROR_MESSAGES.NOT_FOUND,
-                    )
-                if user.role != 'admin':
-                    if channel.type in ['group', 'dm']:
-                        if not await Channels.is_user_channel_member(channel.id, user.id):
-                            raise HTTPException(
-                                status_code=status.HTTP_403_FORBIDDEN,
-                                detail=ERROR_MESSAGES.DEFAULT(),
-                            )
-                    else:
-                        if not await AccessGrants.has_access(
-                            user_id=user.id,
-                            resource_type='channel',
-                            resource_id=channel.id,
-                            permission='write',
-                        ):
-                            raise HTTPException(
-                                status_code=status.HTTP_403_FORBIDDEN,
-                                detail=ERROR_MESSAGES.DEFAULT(),
-                            )
-                for entry in message_ids:
-                    target_message_id = entry.get('message_id')
-                    if not target_message_id:
-                        continue
-                    target_message = await Messages.get_message_by_id(target_message_id)
-                    if target_message and (
-                        target_message.channel_id != channel.id
-                        # Write access is not authorship — block cross-member edits.
-                        or (user.role != 'admin' and target_message.user_id != user.id)
-                    ):
-                        raise HTTPException(
-                            status_code=status.HTTP_403_FORBIDDEN,
-                            detail=ERROR_MESSAGES.DEFAULT(),
-                        )
-
             if is_saved_chat_id(chat_id):
                 if is_new_chat:
                     # The chat created below is persisted with this folder_id.
@@ -2405,27 +2359,6 @@ async def chat_completed(request: Request, form_data: dict, user=Depends(get_ver
             await _set_direct_model(request, model_item, user)
 
         return await chat_completed_handler(request, form_data, user)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
-
-
-@app.post('/api/chat/actions/{action_id}')
-async def chat_action(request: Request, action_id: str, form_data: dict, user=Depends(get_verified_user)):
-    await verify_chat_ownership(form_data.get('chat_id'), user)
-
-    await authorize_model(user, form_data.get('model'))
-    try:
-        model_item = form_data.pop('model_item', {})
-
-        if model_item.get('direct', False):
-            await _set_direct_model(request, model_item, user)
-
-        return await chat_action_handler(request, action_id, form_data, user)
     except HTTPException:
         raise
     except Exception as e:

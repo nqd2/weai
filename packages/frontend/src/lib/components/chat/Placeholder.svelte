@@ -1,5 +1,4 @@
 <script lang="ts">
-	import type { TerminalContext } from '$lib/types';
 	import { toast } from 'svelte-sonner';
 	import { marked } from 'marked';
 	import DOMPurify from 'dompurify';
@@ -44,8 +43,6 @@
 	export let stopResponse: Function;
 
 	export let autoScroll = false;
-	export let callActive = false;
-	export let callEnabled = true;
 
 	export let atSelectedModel: Model | undefined;
 	export let selectedModels: [''];
@@ -59,12 +56,10 @@
 
 	export let prompt = '';
 	export let files = [];
-	export let terminalContext: TerminalContext | null = null;
 	export let messageInput = null;
 
 	export let selectedToolIds = [];
 	export let selectedSkillIds = [];
-	export let selectedFilterIds = [];
 	export let pendingOAuthTools = [];
 
 	export let showCommands = false;
@@ -224,9 +219,6 @@
 				{#if !($selectedFolder && folderReadOnly)}
 					<MessageInput
 						{chatId}
-						{terminalContext}
-						{callActive}
-						{callEnabled}
 						bind:this={messageInput}
 						{history}
 						bind:selectedModels
@@ -239,7 +231,6 @@
 						bind:autoScroll
 						bind:selectedToolIds
 						bind:selectedSkillIds
-						bind:selectedFilterIds
 						bind:codeInterpreterEnabled
 						bind:webSearchEnabled
 						bind:atSelectedModel

@@ -13,7 +13,6 @@ from weai.constants import ERROR_MESSAGES
 from weai.events import EVENTS, publish_event
 from weai.internal.db import get_async_session
 from weai.models.access_grants import AccessGrants
-from weai.models.automations import Automations
 from weai.models.chat_messages import ChatMessages
 from weai.models.chats import Chats
 from weai.models.config import Config
@@ -742,8 +741,6 @@ async def delete_folder_by_id(
 
                     # Clean up access grants for this folder
                     await AccessGrants.revoke_all_access('folder', folder_id, db=db)
-
-                await Automations.clear_folder_ids(folder_owner_id, folder_ids, db=db)
 
                 await publish_event(
                     request,

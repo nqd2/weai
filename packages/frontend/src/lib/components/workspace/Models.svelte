@@ -1,8 +1,4 @@
 <script lang="ts">
-	import Comments from '$lib/components/comments/Comments.svelte';
-	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
-	let comments: CommentsRequest | null = null;
-	import CommentButton from '$lib/components/comments/CommentButton.svelte';
 	import WorkspaceAccessModal from './common/WorkspaceAccessModal.svelte';
 	import ModelIcon from '$lib/components/common/ModelIcon.svelte';
 	let accessModal: WorkspaceAccessModal;
@@ -59,7 +55,7 @@
 	import ModelMenu from './Models/ModelMenu.svelte';
 	import ModelDeleteConfirmDialog from '../common/ConfirmDialog.svelte';
 	import Tooltip from '../common/Tooltip.svelte';
-	import ProfilePreview from '$lib/components/channel/Messages/Message/ProfilePreview.svelte';
+	import ProfilePreview from '$lib/components/common/ProfilePreview.svelte';
 	import ProfileImage from '$lib/components/chat/Messages/ProfileImage.svelte';
 	import GarbageBin from '../icons/GarbageBin.svelte';
 	import Search from '../icons/Search.svelte';
@@ -524,8 +520,7 @@
 
 <h1 class="sr-only">{$i18n.t('Models')}</h1>
 
-<Comments modal bind:view={comments} resourceType="model">
-	{#if loaded}
+{#if loaded}
 		<ModelDeleteConfirmDialog
 			bind:show={showModelDeleteConfirm}
 			on:confirm={() => {
@@ -916,14 +911,7 @@
 												</Tooltip>
 											{:else}
 												<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
-													<CommentButton
-														onComment={(request) => (comments = request)}
-														modal
-														className="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-														resource={{ resource_type: 'model', resource_id: model.id }}
-													/>
 													<ModelMenu
-														onComment={(request) => (comments = request)}
 														accessHandler={$user?.permissions?.sharing?.models ||
 														$user?.role === 'admin'
 															? () => accessModal.open(model.id)
@@ -1032,4 +1020,3 @@
 			<Spinner variant="brand" />
 		</div>
 	{/if}
-</Comments>

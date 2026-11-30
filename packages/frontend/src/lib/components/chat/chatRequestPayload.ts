@@ -9,10 +9,8 @@ export type ChatRequestPayloadDependencies = {
   embedded: boolean;
   noteFiles?: any[];
   toolRouting: {
-    filterIds?: string[];
     toolIds: string[];
     skillIds?: string[];
-    terminalId?: string;
     toolServers: any[];
   };
   features: Record<string, any>;
@@ -36,9 +34,6 @@ export type ChatRequestPayloadDependencies = {
 export type ChatRequestFeatureDependencies = {
   config?: Record<string, any> | null;
   user?: Record<string, any> | null;
-  showCallOverlay: boolean;
-  callMode: string;
-  bridgeConnected: boolean;
   codeInterpreterEnabled: boolean;
   webSearchActive: boolean;
   settingsMemory?: boolean | null;
@@ -48,9 +43,6 @@ export type ChatRequestFeatureDependencies = {
 export const buildChatRequestFeatures = ({
   config,
   user,
-  showCallOverlay,
-  callMode,
-  bridgeConnected,
   codeInterpreterEnabled,
   webSearchActive,
   settingsMemory,
@@ -59,7 +51,6 @@ export const buildChatRequestFeatures = ({
 
   if (config?.features) {
     features = {
-      voice: (showCallOverlay && callMode === 'current') || bridgeConnected,
       code_interpreter:
         config.features.enable_code_interpreter &&
         (user?.role === 'admin' || user?.permissions?.features?.code_interpreter)
@@ -137,10 +128,8 @@ export const buildChatRequestPayload = ({
     : (files?.length ?? 0) > 0
       ? files
       : undefined,
-  filter_ids: toolRouting.filterIds,
   tool_ids: toolRouting.toolIds,
   skill_ids: toolRouting.skillIds,
-  terminal_id: toolRouting.terminalId,
   tool_servers: toolRouting.toolServers,
   features,
   variables: { ...variables },

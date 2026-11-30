@@ -9,14 +9,11 @@ export type Banner = {
 	timestamp: number;
 };
 
-export enum TTS_RESPONSE_SPLIT {
-	PUNCTUATION = 'punctuation',
-	PARAGRAPHS = 'paragraphs',
-	NONE = 'none'
-}
-
-export type TerminalContext = {
-	terminalId: string | null;
-	currentDirectory: string;
-	file?: import('$lib/apis/terminal').FilesystemFile | null;
+export type FileEntry = {
+	name: string;
+	type: 'file' | 'directory';
+	size?: number;
+	modified?: number;
+	created?: number | null;
+	writable?: boolean;
 };

@@ -870,11 +870,8 @@ async def delete_model_history_entry(
 
 
 async def _verify_version_dependencies(request, form, user, db):
-    from weai.models.functions import Functions
     from weai.models.knowledge import Knowledges
-    from weai.models.notes import Notes
     from weai.models.skills import Skills
-    from weai.routers.terminals import list_terminal_servers
     from weai.routers.tools import get_tools
 
     async def require_resource(resource_type, resource_id, resource):
@@ -897,8 +894,6 @@ async def _verify_version_dependencies(request, form, user, db):
             file = await Files.get_file_by_id(item['id'], db=db)
             if not file or not (user.role == 'admin' or await has_access_to_file(file.id, 'read', user, db=db)):
                 raise HTTPException(400, 'A referenced knowledge file is missing or inaccessible.')
-        elif item.get('type') == 'note':
-            await require_resource('note', item['id'], await Notes.get_note_by_id(item['id'], db=db))
         else:
             await require_resource('knowledge', item['id'], await Knowledges.get_knowledge_by_id(item['id'], db=db))
     for skill_id in getattr(form.meta, 'skillIds', None) or []:
@@ -908,14 +903,6 @@ async def _verify_version_dependencies(request, form, user, db):
         available_tools = {tool.id for tool in await get_tools(request, user=user, db=db)}
         if not tool_ids.issubset(available_tools):
             raise HTTPException(400, 'A referenced tool is missing or inaccessible.')
-    for key in ('filterIds', 'defaultFilterIds', 'actionIds'):
-        for function_id in getattr(form.meta, key, None) or []:
-            function = await Functions.get_function_by_id(function_id, db=db)
-            if not function or not function.is_active:
-                raise HTTPException(400, f'A referenced function is unavailable: {function_id}')
-    terminal_id = getattr(form.meta, 'terminalId', None)
-    if terminal_id and terminal_id not in {t['id'] for t in await list_terminal_servers(request, user=user)}:
-        raise HTTPException(400, 'The referenced terminal is missing or inaccessible.')
 
 
 class ModelVersionForm(BaseModel):

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 
-VECTORS = Path(__file__).resolve().parents[3] / 'v2_draft' / 'phase0' / 'fixtures' / 'hash-vectors-v1.json'
+VECTORS = Path(__file__).resolve().parents[3] / 'docs' / 'v2' / 'phase0' / 'fixtures' / 'hash-vectors-v1.json'
 
 
 def _candidate_bytes(value):

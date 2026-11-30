@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getContext, afterUpdate } from 'svelte';
-	import type { GitFile } from '$lib/apis/terminal/git';
+	type GitFile = { path: string; status: string; [key: string]: unknown };
 	export let gitFile: GitFile | null = null;
 	export let gitDiffOpen = false;
 	export let onToggleGitDiff: () => void = () => {};

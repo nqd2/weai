@@ -93,7 +93,7 @@
 				</Collapsible>
 			{/if}
 
-			{#if ($config?.features?.enable_tools || $config?.features?.enable_functions) && ($user?.role === 'admin' || ($user?.permissions.chat?.valves ?? true))}
+			{#if $config?.features?.enable_tools && ($user?.role === 'admin' || ($user?.permissions.chat?.valves ?? true))}
 				<Collapsible
 					bind:open={showValves}
 					onChange={setOpen('valves')}

@@ -10,14 +10,9 @@ from typing import Any, Optional
 from aiocache import cached
 from fastapi import HTTPException, Request, status
 from weai.env import BYPASS_MODEL_ACCESS_CONTROL, GLOBAL_LOG_LEVEL, REDIS_KEY_PREFIX
-from weai.functions import generate_function_chat_completion
 from weai.models.users import UserModel
 from weai.routers.openai import (
     generate_chat_completion as generate_openai_chat_completion,
-)
-from weai.routers.pipelines import (
-    process_pipeline_inlet_filter,
-    process_pipeline_outlet_filter,
 )
 from weai.socket.main import (
     EVENT_QUEUES,
@@ -25,10 +20,6 @@ from weai.socket.main import (
     get_event_emitter,
 )
 from weai.utils.chat_id import get_temporary_chat_session_id
-from weai.utils.filter import (
-    get_filter_functions,
-    process_filter_functions,
-)
 from weai.utils.json_codec import JSONCodec
 from weai.utils.models import check_model_access, get_all_models
 from starlette.responses import JSONResponse, Response, StreamingResponse
@@ -337,9 +328,6 @@ async def generate_chat_completion(
                     return response
                 return {**response, 'selected_model_id': selected_model_id}
 
-        if model.get('pipe'):
-            # Below does not require bypass_filter because this is the only route the uses this function and it is already bypassing the filter
-            return await generate_function_chat_completion(request, form_data, user=user, models=models)
         return await generate_openai_chat_completion(
             request=request,
             form_data=form_data,
@@ -379,46 +367,4 @@ async def chat_completed(request: Request, form_data: dict, user: Any):
     if model_id not in models:
         raise Exception('Model not found')
 
-    model = models[model_id]
-
-    try:
-        data = await process_pipeline_outlet_filter(request, data, user, models)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise Exception(f'Error: {e}')
-
-    if not data.get('id'):
-        raise Exception('Missing message id')
-
-    metadata = {
-        'chat_id': data['chat_id'],
-        'message_id': data['id'],
-        'filter_ids': data.get('filter_ids', []),
-        'session_id': data['session_id'],
-        'user_id': user.id,
-    }
-
-    extra_params = {
-        '__event_emitter__': await get_event_emitter(metadata),
-        '__event_call__': await get_event_call(metadata),
-        '__user__': user.model_dump() if isinstance(user, UserModel) else {},
-        '__metadata__': metadata,
-        '__request__': request,
-        '__model__': model,
-    }
-
-    try:
-        filter_functions = await get_filter_functions(request, model, metadata.get('filter_ids', []))
-
-        result, _ = await process_filter_functions(
-            request=request,
-            filter_context=None,
-            filter_functions=filter_functions,
-            filter_type='outlet',
-            form_data=data,
-            extra_params=extra_params,
-        )
-        return result
-    except Exception as e:
-        raise Exception(f'Error: {e}')
+    return data

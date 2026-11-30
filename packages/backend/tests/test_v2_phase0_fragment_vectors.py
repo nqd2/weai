@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-VECTORS = (Path(__file__).resolve().parents[3] / 'v2_draft' / 'phase0'
+VECTORS = (Path(__file__).resolve().parents[3] / 'docs' / 'v2' / 'phase0'
            / 'fixtures' / 'fragment-coverage-vectors.json')
 CASES = json.loads(VECTORS.read_text(encoding='utf-8'))['cases']
 

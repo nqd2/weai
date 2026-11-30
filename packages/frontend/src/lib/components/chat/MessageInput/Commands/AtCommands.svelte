@@ -3,18 +3,13 @@
 	import { getContext, onDestroy, onMount, tick } from 'svelte';
 
 	import {
-		chatId as activeChatId,
 		folders,
 		models,
-		selectedTerminalId,
-		settings,
-		terminalServers,
 		user
 	} from '$lib/stores';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import { getFolders } from '$lib/apis/folders';
 	import { searchKnowledgeBases, searchKnowledgeFiles } from '$lib/apis/knowledge';
-	import { searchFiles, filesystemFile } from '$lib/apis/terminal';
 	import { decodeString, isValidHttpUrl, isYoutubeUrl } from '$lib/utils';
 	import {
 		resolveLocalizedModelDescription,
@@ -41,7 +36,6 @@
 	export let filteredItems: any[] = [];
 	let searchDebounceTimer: ReturnType<typeof setTimeout>;
 
-	let filesystemItems: any[] = [];
 	let knowledgeItems: any[] = [];
 	let fileItems: any[] = [];
 	let modelItems: any[] = [];
@@ -66,7 +60,6 @@
 	let webUploadEnabled: boolean = true;
 	$: webUploadEnabled = $user?.role === 'admin' || ($user?.permissions?.chat?.web_upload ?? true);
 	$: knowledgeResults = [
-		...filesystemItems,
 		...(query.startsWith('http')
 			? isYoutubeUrl(query)
 				? [{ type: 'youtube', name: query, description: query }]
@@ -102,63 +95,8 @@
 	});
 
 	const getItems = () => {
-		const terminal = getSelectedTerminal();
-		getFilesystemItems(terminal);
 		getKnowledgeItems();
 		getKnowledgeFileItems();
-	};
-
-	const getFilesystemItems = async (terminal = getSelectedTerminal()) => {
-		if (!terminal) {
-			filesystemItems = [];
-			return;
-		}
-
-		const terminalId = $selectedTerminalId;
-		const sessionId = $activeChatId;
-		const res = await searchFiles(
-			terminal.url,
-			terminal.key,
-			query,
-			'.',
-			20,
-			'any',
-			sessionId || undefined,
-			localStorage.getItem('fileNav:showHidden') === 'true'
-		).catch(() => null);
-
-		if (terminalId !== $selectedTerminalId || sessionId !== $activeChatId) return;
-		filesystemItems = (res?.results ?? []).map((item: any) => ({
-			...filesystemFile(item, terminalId!, sessionId || null),
-			filesystem_type: item.type,
-			description: item.path
-		}));
-	};
-
-	const chatContext = (terminal: any) => terminal?.contexts?.chat ?? {};
-
-	const getSelectedTerminal = (): { url: string; key: string } | null => {
-		if (!$selectedTerminalId) return null;
-
-		const systemTerminal = ($terminalServers ?? []).find(
-			(t) => t.id && t.id === $selectedTerminalId
-		);
-		const systemChatContext = chatContext(systemTerminal);
-		if (systemTerminal) {
-			if (
-				systemChatContext === false ||
-				(isTemporaryChatId($activeChatId) && systemChatContext?.context_id === 'chat_id')
-			) {
-				return null;
-			}
-
-			return { url: systemTerminal.url, key: localStorage.token };
-		}
-
-		const directTerminal = ($settings?.terminalServers ?? []).find(
-			(t: any) => t.url === $selectedTerminalId && t.enabled
-		);
-		return directTerminal?.url ? { url: directTerminal.url, key: directTerminal.key ?? '' } : null;
 	};
 
 	$: folderItems = (($folders ?? []) as any[])
@@ -195,12 +133,7 @@
 	};
 
 	const selectKnowledgeItem = (item: any) => {
-		if (item.type === 'filesystem') {
-			onSelect({ type: 'filesystem', data: item });
-			return;
-		}
-
-		if (['youtube', 'web'].includes(item.type)) {
+			if (['youtube', 'web'].includes(item.type)) {
 			if (isValidHttpUrl(query)) {
 				onSelect({ type: 'web', data: query });
 			} else {
@@ -253,8 +186,6 @@
 					{$i18n.t('Collections')}
 				{:else if item?.type === 'file'}
 					{$i18n.t('Files')}
-				{:else if item?.type === 'filesystem'}
-					{$i18n.t('Filesystem')}
 				{/if}
 			</div>
 		{/if}
@@ -278,22 +209,20 @@
 					className="app-icon-muted flex w-4 shrink-0 items-center justify-center"
 					content={item?.legacy
 						? $i18n.t('Legacy')
-						: item?.type === 'filesystem'
-							? item?.path
-							: item?.type === 'file'
-								? `${item?.collection?.name} > ${$i18n.t('File')}`
-								: item?.type === 'collection'
-									? $i18n.t('Collection')
-									: item?.type === 'youtube'
-										? $i18n.t('YouTube')
-										: item?.type === 'web'
-											? $i18n.t('Web')
-											: ''}
+						: item?.type === 'file'
+							? `${item?.collection?.name} > ${$i18n.t('File')}`
+							: item?.type === 'collection'
+								? $i18n.t('Collection')
+								: item?.type === 'youtube'
+									? $i18n.t('YouTube')
+									: item?.type === 'web'
+										? $i18n.t('Web')
+										: ''}
 					placement="top"
 				>
 					{#if item?.type === 'collection'}
 						<Database className="size-3.5" />
-					{:else if item?.type === 'folder' || item?.filesystem_type === 'directory'}
+					{:else if item?.type === 'folder'}
 						<Folder className="size-3.5" />
 					{:else if item?.type === 'youtube'}
 						<Youtube className="size-3.5" />

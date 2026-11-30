@@ -7,33 +7,21 @@
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 
-	import { settings, toolServers, terminalServers } from '$lib/stores';
+	import { settings, toolServers } from '$lib/stores';
 
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Plus from '$lib/components/icons/Plus.svelte';
 	import Connection from './Tools/Connection.svelte';
-	import Terminals from './Integrations/Terminals.svelte';
 	import UserSettingSection from './UserSettingSection.svelte';
 
 	import AddToolServerModal from '$lib/components/AddToolServerModal.svelte';
-
-	type TerminalServerConfig = {
-		url: string;
-		key?: string;
-		name?: string;
-		enabled: boolean;
-		auth_type?: string;
-		path?: string;
-		[key: string]: any;
-	};
 
 	type ToolServerConnection = any;
 
 	export let saveSettings: (settings: any) => void | Promise<void>;
 
 	let servers: ToolServerConnection[] | null = null;
-	let terminalServerConfigs: TerminalServerConfig[] = [];
 	let showConnectionModal = false;
 
 	const addConnectionHandler = async (server: ToolServerConnection) => {
@@ -43,8 +31,7 @@
 
 	const updateHandler = async () => {
 		await saveSettings({
-			toolServers: servers,
-			terminalServers: terminalServerConfigs
+			toolServers: servers
 		});
 
 		let toolServersData = await getToolServersData($settings?.toolServers ?? []);
@@ -58,37 +45,10 @@
 			return true;
 		});
 		toolServers.set(toolServersData as any);
-
-		// Refresh terminal servers store (preserve system terminals)
-		const existingSystemTerminals = (($terminalServers ?? []) as any[]).filter((t) => t.id);
-		const activeTerminals = terminalServerConfigs.filter((s) => s.enabled);
-		if (activeTerminals.length > 0) {
-			let terminalServersData = await getToolServersData(
-				activeTerminals.map((t) => ({
-					url: t.url,
-					auth_type: t.auth_type ?? 'bearer',
-					key: t.key ?? '',
-					path: t.path ?? '/openapi.json',
-					config: { enable: true }
-				}))
-			);
-			terminalServersData = terminalServersData.filter((data: any) => data && !data.error);
-			terminalServers.set([
-				...terminalServersData.map((data: any, i: number) => ({
-					...data,
-					key: activeTerminals[i]?.key ?? '',
-					config: activeTerminals[i]?.config ?? data?.config ?? {}
-				})),
-				...existingSystemTerminals
-			] as any);
-		} else {
-			terminalServers.set(existingSystemTerminals as any);
-		}
 	};
 
 	onMount(async () => {
 		servers = $settings?.toolServers ?? [];
-		terminalServerConfigs = ($settings as any)?.terminalServers ?? [];
 	});
 </script>
 
@@ -150,10 +110,6 @@
 						</div>
 					{/if}
 				</div>
-			</UserSettingSection>
-
-			<UserSettingSection className="mt-6">
-				<Terminals bind:servers={terminalServerConfigs} onChange={() => updateHandler()} />
 			</UserSettingSection>
 
 			<div class="mt-6">

@@ -1,16 +1,10 @@
 <script lang="ts">
-	import { resolveLocalizedResource, resolveLocalizedFunction } from '$lib/utils/localizedContent';
-	import { functions as localizedFunctions } from '$lib/stores';
+	import { resolveLocalizedResource } from '$lib/utils/localizedContent';
 	import { getContext, onDestroy, tick } from 'svelte';
 	import { fly } from 'svelte/transition';
 
 	import {
-		chatId,
 		config,
-		selectedTerminalId,
-		settings,
-		terminalServers,
-		terminalSkills,
 		user,
 		tools as _tools,
 		skills as _skills,
@@ -20,11 +14,6 @@
 	import { deleteOAuthSession } from '$lib/apis/auths';
 	import { getTools } from '$lib/apis/tools';
 	import { getSkills } from '$lib/apis/skills';
-	import {
-		listTerminalSkills,
-		resolveTerminalConnection,
-		type TerminalSkill
-	} from '$lib/apis/terminal';
 
 	import { toast } from 'svelte-sonner';
 
@@ -63,15 +52,6 @@
 	export let selectedModels: string[] = [];
 	export let fileUploadCapableModels: string[] = [];
 	export let oauthRedirectHandler: Function = () => {};
-
-	export let toggleFilters: {
-		id: string;
-		name: string;
-		description?: string;
-		icon?: string;
-		has_user_valves?: boolean;
-	}[] = [];
-	export let selectedFilterIds: string[] = [];
 
 	export let showWebSearchButton = false;
 	export let webSearchEnabled = false;
@@ -187,18 +167,6 @@
 		}
 	};
 
-	const getTerminalSkillItems = async (): Promise<TerminalSkill[]> => {
-		const connection = resolveTerminalConnection(
-			$selectedTerminalId,
-			$terminalServers ?? [],
-			$settings?.terminalServers ?? [],
-			localStorage.token
-		);
-		const items = await listTerminalSkills(connection, $chatId || null).catch(() => []);
-		terminalSkills.set(items);
-		return items;
-	};
-
 	const loadTools = async (query = toolQuery) => {
 		const requestId = ++toolRequestId;
 		const q = query.trim();
@@ -220,9 +188,7 @@
 			await _skills.set(await getSkills(localStorage.token));
 		}
 		if (requestId !== skillRequestId) return;
-		const terminalItems = await getTerminalSkillItems();
-		if (requestId !== skillRequestId) return;
-		setSkills([...($_skills ?? []), ...terminalItems], q);
+		setSkills($_skills ?? [], q);
 	};
 
 	const scheduleToolSearch = () => {
@@ -278,9 +244,6 @@
 			selectedSkillIds = selectedSkillIds.filter((id) => id !== skillId);
 		}
 	};
-
-	const skillSourceLabel = (skill: IntegrationItem | undefined) =>
-		skill?.source === 'terminal' ? $i18n.t('Terminal') : '';
 
 	onDestroy(() => {
 		clearTimeout(toolSearchDebounceTimer);
@@ -359,92 +322,6 @@
 						<div class="py-4">
 							<Spinner />
 						</div>
-					{/if}
-
-					{#if toggleFilters && toggleFilters.length > 0}
-						{#each toggleFilters.sort( (a, b) => a.name.localeCompare( b.name, undefined, { sensitivity: 'base' } ) ) as filter, filterIdx (filter.id)}
-							<Tooltip
-								content={resolveLocalizedFunction(
-									filter,
-									$localizedFunctions,
-									$i18n.language,
-									'description'
-								)}
-								placement="top-start"
-							>
-								<div
-									class="flex w-full justify-between gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer rounded-xl hover:bg-gray-50/40 dark:hover:bg-gray-800/40 has-[[role^=menuitem]:focus-visible]:outline-2 has-[[role^=menuitem]:focus-visible]:-outline-offset-2 has-[[role^=menuitem]:focus-visible]:outline-blue-500"
-									role="presentation"
-									on:click={() => {
-										if (selectedFilterIds.includes(filter.id)) {
-											selectedFilterIds = selectedFilterIds.filter((id) => id !== filter.id);
-										} else {
-											selectedFilterIds = [...selectedFilterIds, filter.id];
-										}
-									}}
-								>
-									<button
-										type="button"
-										class="flex-1 truncate text-left cursor-pointer focus-visible:outline-none!"
-										role="menuitemcheckbox"
-										aria-checked={selectedFilterIds.includes(filter.id)}
-									>
-										<div class="flex flex-1 gap-2 items-center">
-											<div class="shrink-0">
-												{#if filter?.icon}
-													<div class="size-3.5 items-center flex justify-center">
-														<img
-															src={filter.icon}
-															class="size-3.5 {filter.icon.includes('data:image/svg')
-																? 'dark:invert-[80%]'
-																: ''}"
-															style="fill: currentColor;"
-															alt={resolveLocalizedFunction(
-																filter,
-																$localizedFunctions,
-																$i18n.language
-															)}
-														/>
-													</div>
-												{:else}
-													<Sparkles className="size-3.5" strokeWidth="1.75" />
-												{/if}
-											</div>
-
-											<div class=" truncate">
-												{resolveLocalizedFunction(filter, $localizedFunctions, $i18n.language)}
-											</div>
-										</div>
-									</button>
-
-									{#if filter?.has_user_valves && ($user?.role === 'admin' || ($user?.permissions?.chat?.valves ?? true))}
-										<div class=" shrink-0">
-											<Tooltip content={$i18n.t('Valves')}>
-												<button
-													aria-label={$i18n.t('Valves')}
-													class="self-center w-fit text-sm text-gray-600 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition rounded-full"
-													type="button"
-													on:click={(e) => {
-														e.stopPropagation();
-														e.preventDefault();
-														onShowValves({
-															type: 'function',
-															id: filter.id
-														});
-													}}
-												>
-													<Knobs />
-												</button>
-											</Tooltip>
-										</div>
-									{/if}
-
-									<div class=" shrink-0" inert>
-										<Switch state={selectedFilterIds.includes(filter.id)} />
-									</div>
-								</div>
-							</Tooltip>
-						{/each}
 					{/if}
 
 					{#if showWebSearchButton}
@@ -709,11 +586,6 @@
 														{resolveLocalizedResource(skills?.[skillId], $i18n.language, 'name')}
 													</div>
 												</Tooltip>
-												{#if skillSourceLabel(skills?.[skillId])}
-													<div class="shrink-0 text-[0.6875rem] text-gray-500 dark:text-gray-400">
-														{skillSourceLabel(skills?.[skillId])}
-													</div>
-												{/if}
 											</div>
 										</div>
 

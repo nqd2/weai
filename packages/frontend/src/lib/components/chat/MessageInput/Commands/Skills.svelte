@@ -2,18 +2,6 @@
 	import { resolveLocalizedResource } from '$lib/utils/localizedContent';
 	import { getContext, onDestroy } from 'svelte';
 	import { getSkillItems } from '$lib/apis/skills';
-	import {
-		listTerminalSkills,
-		resolveTerminalConnection,
-		type TerminalSkill
-	} from '$lib/apis/terminal';
-	import {
-		chatId,
-		selectedTerminalId,
-		settings,
-		terminalServers,
-		terminalSkills
-	} from '$lib/stores';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Cube from '$lib/components/icons/Cube.svelte';
 
@@ -39,26 +27,8 @@
 	});
 
 	const getItems = async () => {
-		const [res, terminalItems] = await Promise.all([
-			getSkillItems(localStorage.token, query).catch(() => null),
-			getTerminalItems(query)
-		]);
-		filteredItems = [...(res?.items ?? []), ...terminalItems];
-	};
-
-	const getTerminalItems = async (query = ''): Promise<TerminalSkill[]> => {
-		const connection = resolveTerminalConnection(
-			$selectedTerminalId,
-			$terminalServers ?? [],
-			$settings?.terminalServers ?? [],
-			localStorage.token
-		);
-		const items = await listTerminalSkills(connection, $chatId || null).catch(() => []);
-		terminalSkills.set(items);
-		const q = query.trim().toLowerCase();
-		return q
-			? items.filter((skill) => `${skill.name} ${skill.description}`.toLowerCase().includes(q))
-			: items;
+		const res = await getSkillItems(localStorage.token, query).catch(() => null);
+		filteredItems = res?.items ?? [];
 	};
 
 	$: if (query) {

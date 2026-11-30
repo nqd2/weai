@@ -4,16 +4,12 @@
 		getToolValvesSpecById,
 		getUserValvesSpecById as getToolUserValvesSpec
 	} from '$lib/apis/tools';
-	import {
-		getFunctionValvesSpecById,
-		getUserValvesSpecById as getFunctionUserValvesSpec
-	} from '$lib/apis/functions';
 	import { valveTranslationSource } from '$lib/utils/localizedContent';
 	import TranslationTable from '$lib/components/common/TranslationTable.svelte';
 	const i18n = getContext<any>('i18n');
 	export let id = '';
 	export let readOnly = false;
-	export let kind: 'tool' | 'function';
+	export let kind: 'tool' = 'tool';
 	export let locale: string;
 	export let translations: Record<string, Record<string, string>> = {};
 	let fields: Record<string, string> = {};
@@ -24,12 +20,9 @@
 		Object.entries(translations?.[locale] ?? {}).filter(([key]) => !headerFields.includes(key))
 	);
 	const load = async () => {
-		if (!id || readOnly) return;
+		if (!id || readOnly || kind !== 'tool') return;
 		loadError = false;
-		const loaders =
-			kind === 'tool'
-				? [getToolValvesSpecById, getToolUserValvesSpec]
-				: [getFunctionValvesSpecById, getFunctionUserValvesSpec];
+		const loaders = [getToolValvesSpecById, getToolUserValvesSpec];
 		const results = await Promise.allSettled(
 			loaders.map((loader) => loader(localStorage.token, id))
 		);

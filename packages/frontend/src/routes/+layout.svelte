@@ -1,5 +1,4 @@
 <script>
-	import CommentsHost from '$lib/components/comments/CommentsHost.svelte';
 	import { io } from 'socket.io-client';
 	import { spring } from 'svelte/motion';
 	import { createPyodideWorker } from '$lib/pyodide/createPyodideWorker';
@@ -31,15 +30,8 @@
 		appInfo,
 		toolServers,
 		playingNotificationSound,
-		channels,
-		channelId,
-		channelRequestQueues,
-		terminalServers,
 		showTabs,
-		showFileNavPath,
-		showFileNavDir,
-		pyodideWorker,
-		desktopEvent
+		pyodideWorker
 	} from '$lib/stores';
 	import { refreshChatList } from '$lib/stores/chatList';
 	import { getFileBlobById, getFileContentById } from '$lib/apis/files';
@@ -61,16 +53,13 @@
 	import { isTemporaryChatId } from '$lib/utils/chatId';
 	import {
 		addOpenAIConnection,
-		removeOpenAIConnection,
-		addTerminalConnection,
-		removeTerminalConnection
+		removeOpenAIConnection
 	} from '$lib/utils/connections';
 
 	import { COMMUNITY_ORIGINS, WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';
 	import {
 		bestMatchingLanguage,
 		cleanText,
-		displayFileHandler,
 		getUserTimezone,
 		removeAllDetails
 	} from '$lib/utils';
@@ -82,9 +71,6 @@
 	import MfaManagement from '$lib/components/auth/MfaManagement.svelte';
 	import { getOutputText } from '$lib/components/chat/Messages/structuredOutput';
 	import { getUserSettings } from '$lib/apis/users';
-	import { getChannelById, getChannels } from '$lib/apis/channels';
-	import { shouldNotifyChannelMessage } from '$lib/utils/channelNotifications';
-	import { resolveTerminalConnection, terminalRequest } from '$lib/apis/terminal';
 
 	const unregisterServiceWorkers = async () => {
 		if ('serviceWorker' in navigator) {
@@ -452,23 +438,8 @@
 
 	const resolveToolServer = (serverUrl) => {
 		let toolServer = $settings?.toolServers?.find((server) => server.url === serverUrl);
-		if (!toolServer) {
-			const terminalServer = ($settings?.terminalServers ?? []).find(
-				(server) => server.url === serverUrl
-			);
-			if (terminalServer) {
-				toolServer = {
-					url: terminalServer.url,
-					auth_type: terminalServer.auth_type ?? 'bearer',
-					key: terminalServer.key ?? '',
-					path: terminalServer.path ?? '/openapi.json'
-				};
-			}
-		}
 
-		let toolServerData =
-			$toolServers?.find((server) => server.url === serverUrl) ??
-			$terminalServers?.find((server) => server.url === serverUrl);
+		let toolServerData = $toolServers?.find((server) => server.url === serverUrl);
 
 		let token = null;
 		if (toolServer) {
@@ -480,56 +451,13 @@
 		return { toolServer, toolServerData, token };
 	};
 
-	const isDirectTerminalServer = (serverUrl) =>
-		!!serverUrl &&
-		(($settings?.terminalServers ?? []).some((server) => server.url === serverUrl) ||
-			($terminalServers ?? []).some((server) => !server.id && server.url === serverUrl));
-
-	const terminalFileResult = (result, params, serverUrl, chatId) => {
-		const path = result?.path ?? params?.path;
-		const name =
-			result?.name ??
-			String(path ?? '')
-				.split('/')
-				.filter(Boolean)
-				.at(-1) ??
-			'file';
-		const contentType = result?.content_type ?? result?.mime_type ?? 'application/octet-stream';
-
-		return {
-			...(result ?? {}),
-			type: 'file',
-			source: 'open_terminal',
-			displayed: true,
-			terminal_selector: serverUrl,
-			terminal_url: serverUrl,
-			session_id: chatId,
-			path,
-			full_path: result?.full_path ?? path,
-			name,
-			mime_type: contentType,
-			content_type: contentType,
-			page: result?.page ?? params?.page
-		};
-	};
-
 	const executeTool = async (data, cb, chatId) => {
 		if (!$config?.features?.enable_tool_servers) {
 			cb?.({ error: 'Tool servers are disabled' });
 			return;
 		}
 		const { toolServer, toolServerData, token } = resolveToolServer(data.server?.url);
-		const defaultInline =
-			data?.name === 'display_file' &&
-			data?.params?.path &&
-			data?.params?.inline === undefined &&
-			$settings?.terminalFileDisplay === 'inline' &&
-			isDirectTerminalServer(data.server?.url);
-		const params = defaultInline ? { ...data.params, inline: true } : data?.params;
-		const serverParams = data?.name === 'display_file' && params ? { ...params } : params;
-		if (serverParams && data?.name === 'display_file') {
-			delete serverParams.page;
-		}
+		const params = data?.params;
 
 		console.log('executeTool', data, toolServer);
 
@@ -538,38 +466,15 @@
 				token,
 				toolServer.url,
 				data?.name,
-				serverParams,
+				params,
 				toolServerData,
 				chatId
 			);
 
 			console.log('executeToolServer', res);
-			const result = Array.isArray(res) ? res[0] : res;
-			const inlineDisplayFile =
-				data?.name === 'display_file' && params?.path && params?.inline === true;
-			const output =
-				inlineDisplayFile && result?.exists !== false
-					? Array.isArray(res)
-						? [terminalFileResult(result, params, toolServer.url, chatId)]
-						: terminalFileResult(result, params, toolServer.url, chatId)
-					: res;
-
-			if (data?.name === 'display_file' && params?.path && !inlineDisplayFile && !chatId) {
-				if (result?.exists !== false) {
-					displayFileHandler(
-						result?.path ?? params.path,
-						{ showTabs, showFileNavPath },
-						{ page: params?.page }
-					);
-				}
-			}
-
-			if (['write_file'].includes(data?.name) && params?.path) {
-				showFileNavDir.set(result?.path ?? params.path);
-			}
 
 			if (cb) {
-				cb(structuredClone(output));
+				cb(structuredClone(res));
 			}
 		} else {
 			if (cb) {
@@ -604,38 +509,6 @@
 		const type = event?.data?.type ?? null;
 		const data = event?.data?.data ?? null;
 
-		// Calendar alerts are not chat-scoped, handle before chat_id checks
-		if (type === 'calendar:alert' && data) {
-			const timeStr =
-				data.minutes_until <= 0
-					? $i18n.t('Starting now')
-					: data.minutes_until === 1
-						? $i18n.t('Starting in 1 minute')
-						: $i18n.t('Starting in {{count}} minutes', { count: data.minutes_until });
-
-			toast.custom(NotificationToast, {
-				componentProps: {
-					onClick: () => {
-						goto('/calendar');
-					},
-					title: data.title,
-					content: timeStr
-				},
-				duration: 30000,
-				unstyled: true
-			});
-
-			if ($isLastActiveTab) {
-				if ($settings?.notificationEnabled ?? false) {
-					new Notification(`${data.title} / WeAI`, {
-						body: timeStr,
-						icon: `${WEAI_BASE_URL}/static/favicon.png`
-					});
-				}
-			}
-			return;
-		}
-
 		// Session-targeted RPC calls (code execution, tool calls, direct completion)
 		// must ALWAYS be processed regardless of active chat or tab visibility,
 		// because the backend's sio.call blocks waiting for our callback response.
@@ -647,29 +520,6 @@
 			} else if (type === 'execute:tool') {
 				console.log('execute:tool', data);
 				executeTool(data, cb, event.chat_id);
-				return;
-			} else if (type === 'request:terminal') {
-				try {
-					if (!$config?.features?.enable_tool_servers) throw new Error('Tool servers are disabled');
-					const connection = resolveTerminalConnection(
-						data.terminal_id,
-						[],
-						$config?.features?.enable_direct_integrations ? ($settings?.terminalServers ?? []) : [],
-						localStorage.token
-					);
-					if (!connection) throw new Error('Terminal Not Found');
-					let options = {};
-					if (data.file) {
-						const blob = await getFileBlobById(localStorage.token, data.file.id);
-						const body = new FormData();
-						body.append('file', blob, data.file.name);
-						options = { method: 'POST', body };
-					}
-					const result = await terminalRequest(connection, event.chat_id, data.path, options);
-					cb?.({ data: result });
-				} catch (error) {
-					cb?.({ error: `${error}` });
-				}
 				return;
 			} else if (type === 'request:chat:completion') {
 				console.log(data, $socket.id);
@@ -813,137 +663,6 @@
 		}
 	};
 
-	const channelEventHandler = async (event) => {
-		console.log('channelEventHandler', event);
-		if (event.data?.type === 'channel:mute') {
-			channels.update((items) =>
-				items.map((item) =>
-					item.id === event.channel_id
-						? { ...item, is_channel_muted: event.data.data.is_channel_muted }
-						: item
-				)
-			);
-			return;
-		}
-		if (event.data?.type === 'typing') {
-			return;
-		}
-
-		// handle channel created event
-		if (event.data?.type === 'channel:created') {
-			const res = await getChannels(localStorage.token).catch(async (error) => {
-				return null;
-			});
-
-			if (res) {
-				await channels.set(
-					res.sort(
-						(a, b) =>
-							['', null, 'group', 'dm'].indexOf(a.type) - ['', null, 'group', 'dm'].indexOf(b.type)
-					)
-				);
-			}
-
-			return;
-		}
-
-		// check url path
-		const channel = $page.url.pathname.includes(`/channels/${event.channel_id}`);
-
-		let isInBackground = document.visibilityState !== 'visible';
-		if (window.electronAPI) {
-			const res = await window.electronAPI.send({
-				type: 'window:isFocused'
-			});
-			if (res) {
-				isInBackground = !res.isFocused;
-			}
-		}
-
-		if ((!channel || isInBackground) && event?.user?.id !== $user?.id) {
-			await tick();
-			const type = event?.data?.type ?? null;
-			const data = event?.data?.data ?? null;
-
-			if ($channels) {
-				if ($channels.find((ch) => ch.id === event.channel_id) && $channelId !== event.channel_id) {
-					channels.set(
-						$channels.map((ch) => {
-							if (ch.id === event.channel_id) {
-								if (type === 'message') {
-									return {
-										...ch,
-										unread_count: (ch.unread_count ?? 0) + 1,
-										last_message_at: event.created_at
-									};
-								}
-							}
-							return ch;
-						})
-					);
-				} else {
-					const res = await getChannels(localStorage.token).catch(async (error) => {
-						return null;
-					});
-
-					if (res) {
-						await channels.set(
-							res.sort(
-								(a, b) =>
-									['', null, 'group', 'dm'].indexOf(a.type) -
-									['', null, 'group', 'dm'].indexOf(b.type)
-							)
-						);
-					}
-				}
-			}
-
-			if (type === 'message') {
-				const preference =
-					$channels?.find((item) => item.id === event.channel_id) ??
-					(await getChannelById(localStorage.token, event.channel_id).catch(() => null));
-				if (
-					!preference ||
-					!shouldNotifyChannelMessage(
-						preference.is_channel_muted ?? false,
-						data?.content ?? '',
-						$user?.id ?? ''
-					)
-				) {
-					return;
-				}
-				const title = `${data?.user?.name}${event?.channel?.type !== 'dm' ? ` (#${event?.channel?.name})` : ''}`;
-				const content = data?.content?.replace(
-					/<([@#])([^|>\s]+)(?:\|([^>]*))?>/g,
-					(_, trigger, id, label) => trigger + (label || id)
-				);
-
-				if ($isLastActiveTab) {
-					if ($settings?.notificationEnabled ?? false) {
-						new Notification(`${title} / WeAI`, {
-							body: content,
-							icon: `${WEAI_API_BASE_URL}/users/${data?.user?.id}/profile/image`
-						});
-					}
-				}
-
-				toast.custom(NotificationToast, {
-					componentProps: {
-						onClick: () => {
-							goto(
-								`/channels/${event.channel_id}${data?.parent_id ? `?thread=${data.parent_id}` : ''}`
-							);
-						},
-						content,
-						title: `${title}`
-					},
-					duration: 15000,
-					unstyled: true
-				});
-			}
-		}
-	};
-
 	const TOKEN_EXPIRY_BUFFER = 60; // seconds
 	const resolveFetchUrl = (input) => {
 		if (input instanceof Request) {
@@ -1036,16 +755,6 @@
 			await goto(event.data.path);
 			return;
 		}
-		if (event.type === 'query' && (event.data?.query || event.data?.files?.length)) {
-			desktopEvent.set(event);
-			await goto('/');
-			return;
-		}
-		if (event.type === 'call') {
-			desktopEvent.set(event);
-			await goto('/');
-			return;
-		}
 		if (event.type === 'theme:update' && event.data?.theme) {
 			const newTheme = event.data.theme;
 			localStorage.setItem('theme', newTheme);
@@ -1088,17 +797,7 @@
 		if ($user?.role !== 'admin') return;
 
 		try {
-			if (event.type === 'connections:terminal') {
-				if (event.data.action === 'add') {
-					await addTerminalConnection(token, {
-						url: event.data.url,
-						key: event.data.key,
-						name: 'Local Open Terminal'
-					});
-				} else if (event.data.action === 'remove') {
-					await removeTerminalConnection(token, event.data.url);
-				}
-			} else if (event.type === 'connections:openai') {
+			if (event.type === 'connections:openai') {
 				if (event.data.action === 'add') {
 					await addOpenAIConnection(token, {
 						url: event.data.url,
@@ -1266,18 +965,10 @@
 		};
 		window.addEventListener('resize', onResize);
 
-		let queueUserId = $user?.id;
 		const unsubscribeQueueUser = user.subscribe(async (value) => {
-			if (queueUserId !== value?.id) {
-				channelRequestQueues.set({});
-				queueUserId = value?.id;
-			}
 			if (value) {
 				$socket?.off('events', chatEventHandler);
-				$socket?.off('events:channel', channelEventHandler);
-
 				$socket?.on('events', chatEventHandler);
-				$socket?.on('events:channel', channelEventHandler);
 
 				// Set up the token expiry check
 				if (tokenTimer) {
@@ -1286,18 +977,8 @@
 				tokenTimer = setInterval(checkTokenExpiry, 15000);
 			} else {
 				$socket?.off('events', chatEventHandler);
-				$socket?.off('events:channel', channelEventHandler);
 			}
 		});
-
-		/** @param {BeforeUnloadEvent} event */
-		const beforeUnloadHandler = (event) => {
-			if (Object.values($channelRequestQueues).some((queue) => queue.length)) {
-				event.preventDefault();
-				event.returnValue = '';
-			}
-		};
-		window.addEventListener('beforeunload', beforeUnloadHandler);
 
 		let backendConfig = null;
 		try {
@@ -1426,7 +1107,6 @@
 			document.removeEventListener('visibilitychange', handleVisibilityChange);
 			window.removeEventListener('pagehide', handlePageHidden);
 			window.removeEventListener('pageshow', handlePageVisible);
-			window.removeEventListener('beforeunload', beforeUnloadHandler);
 			unsubscribeQueueUser();
 		};
 	});
@@ -1488,7 +1168,6 @@
 				<slot />
 			{/if}
 		</div>
-		<CommentsHost />
 	</div>
 {/if}
 

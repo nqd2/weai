@@ -1,11 +1,5 @@
 <script>
 	import {
-		commentSurface,
-		contentHash,
-		commentSelectionDraft,
-		selectedComment
-	} from '$lib/components/comments/anchors';
-	import {
 		config,
 		user,
 		artifactCode,
@@ -155,8 +149,6 @@
 			: messageContent;
 
 	let autoOpenedArtifactIds = new Set();
-	/** @type {ReturnType<typeof selectedComment>} */
-	let commentSelection = null;
 
 	const hasClosingCodeFence = (raw = '') => /(?:^|\n)```[ \t]*$/.test(raw.trimEnd());
 
@@ -216,7 +208,6 @@
 		floatingButtonsElement?.closeHandler();
 		selectedText = selection.toString();
 		floatingButtonsRange = range.cloneRange();
-		commentSelection = $config?.features?.enable_comments && $user ? selectedComment() : null;
 	};
 
 	/** @param {Event} event */
@@ -231,7 +222,6 @@
 	};
 
 	const closeFloatingButtons = () => {
-		commentSelection = null;
 		floatingButtonsRange = null;
 		selectedText = '';
 
@@ -289,7 +279,6 @@
 <div bind:this={contentContainerElement}>
 	{#if output?.length}
 		<StructuredOutputRenderer
-			commentToolbarId={floatingButtons ? `floating-buttons-${id}` : undefined}
 			{id}
 			{chatId}
 			{messageId}
@@ -313,19 +302,7 @@
 			onPreview={previewHandler}
 		/>
 	{:else if $settings?.renderMarkdownInAssistantMessages ?? true}
-		<div
-			class="markdown-prose"
-			use:commentSurface={{
-				resource_type: 'chat',
-				resource_id: chatId,
-				target_type: 'chat_message',
-				target_id: messageId,
-				surface_id: 'content',
-				content_hash: contentHash(content ?? ''),
-				enabled: done && !compactPreview && !!chatId,
-				toolbar_id: floatingButtons ? `floating-buttons-${id}` : undefined
-			}}
-		>
+		<div class="markdown-prose">
 			<Markdown
 				{id}
 				{chatId}
@@ -369,19 +346,7 @@
 			</div>
 		{/if}
 		{#if extracted.plainContent}
-			<div
-				class="whitespace-pre-wrap text-[0.9375rem]"
-				use:commentSurface={{
-					resource_type: 'chat',
-					resource_id: chatId,
-					target_type: 'chat_message',
-					target_id: messageId,
-					surface_id: 'content',
-					content_hash: contentHash(content ?? ''),
-					enabled: done && !compactPreview && !!chatId,
-					toolbar_id: floatingButtons ? `floating-buttons-${id}` : undefined
-				}}
-			>
+			<div class="whitespace-pre-wrap text-[0.9375rem]">
 				{extracted.plainContent}
 			</div>
 		{/if}
@@ -395,14 +360,6 @@
 		{selectedText}
 		{id}
 		actions={$settings?.floatingActionButtons ?? []}
-		onComment={commentSelection
-			? () => {
-					if (!commentSelection) return;
-					commentSelectionDraft.set(commentSelection);
-					window.getSelection()?.removeAllRanges();
-					closeFloatingButtons();
-				}
-			: null}
 		onSetInputText={(text) => {
 			onSetInputText(text);
 			closeFloatingButtons();

@@ -5,19 +5,13 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Query
 from weai.internal.db import get_async_session
-from weai.models.access_grants import AccessGrant, AccessGrants
-from weai.models.channels import ChannelMember, Channels
+from weai.models.access_grants import AccessGrant
 from weai.models.chats import Chat, chat_message_list, chat_search_content_query
-from weai.models.config import Config
 from weai.models.folders import Folder, Folders
 from weai.models.groups import Groups
-from weai.models.messages import Message
-from weai.models.notes import Note, PinnedNote, matching_page
-from weai.models.users import User
-from weai.utils.access_control import has_permission
 from weai.utils.auth import get_verified_user
 from pydantic import BaseModel, Field
-from sqlalchemy import BigInteger, and_, case, cast, func, literal, or_, select, text, union_all
+from sqlalchemy import and_, case, func, literal, or_, select, text, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter()
@@ -26,7 +20,7 @@ PAGE_SIZE = 24
 
 class SearchResult(BaseModel):
     id: str
-    kind: Literal['chat', 'message', 'note']
+    kind: Literal['chat']
     title: str
     context: str
     snippet: str
@@ -41,7 +35,7 @@ class SearchResult(BaseModel):
 class SearchScope(BaseModel):
     id: str
     name: str
-    kind: Literal['folder', 'channel']
+    kind: Literal['folder']
 
 
 class SearchResponse(BaseModel):
@@ -126,7 +120,7 @@ async def search_workspace(  # noqa: C901 — keep permission scoping and source
     sharing: str = 'all',
     scope: str = '',
     page: int = 1,
-    enabled: tuple[str, ...] = ('chat', 'message', 'note'),
+    enabled: tuple[str, ...] = ('chat',),
 ) -> SearchResponse:
     groups = [g.id for g in await Groups.get_groups_by_member_id(user.id, db=db, include_inherited=True)]
     principal = or_(
@@ -164,26 +158,7 @@ async def search_workspace(  # noqa: C901 — keep permission scoping and source
         )
     ).all()
     folder_map = {f.id: f for f in folder_rows}
-    channels = await Channels.get_channels_by_user_id(user.id, db=db) if 'message' in enabled else []
-    channel_map = {c.id: c for c in channels}
-    channel_names = {c.id: c.name for c in channels}
-    direct_message_ids = [c.id for c in channels if c.type == 'dm' and not c.name]
-    if direct_message_ids:
-        members = (
-            await db.execute(
-                select(ChannelMember.channel_id, User.name)
-                .join(User, User.id == ChannelMember.user_id)
-                .where(ChannelMember.channel_id.in_(direct_message_ids), User.id != user.id)
-                .order_by(User.name, User.id)
-            )
-        ).all()
-        participants = {channel_id: [] for channel_id in direct_message_ids}
-        for channel_id, name in members:
-            participants[channel_id].append(name)
-        for channel_id, names in participants.items():
-            channel_names[channel_id] = ', '.join(names) or user.name
     scopes = [SearchScope(id='folder:' + f.id, name=f.name, kind='folder') for f in folder_rows]
-    scopes += [SearchScope(id='channel:' + c.id, name=channel_names[c.id], kind='channel') for c in channels]
     scopes.sort(key=lambda s: (s.kind, s.name.lower(), s.id))
     shared_folder_ids = set(
         (
@@ -308,40 +283,6 @@ async def search_workspace(  # noqa: C901 — keep permission scoping and source
             )
         sources['chat'] = (Chat, apply_match(stmt, Chat), rank, Chat.updated_at)
 
-    if 'note' in enabled and kind in ('all', 'note') and not scope and not chat_filtered:
-        pinned = select(PinnedNote.id).where(PinnedNote.note_id == Note.id, PinnedNote.user_id == user.id).exists()
-        note_shared = (
-            select(AccessGrant.id)
-            .where(
-                AccessGrant.resource_type == 'note',
-                AccessGrant.resource_id == Note.id,
-                AccessGrant.permission == 'read',
-            )
-            .exists()
-        )
-        stmt = AccessGrants.has_permission_filter(
-            select(Note, pinned, note_shared), Note, {'user_id': user.id, 'group_ids': groups}, 'note', 'read', db=db
-        )
-        stmt = stmt.where(sharing_filter(Note.user_id))
-        stmt = apply_match(
-            stmt, Note, func.coalesce(Note.data['search_text'].as_string(), Note.data['content']['md'].as_string())
-        )
-        rank = title_rank(Note.title, query) if query else case((pinned, 0), else_=3)
-        sources['note'] = (Note, stmt, rank, cast(Note.updated_at.op('/')(literal(1_000_000_000)), BigInteger))
-
-    if 'message' in enabled and kind in ('all', 'message') and not scope.startswith('folder:') and not chat_filtered:
-        ids = [scope.removeprefix('channel:')] if scope else list(channel_map)
-        stmt = select(Message, User.name).outerjoin(User, User.id == Message.user_id).where(Message.channel_id.in_(ids))
-        stmt = stmt.where(sharing_filter(Message.user_id))
-        for term in terms:
-            stmt = stmt.where(Message.content.ilike(pattern(term), escape='\\'))
-        sources['message'] = (
-            Message,
-            stmt,
-            literal(3),
-            cast(Message.updated_at.op('/')(literal(1_000_000_000)), BigInteger),
-        )
-
     if not sources:
         return SearchResponse(items=[], has_more=False, scopes=scopes, kinds=list(enabled))
 
@@ -400,35 +341,6 @@ async def search_workspace(  # noqa: C901 — keep permission scoping and source
                 item.pinned and item.user_id == user.id,
                 match.rank,
             )
-        elif match.source == 'note':
-            page = matching_page(item.data, query)
-            content = page['content'].get('md', '')
-            append_result(
-                'note:' + item.id,
-                'note',
-                item.title,
-                'Shared note' if item.user_id != user.id or row[2] else 'Personal note',
-                content if isinstance(content, str) else '',
-                '/notes/' + item.id + '?' + urlencode({'page': page['id'], 'search': query}),
-                match.updated_at,
-                item.user_id != user.id or row[2],
-                row[1],
-                match.rank,
-            )
-        else:
-            channel = channel_map[item.channel_id]
-            url = '/channels/' + channel.id + '?' + urlencode({'thread': item.parent_id or item.id, 'message': item.id})
-            append_result(
-                'message:' + item.id,
-                'message',
-                row[1] or 'Message',
-                channel_names[channel.id] if channel.type == 'dm' else '#' + channel_names[channel.id],
-                item.content,
-                url,
-                match.updated_at,
-                True,
-                rank=match.rank,
-            )
 
     return SearchResponse(items=results, has_more=has_more, scopes=scopes, kinds=list(enabled))
 
@@ -436,18 +348,11 @@ async def search_workspace(  # noqa: C901 — keep permission scoping and source
 @router.get('', response_model=SearchResponse)
 async def search(
     q: str = Query('', max_length=500),
-    kind: Literal['all', 'chat', 'message', 'note'] = 'all',
+    kind: Literal['all', 'chat'] = 'all',
     sharing: Literal['all', 'mine', 'shared'] = 'all',
     scope: str = Query('', max_length=200),
     page: int = Query(1, ge=1, le=100_000),
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    enabled = ['chat']
-    permissions = await Config.get('user.permissions')
-    for feature, result_kind in [('channels', 'message'), ('notes', 'note')]:
-        if await Config.get(feature + '.enable') and (
-            user.role == 'admin' or await has_permission(user.id, 'features.' + feature, permissions, db=db)
-        ):
-            enabled.append(result_kind)
-    return await search_workspace(db, user, q, kind, sharing, scope, page, tuple(enabled))
+    return await search_workspace(db, user, q, kind, sharing, scope, page, ('chat',))

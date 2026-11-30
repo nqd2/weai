@@ -20,7 +20,6 @@
 	import { writable } from 'svelte/store';
 	import DOMPurify from 'dompurify';
 	import { v4 as uuidv4 } from 'uuid';
-	import { downloadFileBlob } from '$lib/apis/terminal';
 	import MarkdownTokens from '../Messages/Markdown/MarkdownTokens.svelte';
 	import type { Token, Tokens } from 'marked';
 	import { toast } from 'svelte-sonner';
@@ -68,23 +67,7 @@
 		urls.clear();
 	};
 	onDestroy(release);
-	const resolveImage = (reference: string): Promise<string | null> => {
-		const file = resolveDocumentPath(path, reference);
-		if (!file || !baseUrl) return Promise.resolve(null);
-		if (!urls.has(file)) {
-			const current = generation;
-			urls.set(
-				file,
-				downloadFileBlob(baseUrl, apiKey, file, chatId ?? undefined).then((result) => {
-					if (!result || current !== generation) return null;
-					const url = URL.createObjectURL(result.blob);
-					objectUrls.push(url);
-					return url;
-				})
-			);
-		}
-		return urls.get(file)!;
-	};
+	const resolveImage = (_reference: string): Promise<string | null> => Promise.resolve(null);
 	const resources = {
 		resolveImage,
 		localPath: (ref: string) => (baseUrl ? resolveDocumentPath(path, ref) : null),

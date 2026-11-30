@@ -1,8 +1,4 @@
 <script lang="ts">
-	import Comments from '$lib/components/comments/Comments.svelte';
-	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
-	let comments: CommentsRequest | null = null;
-	import CommentButton from '$lib/components/comments/CommentButton.svelte';
 	import ModelSettingsLabel from './ModelSettingsLabel.svelte';
 	import { toast } from 'svelte-sonner';
 	import { v4 as uuidv4 } from 'uuid';
@@ -13,12 +9,11 @@
 	import DiffEditorModal from '$lib/components/common/DiffEditorModal.svelte';
 
 	import { onMount, onDestroy, getContext, tick } from 'svelte';
-	import { config, models, tools, functions, user, settings, visibleControls } from '$lib/stores';
+	import { config, models, tools, user, settings, visibleControls } from '$lib/stores';
 	import { WEAI_API_BASE_URL, WEAI_BASE_URL, DEFAULT_CAPABILITIES } from '$lib/constants';
 
 	import { getTools } from '$lib/apis/tools';
 	import { getSkills } from '$lib/apis/skills';
-	import { getFunctions } from '$lib/apis/functions';
 	import { getModelsDefaults } from '$lib/apis/configs';
 	import { getLanguages } from '$lib/i18n';
 	import {
@@ -28,7 +23,6 @@
 		type ModelHistoryEntry,
 		type ModelSnapshot
 	} from '$lib/apis/models';
-	import { getVoices } from '$lib/apis/audio';
 	import { uploadFile, deleteFileById } from '$lib/apis/files';
 
 	import AdvancedParams from '$lib/components/chat/Settings/Advanced/AdvancedParams.svelte';
@@ -39,8 +33,6 @@
 	import ToolsSelector from '$lib/components/workspace/Models/ToolsSelector.svelte';
 	import TypeaheadSelector from './TypeaheadSelector.svelte';
 	import SkillsSelector from '$lib/components/workspace/Models/SkillsSelector.svelte';
-	import FiltersSelector from '$lib/components/workspace/Models/FiltersSelector.svelte';
-	import ActionsSelector from '$lib/components/workspace/Models/ActionsSelector.svelte';
 	import Capabilities from '$lib/components/workspace/Models/Capabilities.svelte';
 	import Textarea from '$lib/components/common/Textarea.svelte';
 	import AccessControl from '../common/AccessControl.svelte';
@@ -52,15 +44,7 @@
 	import LanguageModeSelect from '$lib/components/common/LanguageModeSelect.svelte';
 	import LocalizedPromptSuggestions from './LocalizedPromptSuggestions.svelte';
 	import PromptSuggestions from './PromptSuggestions.svelte';
-	import TerminalSelector from './TerminalSelector.svelte';
-	import TTSVoiceInput from './TTSVoiceInput.svelte';
-	import VoiceAvatarSettings from './VoiceAvatarSettings.svelte';
 	import Photo from '$lib/components/icons/Photo.svelte';
-	import {
-		avatarAssetIds,
-		type AnimationFiles,
-		type VoiceAvatarConfig
-	} from '$lib/utils/voice-avatar';
 	import AccessControlModal from '../common/AccessControlModal.svelte';
 	import AccessButton from '$lib/components/common/AccessButton.svelte';
 	import { copyToClipboard, extractInputVariables } from '$lib/utils';
@@ -100,9 +84,7 @@
 	$: configurationChanged =
 		!!savedDraft &&
 		(JSON.stringify(modelInfo) !== savedDraft ||
-			!!backgroundFile ||
-			!!avatarFile ||
-			Object.keys(animationFiles).length > 0);
+			!!backgroundFile);
 	$: dirty = configurationChanged || (!!savedDraft && !!commitMessage);
 	const discardThen = (action: () => void) => {
 		if (!dirty) return action();
@@ -119,9 +101,6 @@
 			});
 	});
 
-	let voiceAvatar: VoiceAvatarConfig | null = null;
-	let avatarFile: File | null = null;
-	let animationFiles: AnimationFiles = {};
 	let backgroundFile: File | null = null;
 	let backgroundInput: HTMLInputElement;
 	let backgroundPreview: string | null = null;
@@ -199,8 +178,6 @@
 		meta: {
 			profile_image_url: `${WEAI_BASE_URL}/static/favicon.png`,
 			background_image_url: null as string | null,
-			voice: undefined as { voice?: string } | undefined,
-			voice_avatar: null as VoiceAvatarConfig | null,
 			subagents: undefined as { model_ids: string[] } | undefined,
 			description: '',
 			i18n: {} as Record<string, Record<string, any>>,
@@ -234,22 +211,13 @@
 	let skillIds = [];
 	let skillsList = [];
 
-	let filterIds = [];
-	let defaultFilterIds = [];
 
 	let capabilities = { ...DEFAULT_CAPABILITIES };
 	let defaultFeatureIds = [];
 	let builtinTools: Record<string, boolean> = {};
 
-	let actionIds = [];
 	let accessGrants: any[] = [];
-	let terminalId = '';
-	$: hasTerminal =
-		$config?.features?.enable_terminal_servers || $config?.features?.enable_direct_integrations;
-	let tts = { voice: '' };
-	let voice = { voice: '' };
 	export let suggestionTags: { name: string }[] = [];
-	let voices: { id: string; name?: string }[] = [];
 
 	$: translatedLocales = Object.entries(info?.meta?.i18n ?? {})
 		.filter(([_, value]: [string, any]) => Object.keys(value ?? {}).length > 0)
@@ -374,11 +342,6 @@
 		suggestionTags = res.map((tag) => ({ name: tag }));
 	};
 
-	const loadVoices = async () => {
-		const res = await getVoices(localStorage.token).catch(() => null);
-		voices = res?.voices ?? [];
-	};
-
 	const toModelKnowledgeReference = (item: any) => {
 		if (!item || typeof item !== 'object') {
 			return item;
@@ -404,7 +367,6 @@
 		const modelInfo = structuredClone(info);
 
 		modelInfo.id = id;
-		modelInfo.meta.voice_avatar = voiceAvatar;
 		modelInfo.name = name;
 
 		modelInfo.params = { ...modelInfo.params, ...params };
@@ -449,30 +411,6 @@
 			}
 		}
 
-		if (filterIds.length > 0) {
-			modelInfo.meta.filterIds = filterIds;
-		} else {
-			if (modelInfo.meta.filterIds) {
-				delete modelInfo.meta.filterIds;
-			}
-		}
-
-		if (defaultFilterIds.length > 0) {
-			modelInfo.meta.defaultFilterIds = defaultFilterIds;
-		} else {
-			if (modelInfo.meta.defaultFilterIds) {
-				delete modelInfo.meta.defaultFilterIds;
-			}
-		}
-
-		if (actionIds.length > 0) {
-			modelInfo.meta.actionIds = actionIds;
-		} else {
-			if (modelInfo.meta.actionIds) {
-				delete modelInfo.meta.actionIds;
-			}
-		}
-
 		if (defaultFeatureIds.length > 0 || defaultMeta.defaultFeatureIds?.length > 0) {
 			modelInfo.meta.defaultFeatureIds = defaultFeatureIds;
 		} else {
@@ -495,29 +433,6 @@
 		modelInfo.meta.i18n = pruneEmptyLocaleEntries(modelInfo.meta.i18n);
 		if (Object.keys(modelInfo.meta.i18n).length === 0) {
 			delete modelInfo.meta.i18n;
-		}
-
-		if (terminalId) {
-			modelInfo.meta.terminalId = terminalId;
-		} else {
-			if (modelInfo.meta.terminalId) {
-				delete modelInfo.meta.terminalId;
-			}
-		}
-
-		if (voice.voice.trim()) modelInfo.meta.voice = { voice: voice.voice.trim() };
-		else delete modelInfo.meta.voice;
-
-		if (tts.voice !== '') {
-			if (!modelInfo.meta.tts) modelInfo.meta.tts = {};
-			modelInfo.meta.tts.voice = tts.voice;
-		} else {
-			if (modelInfo.meta.tts?.voice) {
-				delete modelInfo.meta.tts.voice;
-				if (Object.keys(modelInfo.meta.tts).length === 0) {
-					delete modelInfo.meta.tts;
-				}
-			}
 		}
 
 		modelInfo.params.system = system.trim() === '' ? null : system;
@@ -587,8 +502,6 @@
 		let saveAttempted = false;
 		let uploadedId: string | null = null;
 		const previousBackground = info.meta.background_image_url;
-		const previousAvatar = structuredClone(info.meta.voice_avatar);
-		const uploadedAvatarIds: string[] = [];
 
 		try {
 			if (backgroundFile) {
@@ -597,32 +510,6 @@
 				uploadedId = uploaded.id;
 				info.meta.background_image_url = `${WEAI_API_BASE_URL}/files/${uploaded.id}/content`;
 			}
-			if (avatarFile && info.meta.voice_avatar) {
-				const uploaded = await uploadFile(localStorage.token, avatarFile, null, false, false);
-				if (!uploaded?.id) throw new Error($i18n.t('Failed to upload avatar.'));
-				uploadedAvatarIds.push(uploaded.id);
-				info.meta.voice_avatar = { ...info.meta.voice_avatar, file_id: uploaded.id };
-			}
-			if (info.meta.voice_avatar) {
-				const avatar = info.meta.voice_avatar;
-				const replacements = new Map<string, string>();
-				for (const id of new Set(avatarAssetIds(avatar))) {
-					if (!animationFiles[id]) continue;
-					const uploaded = await uploadFile(
-						localStorage.token,
-						animationFiles[id],
-						null,
-						false,
-						false
-					);
-					if (!uploaded?.id) throw new Error($i18n.t('Failed to upload animation.'));
-					uploadedAvatarIds.push(uploaded.id);
-					replacements.set(id, uploaded.id);
-				}
-				for (const asset of [...Object.values(avatar.states ?? {}), ...(avatar.gestures ?? [])]) {
-					asset.file_id = replacements.get(asset.file_id) ?? asset.file_id;
-				}
-			}
 			saveAttempted = true;
 			allowNavigation = true;
 			const saved = await onSubmit({ ...info, commit_message: commitMessage || undefined });
@@ -630,20 +517,16 @@
 			if (typeof saved === 'object') await loadModel(saved);
 			commitMessage = '';
 			backgroundFile = null;
-			avatarFile = null;
-			animationFiles = {};
-			voiceAvatar = info.meta.voice_avatar;
 			clearBackgroundPreview();
 			await tick();
 			savedDraft = JSON.stringify(modelInfo);
 			allowNavigation = false;
 		} catch (error: any) {
 			info.meta.background_image_url = previousBackground;
-			info.meta.voice_avatar = previousAvatar;
 			allowNavigation = false;
 			// A lost response can follow a committed version. Keep its uploads until the outcome is known.
 			if (!saveAttempted) {
-				for (const fileId of [...uploadedAvatarIds, ...(uploadedId ? [uploadedId] : [])]) {
+				for (const fileId of [...(uploadedId ? [uploadedId] : [])]) {
 					await deleteFileById(localStorage.token, fileId).catch(() => {});
 				}
 			}
@@ -659,15 +542,12 @@
 		customPromptDraft = null;
 		model = value ? structuredClone(value) : null;
 		backgroundFile = null;
-		avatarFile = null;
-		animationFiles = {};
 		commitMessage = '';
 		editingLocale = '';
 		clearBackgroundPreview();
 		if (model) {
 			model.meta ??= {};
 			name = model.name;
-			voiceAvatar = model.meta?.voice_avatar ? structuredClone(model.meta.voice_avatar) : null;
 			await tick();
 
 			id = model.id;
@@ -722,9 +602,6 @@
 			toolIds = model?.meta?.toolIds ?? [];
 			subagents = { model_ids: model?.meta?.subagents?.model_ids ?? [] };
 			skillIds = model?.meta?.skillIds ?? [];
-			filterIds = model?.meta?.filterIds ?? [];
-			defaultFilterIds = model?.meta?.defaultFilterIds ?? [];
-			actionIds = model?.meta?.actionIds ?? [];
 
 			// Per-model overrides take precedence over admin defaults
 			capabilities = {
@@ -734,9 +611,6 @@
 			};
 			defaultFeatureIds = model?.meta?.defaultFeatureIds ?? defaultMeta.defaultFeatureIds ?? [];
 			builtinTools = model?.meta?.builtinTools ?? defaultMeta.builtinTools ?? {};
-			terminalId = model?.meta?.terminalId ?? '';
-			tts = { voice: model?.meta?.tts?.voice ?? '' };
-			voice = { voice: model?.meta?.voice?.voice ?? '' };
 
 			accessGrants = model?.access_grants ?? [];
 
@@ -767,14 +641,8 @@
 		languages = await getLanguages();
 		await tools.set((await getTools(localStorage.token).catch(() => null)) ?? []);
 		skillsList = (await getSkills(localStorage.token).catch(() => null)) ?? [];
-		if (!$functions) {
-			await functions.set(await getFunctions(localStorage.token));
-		}
 		if (suggestionTags.length === 0) {
 			await loadSuggestionTags();
-		}
-		if (voices.length === 0) {
-			await loadVoices();
 		}
 
 		// Fetch admin-configured default model metadata so the editor
@@ -798,7 +666,6 @@
 	});
 </script>
 
-<Comments bind:view={comments} resourceType={admin || readOnly ? null : 'model'} modal={admin}>
 	{#if loaded}
 		<DiffEditorModal
 			bind:show={showComparison}
@@ -916,11 +783,6 @@
 					/>
 				{/if}
 				<div class="ms-auto flex shrink-0 items-center gap-1 pr-0.5">
-					{#if edit && model?.id}<CommentButton
-							onComment={(request) => (comments = request)}
-							wrapperClassName="me-2"
-							resource={{ resource_type: 'model', resource_id: model.id }}
-						/>{/if}
 					{#if !historical && !readOnly}
 						<LanguageModeSelect
 							bind:value={editingLocale}
@@ -1697,21 +1559,6 @@
 											skills={skillsList}
 											disabled={readOnly}
 										/>
-										{#if ($functions ?? []).some((func) => func.type === 'filter')}
-											<FiltersSelector
-												bind:selectedFilterIds={filterIds}
-												bind:defaultFilterIds
-												filters={($functions ?? []).filter((func) => func.type === 'filter')}
-												disabled={readOnly}
-											/>
-										{/if}
-										{#if ($functions ?? []).some((func) => func.type === 'action')}
-											<ActionsSelector
-												bind:selectedActionIds={actionIds}
-												actions={($functions ?? []).filter((func) => func.type === 'action')}
-												disabled={readOnly}
-											/>
-										{/if}
 									</div>
 									<div class="space-y-0.5">
 										<Capabilities
@@ -1761,73 +1608,6 @@
 													on:clear={() => (subagents.model_ids = [])}
 												/>
 											</ModelSettingsSection>
-										{/if}
-										<ModelSettingsSection
-											label={$i18n.t('Voice')}
-											description={$i18n.t(
-												'Configure the realtime voice, voice avatar, and text-to-speech voice for this model.'
-											)}
-											summary={[
-												$config?.audio?.realtime?.enabled
-													? voice.voice || $i18n.t('Admin default')
-													: null,
-												voiceAvatar
-													? $i18n.t('Custom avatar')
-													: $config?.audio?.realtime?.enabled
-														? $i18n.t('Default orb')
-														: null,
-												tts.voice
-											]
-												.filter(Boolean)
-												.join(' · ') || $i18n.t('Default')}
-										>
-											{#if $config?.audio?.realtime?.enabled}
-												<div
-													class="grid min-h-8 grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 px-1 text-xs sm:grid-cols-[8rem_minmax(0,1fr)]"
-												>
-													<div class="flex min-w-0 items-center">
-														<label
-															for="realtime-voice-input"
-															class="self-center text-xs font-normal text-gray-600 dark:text-gray-400"
-														>
-															{$i18n.t('Realtime Voice')}
-														</label>
-													</div>
-													<TTSVoiceInput
-														className="w-full font-normal text-gray-900 dark:text-gray-100"
-														id="realtime-voice"
-														bind:value={voice.voice}
-														placeholder={$i18n.t('Admin default')}
-													/>
-												</div>
-											{/if}
-											<VoiceAvatarSettings
-												bind:value={voiceAvatar}
-												bind:file={avatarFile}
-												bind:animationFiles
-												disabled={loading || readOnly}
-											/>
-											<div
-												class="grid min-h-8 grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 px-1 text-xs sm:grid-cols-[8rem_minmax(0,1fr)]"
-											>
-												<div class="flex min-w-0 items-center">
-													<label
-														for="tts-voice-input"
-														class="self-center text-xs font-normal text-gray-600 dark:text-gray-400"
-													>
-														{$i18n.t('TTS Voice')}
-													</label>
-												</div>
-												<TTSVoiceInput
-													className="w-full font-normal text-gray-900 dark:text-gray-100"
-													bind:value={tts.voice}
-													{voices}
-													placeholder={$i18n.t('e.g. alloy, echo, shimmer')}
-												/>
-											</div>
-										</ModelSettingsSection>
-										{#if capabilities.terminal && hasTerminal}
-											<TerminalSelector bind:terminalId />
 										{/if}
 									</div>
 								</fieldset>
@@ -1916,4 +1696,3 @@
 			<span class="sr-only">{$i18n.t('Loading...')}</span>
 		</div>
 	{/if}
-</Comments>

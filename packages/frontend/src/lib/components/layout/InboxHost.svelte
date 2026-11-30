@@ -1,16 +1,12 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
-	import { goto, replaceState } from '$app/navigation';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/stores';
-	import { mobile, showTabs, showSidebar, socket, user } from '$lib/stores';
-	import { commentLink } from '$lib/utils';
+	import { socket, user } from '$lib/stores';
 	import { refreshInboxCount, setInboxCount } from '$lib/stores/inbox';
 	import { inboxRequest, type InboxItem } from '$lib/apis/notifications/inbox';
 	import InboxPanel from './InboxPanel.svelte';
-	import Comments from '$lib/components/comments/Comments.svelte';
-	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
 	export let panel: InboxPanel | undefined = undefined;
-	let comments: CommentsRequest | null = null;
 	let alive = true;
 	let timer: ReturnType<typeof setTimeout>;
 	let connection: import('socket.io-client').Socket | null = null;
@@ -35,45 +31,9 @@
 		replaceState('', { ...$page.state, inbox: false, inboxUserId: undefined });
 	};
 	export const select = async (item: InboxItem) => {
-		const current = await inboxRequest<InboxItem>(`/${encodeURIComponent(item.id)}`, 'PATCH');
+		await inboxRequest<InboxItem>(`/${encodeURIComponent(item.id)}`, 'PATCH');
 		if (!alive) return;
-		if (!current.resource_type) {
-			panel?.refresh();
-			return;
-		}
-		const state = { inbox: $page.state.inbox, inboxUserId: $page.state.inboxUserId };
-		if ($mobile) showSidebar.set(false);
-		if (current.object_type === 'comment' && current.resource_type === 'chat') {
-			await goto(
-				commentLink({
-					id: current.object_id!,
-					resource_type: 'chat',
-					resource_id: current.resource_id!,
-					target_type: current.data.target_type ?? null,
-					target_id: current.data.target_id ?? null
-				}),
-				{ state }
-			);
-			showTabs.set({ tab: 'comments', comment_id: current.object_id! });
-		} else if (current.object_type === 'comment') {
-			comments = {
-				resource_type: current.resource_type as CommentsRequest['resource_type'],
-				resource_id: current.resource_id!,
-				comment_id: current.object_id!
-			};
-		} else if (current.resource_type === 'channel') {
-			const query = new URLSearchParams({
-				message: current.object_id!,
-				thread: current.data.parent_id ?? current.object_id!
-			});
-			await goto(`/channels/${encodeURIComponent(current.resource_id!)}?${query}`, { state });
-		} else if (current.resource_type === 'automation')
-			await goto(
-				`/automations/${encodeURIComponent(current.resource_id!)}?run=${encodeURIComponent(current.object_id!)}`,
-				{ state }
-			);
-		else if (current.resource_type === 'calendar')
-			await goto(`/calendar?event=${encodeURIComponent(current.object_id!)}`, { state });
+		panel?.refresh();
 		void refresh();
 	};
 	onMount(() => {
@@ -91,4 +51,3 @@
 </script>
 
 <svelte:window on:focus={changed} />
-<Comments modal bind:view={comments} />

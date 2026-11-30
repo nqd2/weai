@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { commentSurface, contentHash } from '$lib/components/comments/anchors';
 	import EditPencilIcon from '$lib/components/layout/Sidebar/icons/EditPencil.svelte';
 	import CopyIcon from '$lib/components/layout/Sidebar/icons/Copy.svelte';
 	import TrashIcon from '$lib/components/layout/Sidebar/icons/Trash.svelte';
@@ -22,7 +21,7 @@
 	import Name from './Name.svelte';
 	import ContextCompactionLabel from './ContextCompactionLabel.svelte';
 	import ProfileImage from './ProfileImage.svelte';
-	import ProfilePreview from '$lib/components/channel/Messages/Message/ProfilePreview.svelte';
+	import ProfilePreview from '$lib/components/common/ProfilePreview.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import FileItem from '$lib/components/common/FileItem.svelte';
 	import Markdown from './Markdown.svelte';
@@ -435,18 +434,7 @@
 						>
 							{#if message.content}
 								{#if $settings?.renderMarkdownInUserMessages ?? true}
-									<div
-										class="markdown-prose"
-										use:commentSurface={{
-											resource_type: 'chat',
-											resource_id: chatId,
-											target_type: 'chat_message',
-											target_id: message.id,
-											surface_id: 'content',
-											content_hash: contentHash(message.content ?? ''),
-											enabled: !!chatId
-										}}
-									>
+									<div class="markdown-prose">
 										<Markdown
 											id={`${chatId}-${message.id}`}
 											content={message.content}
@@ -457,15 +445,6 @@
 								{:else}
 									<div
 										class="whitespace-pre-wrap text-[0.9375rem]"
-										use:commentSurface={{
-											resource_type: 'chat',
-											resource_id: chatId,
-											target_type: 'chat_message',
-											target_id: message.id,
-											surface_id: 'content',
-											content_hash: contentHash(message.content ?? ''),
-											enabled: !!chatId
-										}}
 										dir={$settings?.chatDirection ?? 'auto'}
 									>
 										{message.content}

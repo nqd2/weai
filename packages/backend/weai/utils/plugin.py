@@ -13,14 +13,12 @@ from importlib import util
 from typing import Any
 
 from weai.env import (
-    ENABLE_FUNCTIONS,
     ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS,
     ENABLE_TOOLS,
     OFFLINE_MODE,
     PIP_OPTIONS,
     PIP_PACKAGE_INDEX_OPTIONS,
 )
-from weai.models.functions import FunctionModel, Functions
 from weai.models.tools import Tools
 
 log = logging.getLogger(__name__)
@@ -256,60 +254,6 @@ async def load_tool_module_by_id(tool_id, content=None):
         sys.modules.pop(module_name, None)
 
 
-async def load_function_module_by_id(function_id: str, content: str | None = None):
-    """Prepare a Function instance, type, frontmatter, and Python module without publishing it."""
-    if not ENABLE_FUNCTIONS:
-        raise RuntimeError('Functions are disabled by ENABLE_PLUGINS or ENABLE_FUNCTIONS')
-
-    frontmatter = None
-    if content is None:
-        function = await Functions.get_function_by_id(function_id)
-        if not function:
-            raise Exception(f'Function not found: {function_id}')
-        content = function.content
-    else:
-        frontmatter = extract_frontmatter(content)
-        # `pip install` via subprocess can block for a long time; offload it.
-        await asyncio.to_thread(install_frontmatter_requirements, frontmatter.get('requirements', ''))
-
-    content = replace_imports(content)
-    module_name = f'function_{function_id}_{uuid.uuid4().hex}'
-    module = types.ModuleType(module_name)
-    sys.modules[module_name] = module
-
-    # Give the module a real __file__; even dynamically loaded code wants an address.
-    temp_file = tempfile.NamedTemporaryFile(delete=False)
-    temp_file.close()
-    try:
-        with open(temp_file.name, 'w', encoding='utf-8') as f:
-            f.write(content)
-        module.__dict__['__file__'] = temp_file.name
-
-        # Execute the modified content in the created module's namespace
-        exec(content, module.__dict__)
-        if frontmatter is None:
-            frontmatter = extract_frontmatter(content)
-        log.info('Loaded module: %s', module.__name__)
-
-        # Create appropriate object based on available class type in the module
-        if hasattr(module, 'Pipe'):
-            return module.Pipe(), 'pipe', frontmatter, module
-        elif hasattr(module, 'Filter'):
-            return module.Filter(), 'filter', frontmatter, module
-        elif hasattr(module, 'Action'):
-            return module.Action(), 'action', frontmatter, module
-        elif hasattr(module, 'Event'):
-            return module.Event(), 'event', frontmatter, module
-        else:
-            raise Exception('No Function class found in the module')
-    except Exception as e:
-        log.error(f'Error loading module: {function_id}: {e}')
-        raise e
-    finally:
-        os.unlink(temp_file.name)
-        sys.modules.pop(module_name, None)
-
-
 def _state_cache(request, name: str) -> dict:
     if not hasattr(request.app.state, name):
         setattr(request.app.state, name, {})
@@ -324,14 +268,6 @@ def get_tool_contents_cache(request) -> dict:
     return _state_cache(request, 'TOOL_CONTENTS')
 
 
-def get_functions_cache(request) -> dict:
-    return _state_cache(request, 'FUNCTIONS')
-
-
-def get_function_contents_cache(request) -> dict:
-    return _state_cache(request, 'FUNCTION_CONTENTS')
-
-
 def set_tool_module_in_cache(request, tool_id, content, tool_module, source_module):
     previous = sys.modules.get(f'tool_{tool_id}')
     if previous is not None:
@@ -340,16 +276,6 @@ def set_tool_module_in_cache(request, tool_id, content, tool_module, source_modu
     sys.modules[f'tool_{tool_id}'] = source_module
     get_tools_cache(request)[tool_id] = tool_module
     get_tool_contents_cache(request)[tool_id] = content
-
-
-def set_function_module_in_cache(request, function_id, content, function_module, source_module):
-    previous = sys.modules.get(f'function_{function_id}')
-    if previous is not None:
-        sys.modules.pop(previous.__name__, None)
-    sys.modules[source_module.__name__] = source_module
-    sys.modules[f'function_{function_id}'] = source_module
-    get_functions_cache(request)[function_id] = function_module
-    get_function_contents_cache(request)[function_id] = content
 
 
 async def get_tool_module_from_cache(request, tool_id, load_from_db=True):
@@ -379,51 +305,6 @@ async def get_tool_module_from_cache(request, tool_id, load_from_db=True):
     set_tool_module_in_cache(request, tool_id, content, tool_module, source_module)
 
     return tool_module, frontmatter
-
-
-async def get_function_module_from_cache(
-    request, function_id, function: FunctionModel | None = None, load_from_db=True
-):
-    if not ENABLE_FUNCTIONS:
-        raise RuntimeError('Functions are disabled by ENABLE_PLUGINS or ENABLE_FUNCTIONS')
-
-    functions_cache = get_functions_cache(request)
-    function_contents_cache = get_function_contents_cache(request)
-    content = None
-
-    if load_from_db:
-        # Always load from the database by default
-        # This is useful for hooks like "inlet" or "outlet" where the content might change
-        # and we want to ensure the latest content is used.
-
-        if function is None:
-            function = await Functions.get_function_by_id(function_id)
-        if not function:
-            raise Exception(f'Function not found: {function_id}')
-        content = function.content
-
-        if function_id in function_contents_cache and function_id in functions_cache:
-            if function_contents_cache[function_id] == content:
-                return functions_cache[function_id], None, None
-
-    else:
-        # Load from cache (e.g. "stream" hook)
-        # This is useful for performance reasons
-
-        if function_id in functions_cache:
-            return functions_cache[function_id], None, None
-
-    try:
-        function_module, function_type, frontmatter, source_module = await load_function_module_by_id(
-            function_id, content
-        )
-    except Exception:
-        await Functions.update_function_by_id(function_id, {'is_active': False})
-        raise
-
-    set_function_module_in_cache(request, function_id, content, function_module, source_module)
-
-    return function_module, function_type, frontmatter
 
 
 _installed_requirements = set()
@@ -458,37 +339,3 @@ def install_frontmatter_requirements(requirements: str):
 
     else:
         log.info('No requirements found in frontmatter.')
-
-
-async def install_tool_and_function_dependencies():
-    """
-    Install all dependencies for all admin tools and active functions.
-
-    By first collecting all dependencies from the frontmatter of each tool and function,
-    and then installing them using pip. Duplicates or similar version specifications are
-    handled by pip as much as possible.
-    """
-    if not ENABLE_TOOLS and not ENABLE_FUNCTIONS:
-        log.info('Tools and Functions are disabled, skipping their dependencies.')
-        return
-
-    function_list = await Functions.get_functions(active_only=True) if ENABLE_FUNCTIONS else []
-    tool_list = await Tools.get_tools(active_only=True) if ENABLE_TOOLS else []
-
-    all_dependencies = ''
-    try:
-        for function in function_list:
-            frontmatter = extract_frontmatter(replace_imports(function.content))
-            if dependencies := frontmatter.get('requirements'):
-                all_dependencies += f'{dependencies}, '
-        for tool in tool_list:
-            # Only install requirements for admin tools
-            if tool.user and tool.user.role == 'admin':
-                frontmatter = extract_frontmatter(replace_imports(tool.content))
-                if dependencies := frontmatter.get('requirements'):
-                    all_dependencies += f'{dependencies}, '
-
-        # `pip install` via subprocess can block for a long time; offload it.
-        await asyncio.to_thread(install_frontmatter_requirements, all_dependencies.strip(', '))
-    except Exception as e:
-        log.error(f'Error installing requirements: {e}')

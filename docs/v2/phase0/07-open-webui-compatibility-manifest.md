@@ -7,7 +7,7 @@
 [frontend-fetch-inventory.json](frontend-fetch-inventory.json) is a generated discovery index from the current checkout, produced from `packages/frontend` with:
 
 ```bash
-node scripts/phase0-api-inventory.mjs > ../../v2_draft/phase0/frontend-fetch-inventory.json
+node scripts/phase0-api-inventory.mjs > ../../docs/v2/phase0/frontend-fetch-inventory.json
 node --test scripts/phase0-api-inventory.check.mjs
 ```
 
@@ -20,8 +20,8 @@ This index is deliberately **not** the compatibility manifest or a complete stat
 The backend discovery script uses Python AST and does **not** import the application or connect to a database. From `packages/backend`:
 
 ```bash
-python scripts/phase0_route_inventory.py > ../../v2_draft/phase0/backend-route-inventory.json
-python scripts/phase0_route_inventory.py --pair ../../v2_draft/phase0/frontend-fetch-inventory.json ../../v2_draft/phase0/backend-route-inventory.json > ../../v2_draft/phase0/static-route-pairs.json
+python scripts/phase0_route_inventory.py > ../../docs/v2/phase0/backend-route-inventory.json
+python scripts/phase0_route_inventory.py --pair ../../docs/v2/phase0/frontend-fetch-inventory.json ../../docs/v2/phase0/backend-route-inventory.json > ../../docs/v2/phase0/static-route-pairs.json
 python -m pytest tests/test_v2_phase0_route_inventory.py -q
 ```
 

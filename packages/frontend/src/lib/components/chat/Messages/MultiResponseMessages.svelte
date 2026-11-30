@@ -42,8 +42,6 @@
 	export let updateChat: Function;
 	export let editMessage: Function;
 	export let saveMessage: Function;
-	export let rateMessage: Function;
-	export let actionMessage: Function;
 
 	export let submitMessage: Function;
 	export let deleteMessage: Function;
@@ -59,7 +57,6 @@
 	export let triggerScroll: Function;
 
 	export let topPadding = false;
-	export let onInsertToNote: ((content: string) => void) | null = null;
 
 	const dispatch = createEventDispatcher();
 
@@ -295,9 +292,7 @@
 									{updateChat}
 									{editMessage}
 									{saveMessage}
-									{rateMessage}
 									{deleteMessage}
-									{actionMessage}
 									{submitMessage}
 									{continueResponse}
 									regenerateResponse={async (message, prompt = null) => {
@@ -312,7 +307,6 @@
 									{readOnly}
 									{compactPreview}
 									{topPadding}
-									{onInsertToNote}
 									{shareMode}
 								/>
 							{/if}
@@ -358,10 +352,8 @@
 										{updateChat}
 										{editMessage}
 										{saveMessage}
-										{rateMessage}
 										{deleteMessage}
 										{allowDelete}
-										{actionMessage}
 										{submitMessage}
 										{continueResponse}
 										regenerateResponse={async (message, prompt = null) => {
@@ -377,7 +369,6 @@
 										{compactPreview}
 										{editCodeBlock}
 										{topPadding}
-										{onInsertToNote}
 										{shareMode}
 									/>
 								{/if}

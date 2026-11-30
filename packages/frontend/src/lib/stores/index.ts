@@ -6,11 +6,9 @@ import {
 } from '$lib/utils/ui-visibility';
 import { APP_NAME } from '$lib/constants';
 import { type Writable, derived, get, writable } from 'svelte/store';
-import type { CommentTarget } from '$lib/apis/comments';
 import type { ModelConfig } from '$lib/apis';
 import type { Banner } from '$lib/types';
 import type { Socket } from 'socket.io-client';
-import type { AudioQueue } from '$lib/utils/audio';
 import type { I18nOverrides } from '$lib/utils/translationDictionary';
 
 import emojiShortCodes from '$lib/emoji-shortcodes.json';
@@ -55,25 +53,10 @@ export const shortCodesToEmojis = writable(
 	}, {})
 );
 
-export const TTSWorker = writable(null);
-
 export const chatId = writable('');
 export const chatTitle = writable('');
 
-type ChannelListItem = {
-	id: string;
-	type: string | null;
-	is_channel_muted: boolean;
-	unread_count: number;
-	last_message_at: number | null;
-	[key: string]: unknown;
-};
-
-export const channels = writable<ChannelListItem[]>([]);
-export const channelId = writable(null);
-
 export { chats, pinnedChats } from './chatList';
-export const pinnedNotes = writable([]);
 export const tags = writable([]);
 export const folders = writable([]);
 
@@ -84,8 +67,6 @@ export const models: Writable<Model[]> = writable([]);
 export const knowledge: Writable<null | Document[]> = writable(null);
 export const tools = writable(null);
 export const skills: Writable<null | any[]> = writable(null);
-export const terminalSkills: Writable<any[]> = writable([]);
-export const functions = writable(null);
 
 export type WorkspaceSection = 'models' | 'prompts' | 'skills' | 'tools';
 export type WorkspaceAction = {
@@ -105,11 +86,8 @@ export const workspaceCounts: Writable<Record<WorkspaceSection, number | null>> 
 export const workspaceActions: Writable<WorkspaceAction[]> = writable([]);
 export const adminUserCount: Writable<number | null> = writable(null);
 export const adminGroupCount: Writable<number | null> = writable(null);
-export const adminLeaderboardCount: Writable<number | null> = writable(null);
-export const adminFeedbackCount: Writable<number | null> = writable(null);
 
 export const toolServers = writable([]);
-export const terminalServers: Writable<any[] | null> = writable(null);
 
 // Persistent Pyodide worker for code interpreter FS
 export const pyodideWorker: Writable<Worker | null> = writable(null);
@@ -143,23 +121,10 @@ export const visibleControls = derived(
 		) as Record<ControlId, boolean>
 );
 
-export const audioQueue = writable<AudioQueue | null>(null);
 export const chatRequestQueues: Writable<
 	Record<string, { id: string; prompt: string; files: any[]; error?: string }[]>
 > = writable({});
 
-export type ChannelQueuedMessage = {
-	id: string;
-	prompt: string;
-	files: any[];
-	user_id: string;
-	channel_id: string;
-	parent_id: string | null;
-	reply_to_message: any;
-	sending?: boolean;
-	error?: string;
-};
-export const channelRequestQueues = writable<Record<string, ChannelQueuedMessage[]>>({});
 
 export const sidebarWidth = writable(245);
 
@@ -173,22 +138,10 @@ export const showSearch = writable(false);
 export const showSettings: Writable<boolean | string | SettingsModalRequest> = writable(false);
 export const showChangelog = writable(false);
 
-export const showTabs = writable<
-	| boolean
-	| 'files'
-	| 'comments'
-	| 'side'
-	| (CommentTarget & { tab: 'comments'; comment_id?: string })
->(false);
+export const showTabs = writable<boolean | 'files' | 'side'>(false);
 export const showEmbeds = writable(false);
 export const showOverview = writable(false);
 export const showArtifacts = writable(false);
-export const showCallOverlay = writable(false);
-export const showFileNav = writable(false);
-export type FileNavOpenRequest = string | { path: string; page?: number | null };
-export const showFileNavPath: Writable<FileNavOpenRequest | null> = writable(null);
-export const showFileNavDir: Writable<string | null> = writable(null);
-export const selectedTerminalId: Writable<string | null> = writable(null);
 
 export const artifactCode = writable(null);
 export const artifactContents = writable(null);
@@ -198,15 +151,6 @@ export const embed = writable(null);
 export const temporaryChatEnabled = writable(false);
 export const openTemporaryChatIds = writable<Set<string>>(new Set());
 export const sideChatRequest = writable<{ parentId: string; prompt: string } | null>(null);
-
-// Transient one-shot event from the desktop shell (Spotlight, drag-and-drop, etc.).
-// Set by +layout.svelte, consumed and cleared by Chat.svelte.
-export type DesktopEventFile = { name: string; mimeType: string; dataUrl: string };
-export type DesktopEvent = {
-	type: string;
-	data?: any;
-};
-export const desktopEvent: Writable<DesktopEvent | null> = writable(null);
 
 export const isLastActiveTab = writable(true);
 export const playingNotificationSound = writable(false);
@@ -302,7 +246,6 @@ type Settings = {
 	renderMarkdownInAssistantMessages?: boolean;
 	recentEmojis?: string[];
 	pinnedMenuItems?: string[];
-	pinnedNotesOrder?: string[];
 
 	defaultUploadContext?: 'full' | 'focused';
 

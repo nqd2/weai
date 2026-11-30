@@ -2,7 +2,6 @@ export type ChatCommandDependencies = {
   clearInput: () => void;
   compact: () => unknown;
   showStatus: () => unknown;
-  openComments: () => unknown;
   isSideChatAllowed: () => boolean;
   canStartSideChat: () => boolean;
   hasSingleModelSelected: () => boolean;
@@ -28,11 +27,6 @@ export const createChatCommandController = (
     if (command === "/status") {
       dependencies.clearInput();
       dependencies.showStatus();
-      return true;
-    }
-    if (command === "/comments") {
-      dependencies.clearInput();
-      dependencies.openComments();
       return true;
     }
 

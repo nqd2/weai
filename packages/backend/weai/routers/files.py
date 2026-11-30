@@ -26,7 +26,6 @@ from weai.constants import ERROR_MESSAGES
 from weai.events import EVENTS, publish_event
 from weai.internal.db import get_async_db_context, get_async_session
 from weai.models.access_grants import AccessGrants
-from weai.models.channels import Channels
 from weai.models.chats import Chats
 from weai.models.config import Config
 from weai.models.files import (
@@ -463,11 +462,6 @@ async def upload_file_handler(
                 await register_chat_upload(db, user.id, file_item.id, ObjectStore())
             except Exception:
                 log.exception('Could not copy chat attachment %s into Agent Runtime Personal Folder', file_item.id)
-
-        if 'channel_id' in file_metadata:
-            channel = await Channels.get_channel_by_id_and_user_id(file_metadata['channel_id'], user.id, db=db)
-            if channel:
-                await Channels.add_file_to_channel_by_id(channel.id, file_item.id, user.id, db=db)
 
         if process:
             if background_tasks and process_in_background:

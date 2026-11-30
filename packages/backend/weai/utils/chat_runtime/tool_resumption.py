@@ -28,7 +28,6 @@ from weai.utils.chat_runtime.tool_results import (
     build_terminal_file_tool_result,
     process_tool_result,
 )
-from weai.utils.filter import get_filter_context, get_filter_functions, process_filter_functions
 from weai.utils.oauth import get_system_oauth_token
 from weai.utils.tool_approval import complete_tool_call, pending_tool_calls
 
@@ -73,27 +72,6 @@ async def _prepare_resume_form_data(
         ),
     }
     await adapters.convert_url_images_to_base64(form_data, user=user)
-    if ENABLE_FUNCTIONS:
-        filter_functions = await get_filter_functions(request, model, metadata.get('filter_ids', []))
-        if filter_functions:
-            form_data, _ = await process_filter_functions(
-                request=request,
-                filter_context=get_filter_context(request),
-                filter_functions=filter_functions,
-                filter_type='request',
-                form_data=form_data,
-                extra_params={
-                    '__event_emitter__': event_emitter,
-                    '__event_call__': event_caller,
-                    '__user__': user.model_dump() if isinstance(user, UserModel) else {},
-                    '__metadata__': metadata,
-                    '__oauth_token__': await get_system_oauth_token(request, user),
-                    '__request__': request,
-                    '__model__': model,
-                    '__chat_id__': metadata.get('chat_id'),
-                    '__message_id__': metadata.get('message_id'),
-                },
-            )
     normalize_messages_for_model(form_data)
     return form_data
 

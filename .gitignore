@@ -10,6 +10,7 @@ packages/frontend/vite.config.ts.timestamp-*.mjs
 **/.ruff_cache/
 **/*.pyc
 /.data/
+/.superpowers/
 /.env
 **/.env
 **/.env.local

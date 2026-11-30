@@ -20,7 +20,7 @@
 	>('markdown');
 
 	import { WEAI_BASE_URL } from '$lib/constants';
-	import { skills, terminalSkills } from '$lib/stores';
+	import { skills } from '$lib/stores';
 	import { copyToClipboard, safeLinkUrl, unescapeHtml } from '$lib/utils';
 
 	import Image from '$lib/components/common/Image.svelte';
@@ -30,7 +30,6 @@
 	import TextToken from './MarkdownInlineTokens/TextToken.svelte';
 	import CodespanToken from './MarkdownInlineTokens/CodespanToken.svelte';
 	import MentionToken from './MarkdownInlineTokens/MentionToken.svelte';
-	import NoteLinkToken from './MarkdownInlineTokens/NoteLinkToken.svelte';
 	import FileLinkToken from './MarkdownInlineTokens/FileLinkToken.svelte';
 	import { parseFileLinkUrl } from './MarkdownInlineTokens/fileLinkParser';
 	import SourceToken from './SourceToken.svelte';
@@ -40,24 +39,6 @@
 	export let tokens: Token[];
 	export let sourceIds = [];
 	export let onSourceClick: Function = () => {};
-
-	/**
-	 * Check if a URL is a same-origin note link and return the note ID if so.
-	 */
-	const getNoteIdFromHref = (href: string): string | null => {
-		try {
-			const url = new URL(href, window.location.origin);
-			if (url.origin === window.location.origin) {
-				const match = url.pathname.match(/^\/notes\/([^/]+)$/);
-				if (match) {
-					return match[1];
-				}
-			}
-		} catch {
-			// Invalid URL
-		}
-		return null;
-	};
 
 	const getLinkToken = (token: Tokens.Link | Tokens.Generic) => {
 		const isAutolink = !token.raw.startsWith('[');
@@ -69,7 +50,6 @@
 			isAutolink,
 			href,
 			safeHref: safeLinkUrl(href),
-			noteId: getNoteIdFromHref(href),
 			fileRef: parseFileLinkUrl(href),
 			text: isAutolink ? text : token.text
 		};
@@ -82,12 +62,7 @@
 		try {
 			const url = new URL(href, window.location.origin);
 			// Check if same origin and an in-app route
-			if (
-				url.origin === window.location.origin &&
-				(url.pathname.startsWith('/notes/') ||
-					url.pathname.startsWith('/c/') ||
-					url.pathname.startsWith('/channels/'))
-			) {
+			if (url.origin === window.location.origin && url.pathname.startsWith('/c/')) {
 				e.preventDefault();
 				goto(url.pathname + url.search + url.hash);
 			}
@@ -111,9 +86,7 @@
 		<HtmlToken {id} {token} {onSourceClick} />
 	{:else if token.type === 'link'}
 		{@const linkToken = getLinkToken(token)}
-		{#if linkToken.noteId && !markdown?.document && markdown?.allowRemoteContent !== false}
-			<NoteLinkToken noteId={linkToken.noteId} href={linkToken.href} />
-		{:else if linkToken.fileRef && !markdown?.document}
+		{#if linkToken.fileRef && !markdown?.document}
 			<FileLinkToken
 				fileId={linkToken.fileRef.fileId}
 				source={linkToken.fileRef.source}
@@ -181,7 +154,7 @@
 			}}
 		></iframe>
 	{:else if token.type === 'mention'}
-		{#if token.triggerChar === '$' && ![...($skills ?? []), ...($terminalSkills ?? [])].some((skill) => skill.id === token.id && skill.is_active)}
+		{#if token.triggerChar === '$' && !($skills ?? []).some((skill) => skill.id === token.id && skill.is_active)}
 			{token.raw}
 		{:else}
 			<MentionToken {token} />

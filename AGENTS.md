@@ -10,7 +10,6 @@ These instructions apply to the entire repository. Follow the latest user reques
 
 - `packages/backend` contains the WeAI backend, Agent Runtime APIs, runtime, document workers, and migrations.
 - `packages/frontend` contains the Svelte application.
-- `references/open-webui` is preserved upstream source for comparison. Do not edit it unless the task explicitly targets upstream reference material.
 - Work in the supplied checkout. Do not create a worktree.
 - If a new branch is needed, use only `feature/<feature-name>`, `dev`, or `main`. Never create a `codex/*` branch.
 - The user approved a fresh persistence baseline and reset of the verified local development DB during the separate persistence implementation; this does not authorize production deletion. Do not commit `.env` files, credentials, or tokens.

@@ -8,11 +8,9 @@ from weai.config import (
     BYPASS_ADMIN_ACCESS_CONTROL,
     DEFAULT_ARENA_MODEL,
 )
-from weai.env import BYPASS_MODEL_ACCESS_CONTROL, ENABLE_FUNCTIONS, GLOBAL_LOG_LEVEL, REDIS_KEY_PREFIX
-from weai.functions import get_function_models
+from weai.env import BYPASS_MODEL_ACCESS_CONTROL, GLOBAL_LOG_LEVEL, REDIS_KEY_PREFIX
 from weai.models.access_grants import AccessGrants
 from weai.models.config import Config
-from weai.models.functions import Functions
 from weai.models.groups import Groups
 from weai.models.models import Models
 from weai.models.users import UserModel
@@ -22,10 +20,6 @@ from weai.utils.access_control import has_access, has_base_model_access
 from weai.utils.chat_variables import get_chat_variables_schema
 from weai.utils.json_codec import JSONCodec
 from weai.utils.model_ids import is_text_generation_model
-from weai.utils.plugin import (
-    get_function_module_from_cache,
-    get_functions_cache,
-)
 
 logging.basicConfig(stream=sys.stdout, level=GLOBAL_LOG_LEVEL)
 log = logging.getLogger(__name__)
@@ -64,12 +58,9 @@ async def fetch_openai_models(request: Request, user: UserModel = None):
 
 async def get_all_base_models(request: Request, user: UserModel = None):
     config = await Config.get_many('openai.enable')
-    openai_task = fetch_openai_models(request, user) if config.get('openai.enable') else asyncio.sleep(0, result=[])
-    function_task = get_function_models(request)
-
-    openai_models, function_models = await asyncio.gather(openai_task, function_task)
-
-    return function_models + openai_models
+    if not config.get('openai.enable'):
+        return []
+    return await fetch_openai_models(request, user)
 
 
 async def get_all_models(request, refresh: bool = False, user: UserModel = None):
@@ -162,22 +153,6 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
             ]
         models = models + arena_models
 
-    # One query per type: the global sets are subsets of the active sets, so
-    # deriving them from the same rows halves the function-table queries.
-    if ENABLE_FUNCTIONS:
-        active_actions = await Functions.get_active_function_ids_by_type('action')
-        global_action_ids = {function_id for function_id, is_global in active_actions if is_global}
-        enabled_action_ids = {function_id for function_id, _ in active_actions}
-
-        active_filters = await Functions.get_active_function_ids_by_type('filter')
-        global_filter_ids = {function_id for function_id, is_global in active_filters if is_global}
-        enabled_filter_ids = {function_id for function_id, _ in active_filters}
-    else:
-        global_action_ids = set()
-        enabled_action_ids = set()
-        global_filter_ids = set()
-        enabled_filter_ids = set()
-
     custom_models = await Models.get_all_models()
 
     base_model_lookup = {model['id']: model for model in models}
@@ -209,19 +184,11 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
                     elif isinstance(model['info'].get('meta'), dict):
                         model['info']['meta'].pop('chat_variables_schema', None)
 
-                    action_ids = []
-                    filter_ids = []
-
                     if 'info' in model:
-                        if 'meta' in model['info']:
-                            if ENABLE_FUNCTIONS:
-                                action_ids.extend(model['info']['meta'].get('actionIds', []))
-                                filter_ids.extend(model['info']['meta'].get('filterIds', []))
-
                         model['info']['params'] = public_model_params(model['info'].get('params', {}))
 
-                    model['action_ids'] = action_ids
-                    model['filter_ids'] = filter_ids
+                    model['actions'] = []
+                    model['filters'] = []
                 else:
                     models = [m for m in models if m is not model]
 
@@ -264,85 +231,10 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
             info['params'] = public_model_params(info.get('params', {}))
 
             model['info'] = info
-
-            action_ids = []
-            filter_ids = []
-
-            if custom_model.meta:
-                meta = custom_model.meta.model_dump()
-
-                if ENABLE_FUNCTIONS and 'actionIds' in meta:
-                    action_ids.extend(meta['actionIds'])
-
-                if ENABLE_FUNCTIONS and 'filterIds' in meta:
-                    filter_ids.extend(meta['filterIds'])
-
-            model['action_ids'] = action_ids
-            model['filter_ids'] = filter_ids
+            model['actions'] = []
+            model['filters'] = []
 
             models.append(model)
-
-    # Process action_ids to get the actions
-    def get_action_items_from_module(function, module):
-        actions = []
-        if hasattr(module, 'actions'):
-            actions = module.actions
-            return [
-                {
-                    'id': f'{function.id}.{action["id"]}',
-                    'name': action.get('name', f'{function.name} ({action["id"]})'),
-                    'description': function.meta.description,
-                    'icon': action.get(
-                        'icon_url',
-                        function.meta.manifest.get('icon_url', None)
-                        or getattr(module, 'icon_url', None)
-                        or getattr(module, 'icon', None),
-                    ),
-                }
-                for action in actions
-            ]
-        else:
-            return [
-                {
-                    'id': function.id,
-                    'name': function.name,
-                    'description': function.meta.description,
-                    'icon': function.meta.manifest.get('icon_url', None)
-                    or getattr(module, 'icon_url', None)
-                    or getattr(module, 'icon', None),
-                }
-            ]
-
-    # Process filter_ids to get the filters
-    def get_filter_items_from_module(function, module):
-        return [
-            {
-                'id': function.id,
-                'name': function.name,
-                'description': function.meta.description,
-                'icon': function.meta.manifest.get('icon_url', None)
-                or getattr(module, 'icon_url', None)
-                or getattr(module, 'icon', None),
-                'has_user_valves': hasattr(module, 'UserValves'),
-            }
-        ]
-
-    # Batch-prefetch all needed function records to avoid N+1 queries
-    all_function_ids = set()
-    for model in models:
-        all_function_ids.update(model.get('action_ids', []))
-        all_function_ids.update(model.get('filter_ids', []))
-    all_function_ids.update(global_action_ids)
-    all_function_ids.update(global_filter_ids)
-
-    functions_by_id = {f.id: f for f in await Functions.get_functions_by_ids(list(all_function_ids))}
-
-    # Warm each installed function once, avoiding per-model freshness checks and errors for missing functions.
-    for function_id, function in functions_by_id.items():
-        try:
-            await get_function_module_from_cache(request, function_id, function=function)
-        except Exception as e:
-            log.debug('Failed to load function module for %s: %s', function_id, e)
 
     # Apply global model defaults to all models
     # Per-model overrides take precedence over global defaults
@@ -365,32 +257,6 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
                 elif meta.get(key) is None:
                     meta[key] = copy.deepcopy(value)
 
-    # Batch-fetch all function valves in one query to avoid N+1 DB hits
-    # inside get_action_priority (previously called per action × per model).
-    all_function_valves = await Functions.get_function_valves_by_ids(list(all_function_ids))
-    functions_cache = get_functions_cache(request)
-
-    # Global actions and filters appear in every model, so priorities and item
-    # lists are memoized across the loop instead of rebuilt per model.
-    action_priorities = {}
-
-    def get_action_priority(action_id):
-        if action_id in action_priorities:
-            return action_priorities[action_id]
-        priority = 0
-        try:
-            function_module = functions_cache.get(action_id)
-            if function_module and hasattr(function_module, 'Valves'):
-                valves_db = all_function_valves.get(action_id)
-                valves = function_module.Valves(**(valves_db if valves_db else {}))
-                priority = getattr(valves, 'priority', 0)
-        except Exception:
-            priority = 0
-        action_priorities[action_id] = priority
-        return priority
-
-    action_items_by_id = {}
-    filter_items_by_id = {}
     default_threshold = (config.get('models.default_params') or {}).get('compact_token_threshold')
 
     for model in models:
@@ -400,62 +266,10 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
                 **info,
                 'params': {'compact_token_threshold': default_threshold, **(info.get('params') or {})},
             }
-        action_ids = [
-            action_id
-            for action_id in set(model.pop('action_ids', [])) | global_action_ids
-            if action_id in enabled_action_ids
-        ]
-        action_ids.sort(key=lambda aid: (get_action_priority(aid), aid))
-
-        filter_ids = [
-            filter_id
-            for filter_id in set(model.pop('filter_ids', [])) | global_filter_ids
-            if filter_id in enabled_filter_ids
-        ]
-        # Set order varies per process, and an unstable order defeats the RedisDict content signature.
-        filter_ids.sort()
-
+        model.pop('action_ids', None)
+        model.pop('filter_ids', None)
         model['actions'] = []
-        for action_id in action_ids:
-            items = action_items_by_id.get(action_id)
-            if items is None:
-                action_function = functions_by_id.get(action_id)
-                if action_function is None:
-                    log.info('Action not found: %s', action_id)
-                    action_items_by_id[action_id] = []
-                    continue
-
-                function_module = functions_cache.get(action_id)
-                if function_module is None:
-                    log.info('Failed to load action module: %s', action_id)
-                    action_items_by_id[action_id] = []
-                    continue
-                items = get_action_items_from_module(action_function, function_module)
-                action_items_by_id[action_id] = items
-            # Shallow copies keep per-model item dicts independent, as before
-            model['actions'].extend({**item} for item in items)
-
         model['filters'] = []
-        for filter_id in filter_ids:
-            items = filter_items_by_id.get(filter_id)
-            if items is None:
-                filter_function = functions_by_id.get(filter_id)
-                if filter_function is None:
-                    log.info('Filter not found: %s', filter_id)
-                    filter_items_by_id[filter_id] = []
-                    continue
-
-                function_module = functions_cache.get(filter_id)
-                if function_module is None:
-                    log.info('Failed to load filter module: %s', filter_id)
-                    filter_items_by_id[filter_id] = []
-                    continue
-                if getattr(function_module, 'toggle', None):
-                    items = get_filter_items_from_module(filter_function, function_module)
-                else:
-                    items = []
-                filter_items_by_id[filter_id] = items
-            model['filters'].extend({**item} for item in items)
 
     log.debug('get_all_models() returned %s models', len(models))
 

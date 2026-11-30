@@ -42,7 +42,7 @@ Các bản spec dưới đây ghi lại những phương án từng được ngh
 ---
 
 ## 🚀 TRẠNG THÁI HIỆN TẠI (CURRENT SYSTEM STATUS)
-- **Ứng dụng:** `packages/frontend` và `packages/backend` dựa trên WeAI; bản upstream nằm trong `references/open-webui`.
+- **Ứng dụng:** `packages/frontend` và `packages/backend` chứa ứng dụng WeAI (Svelte frontend + FastAPI/Agent Runtime backend).
 - **Dữ liệu:** PostgreSQL lưu metadata, revisions, previews, OAuth và sync jobs; SeaweedFS lưu nội dung file. Redis phục vụ WeAI.
 - **Triển khai:** `compose.yaml` dùng một image ứng dụng cho app, worker và Google connector. App nghe tại `http://localhost:8080`; S3 dev tại `http://127.0.0.1:8333`. Outline đã ra khỏi stack.
 - **Luồng chỉnh sửa:** Agent tạo đề xuất, người dùng xác nhận preview; commit tạo revision nội bộ và job tự đồng bộ Google Drive. Xem [README chính](../README.md) để chạy local hoặc Compose.

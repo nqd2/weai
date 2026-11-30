@@ -29,9 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from weai.agent_runtime.models import AgentArtifact, AgentSession, AgentTurn
 from weai.agent_runtime.repository import AgentRepository
-import weai.models.messages  # noqa: F401 - registers message table for channel_file FK
 import weai.models.users  # noqa: F401 - registers users table
-import weai.models.channels  # noqa: F401 - registers channels table
 from weai.agent_runtime.contracts import ConversationEngineBinding
 from weai.agent_runtime.request_budget import (
     RequestBudgetLimits,

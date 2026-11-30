@@ -71,9 +71,6 @@ def _install_chat_adapters(
     async def no_event_handler(*_args, **_kwargs):
         return None
 
-    async def passthrough_pipeline(_request, form_data, _user, _models):
-        return form_data
-
     async def no_system_prompt(*_args, **_kwargs):
         return None
 
@@ -81,8 +78,6 @@ def _install_chat_adapters(
         return None
 
     monkeypatch.setattr(resource_service, 'search_chat_files', search)
-    monkeypatch.setattr(middleware, 'ENABLE_FUNCTIONS', False)
-    monkeypatch.setattr(middleware, 'process_pipeline_inlet_filter', passthrough_pipeline)
     monkeypatch.setattr(middleware, 'get_event_emitter', no_event_handler)
     monkeypatch.setattr(middleware, 'get_event_call', no_event_handler)
     monkeypatch.setattr(middleware, 'get_system_oauth_token', no_oauth_token)

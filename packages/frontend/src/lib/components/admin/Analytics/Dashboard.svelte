@@ -22,7 +22,7 @@
 	} from './UsageChart.svelte';
 	import AnalyticsModelModal from './AnalyticsModelModal.svelte';
 	import SessionExplorer from './SessionExplorer.svelte';
-	import ProfilePreview from '$lib/components/channel/Messages/Message/ProfilePreview.svelte';
+	import ProfilePreview from '$lib/components/common/ProfilePreview.svelte';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import { formatNumber } from '$lib/utils';
 

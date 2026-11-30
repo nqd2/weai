@@ -8,7 +8,6 @@ const makeDependencies = () => ({
   handleError: vi.fn((error, message) => {
     message.error = error;
   }),
-  dispatchAudio: vi.fn(),
   vibrate: vi.fn(),
   captureUsageCheckpoint: vi.fn(),
   logEmptyResponse: vi.fn(),
@@ -45,7 +44,6 @@ describe('applyChatCompletionEvent', () => {
       usage,
     });
     expect(dependencies.vibrate).toHaveBeenCalledWith(5);
-    expect(dependencies.dispatchAudio).toHaveBeenCalledWith(message);
     expect(dependencies.captureUsageCheckpoint).toHaveBeenCalledWith(message);
   });
 
@@ -63,7 +61,6 @@ describe('applyChatCompletionEvent', () => {
     expect(message.content).toBe('');
     expect(dependencies.logEmptyResponse).toHaveBeenCalledOnce();
     expect(dependencies.vibrate).not.toHaveBeenCalled();
-    expect(dependencies.dispatchAudio).not.toHaveBeenCalled();
 
     applyChatCompletionEvent(
       { choices: [{ delta: { content: 'hello' } }] },
@@ -73,7 +70,6 @@ describe('applyChatCompletionEvent', () => {
     );
     expect(message.content).toBe('hello');
     expect(dependencies.vibrate).toHaveBeenCalledWith(5);
-    expect(dependencies.dispatchAudio).toHaveBeenCalledWith(message);
   });
 
   it('appends non-stream choice content and replaces realtime content', () => {
@@ -87,7 +83,6 @@ describe('applyChatCompletionEvent', () => {
       { ...dependencies, hapticFeedback: false },
     );
     expect(message.content).toBe('old answer');
-    expect(dependencies.dispatchAudio).toHaveBeenCalledOnce();
     expect(dependencies.vibrate).not.toHaveBeenCalled();
 
     applyChatCompletionEvent({ content: 'realtime' }, message, false, {
@@ -95,7 +90,6 @@ describe('applyChatCompletionEvent', () => {
       hapticFeedback: true,
     });
     expect(message.content).toBe('realtime');
-    expect(dependencies.dispatchAudio).toHaveBeenCalledTimes(2);
     expect(dependencies.vibrate).toHaveBeenCalledWith(5);
   });
 
@@ -113,7 +107,6 @@ describe('applyChatCompletionEvent', () => {
     expect(message.content).toBe('shared answer');
     expect(message.error).toEqual({ message: 'provider error' });
     expect(dependencies.handleError).not.toHaveBeenCalled();
-    expect(dependencies.dispatchAudio).not.toHaveBeenCalled();
     expect(dependencies.vibrate).not.toHaveBeenCalled();
   });
 });

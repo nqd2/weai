@@ -1155,72 +1155,7 @@ class SocketSessionEventSink:
         await disconnect_user_sessions(str(subject['id']))
 
 
-async def dispatch_event_functions(request: Request, event: Event, extra_function_ids: list[str] | None = None) -> None:
-    if not ENABLE_FUNCTIONS:
-        return
-
-    from weai.models.functions import Functions
-    from weai.utils.plugin import get_function_module_from_cache
-
-    event_payload = event.model_dump()
-
-    try:
-        event_functions = await Functions.get_functions_by_type('event', active_only=True)
-        if extra_function_ids:
-            extra_functions = await Functions.get_functions_by_ids(extra_function_ids)
-            existing_ids = {function.id for function in event_functions}
-            event_functions.extend(
-                function for function in extra_functions if function.type == 'event' and function.id not in existing_ids
-            )
-    except Exception:
-        log.exception('Event functions could not be loaded for %s', event.event)
-        return
-
-    for function in event_functions:
-        try:
-            function_module, _, _ = await get_function_module_from_cache(request, function.id, function=function)
-            handler = getattr(function_module, 'event', None)
-            if not handler:
-                continue
-
-            if hasattr(function_module, 'valves') and hasattr(function_module, 'Valves'):
-                valves = await Functions.get_function_valves_by_id(function.id)
-                function_module.valves = function_module.Valves(**(valves if valves else {}))
-
-            sig = inspect.signature(handler)
-            accepts_kwargs = any(param.kind == inspect.Parameter.VAR_KEYWORD for param in sig.parameters.values())
-            extra_params = {
-                'event': event_payload,
-                '__id__': function.id,
-                '__event__': event,
-                '__event_id__': event.id,
-                '__event_name__': event.event,
-                '__app__': request.app,
-                '__request__': request,
-            }
-            params = {key: value for key, value in extra_params.items() if accepts_kwargs or key in sig.parameters}
-
-            if inspect.iscoroutinefunction(handler):
-                await handler(**params)
-            else:
-                handler(**params)
-        except Exception:
-            log.exception('Event function failed for %s', function.id)
-
-
-def schedule_event_function_dispatch(request: Request, event: Event) -> None:
-    try:
-        asyncio.create_task(dispatch_event_functions(request, event))
-    except RuntimeError:
-        log.exception('Event functions could not be scheduled for %s', event.event)
-
-
-class EventFunctionSink:
-    async def handle_event(self, request: Request, event: Event) -> None:
-        schedule_event_function_dispatch(request, event)
-
-
-EVENT_SINKS = [SocketSessionEventSink(), EventFunctionSink(), WebhookEventSink(), NotificationEventSink()]
+EVENT_SINKS = [SocketSessionEventSink(), WebhookEventSink(), NotificationEventSink()]
 
 
 async def _dispatch_event(request, event_payload):

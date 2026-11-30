@@ -28,7 +28,6 @@
 	import Pin from '$lib/components/icons/Pin.svelte';
 	import HighlightedText from './Search/HighlightedText.svelte';
 	import ChatPreview from './Sidebar/ChatPreview.svelte';
-	import NotePreview from './Search/NotePreview.svelte';
 	import PreviewMarkdown from './Search/PreviewMarkdown.svelte';
 
 	const i18n: any = getContext('i18n');
@@ -720,14 +719,10 @@
 								)}
 							</div>
 							<div class="mt-3 break-words text-xs leading-snug text-gray-600 dark:text-gray-300">
-								{#if selected.kind === 'note'}
-									<NotePreview id={selected.id.slice(5)} {query} />
-								{:else}
-									<PreviewMarkdown
-										id={`message-preview-${selected.id}`}
-										content={selected.preview}
-									/>
-								{/if}
+								<PreviewMarkdown
+									id={`message-preview-${selected.id}`}
+									content={selected.preview}
+								/>
 							</div>
 						</div>
 					{/if}

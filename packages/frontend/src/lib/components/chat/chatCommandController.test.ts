@@ -5,7 +5,6 @@ const makeDependencies = (overrides = {}) => ({
   clearInput: vi.fn(),
   compact: vi.fn(async () => {}),
   showStatus: vi.fn(),
-  openComments: vi.fn(),
   isSideChatAllowed: vi.fn(() => true),
   canStartSideChat: vi.fn(() => true),
   hasSingleModelSelected: vi.fn(() => true),
@@ -31,8 +30,6 @@ describe("createChatCommandController", () => {
 
     expect(await controller.handle("/status")).toBe(true);
     expect(dependencies.showStatus).toHaveBeenCalledOnce();
-    expect(await controller.handle("/comments")).toBe(true);
-    expect(dependencies.openComments).toHaveBeenCalledOnce();
   });
 
   it("rejects side chat when the user lacks permission", async () => {

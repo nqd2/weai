@@ -30,8 +30,6 @@
 	export let editMessage;
 	export let saveMessage;
 	export let deleteMessage;
-	export let rateMessage;
-	export let actionMessage;
 	export let submitMessage;
 
 	export let regenerateResponse;
@@ -48,7 +46,6 @@
 	export let compactPreview = false;
 	export let editCodeBlock = true;
 	export let topPadding = false;
-	export let onInsertToNote: ((content: string) => void) | null = null;
 
 	// Keep the latest turn's real height when assigning a chat ID remounts the message list.
 	$: isCurrentTurn =
@@ -109,8 +106,6 @@
 				{updateChat}
 				{editMessage}
 				{saveMessage}
-				{rateMessage}
-				{actionMessage}
 				{submitMessage}
 				{deleteMessage}
 				{allowDelete}
@@ -123,7 +118,6 @@
 				{compactPreview}
 				{editCodeBlock}
 				{topPadding}
-				{onInsertToNote}
 				{shareMode}
 			/>
 		{:else}
@@ -138,8 +132,6 @@
 					{updateChat}
 					{editMessage}
 					{saveMessage}
-					{rateMessage}
-					{actionMessage}
 					{submitMessage}
 					{deleteMessage}
 					{allowDelete}
@@ -154,7 +146,6 @@
 					{compactPreview}
 					{editCodeBlock}
 					{topPadding}
-					{onInsertToNote}
 					{shareMode}
 				/>
 			{/key}

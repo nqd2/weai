@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 SCHEMA_PATH = (
     Path(__file__).resolve().parents[3]
-    / 'v2_draft' / 'phase0' / 'schemas' / 'coverage-proof.schema.json'
+    / 'docs' / 'v2' / 'phase0' / 'schemas' / 'coverage-proof.schema.json'
 )
 
 

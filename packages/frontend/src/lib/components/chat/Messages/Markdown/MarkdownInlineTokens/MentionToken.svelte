@@ -22,8 +22,8 @@
 	import { browser } from '$app/environment';
 
 	import { goto } from '$app/navigation';
-	import { channels, models } from '$lib/stores';
-	import UserStatusLinkPreview from '$lib/components/channel/Messages/Message/UserStatusLinkPreview.svelte';
+	import { models } from '$lib/stores';
+	import UserStatusLinkPreview from '$lib/components/common/UserStatusLinkPreview.svelte';
 
 	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 
@@ -39,7 +39,7 @@
 	let requestedUserId: string | null = null;
 	let userUnavailable = false;
 
-	$: if (token && $i18n && $models && $channels) {
+	$: if (token && $i18n && $models) {
 		init(resolvedUser, userUnavailable);
 	}
 
@@ -73,19 +73,7 @@
 
 		label = token?.label ?? id;
 
-		if (triggerChar === '#') {
-			if (idType === 'C') {
-				// Channel
-				const channel = $channels.find((c) => c.id === id);
-				if (channel) {
-					label = channel.name;
-				} else {
-					label = $i18n.t('Unknown');
-				}
-			} else if (idType === 'T') {
-				// Thread
-			}
-		} else if (triggerChar === '@') {
+		if (triggerChar === '@') {
 			if (idType === 'U') {
 				label =
 					user?.id === id
@@ -153,15 +141,6 @@
 							} else if (idType === 'M') {
 								console.log('Clicked model mention', id);
 								await goto(`/?model=${id}`);
-							}
-						} else if (triggerChar === '#') {
-							if (idType === 'C') {
-								// Open channel
-								if ($channels.find((c) => c.id === id)) {
-									await goto(`/channels/${id}`);
-								}
-							} else if (idType === 'T') {
-								// Open thread
 							}
 						} else {
 							// Unknown trigger char, just log

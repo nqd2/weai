@@ -1,8 +1,4 @@
 <script lang="ts">
-	import Comments from '$lib/components/comments/Comments.svelte';
-	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
-	let comments: CommentsRequest | null = null;
-	import CommentButton from '$lib/components/comments/CommentButton.svelte';
 	import WorkspaceAccessModal from './common/WorkspaceAccessModal.svelte';
 	let accessModal: WorkspaceAccessModal;
 	import { resolveLocalizedResource } from '$lib/utils/localizedContent';
@@ -42,7 +38,7 @@
 
 	import Tooltip from '../common/Tooltip.svelte';
 	import Switch from '../common/Switch.svelte';
-	import ProfilePreview from '$lib/components/channel/Messages/Message/ProfilePreview.svelte';
+	import ProfilePreview from '$lib/components/common/ProfilePreview.svelte';
 	import ProfileImage from '$lib/components/chat/Messages/ProfileImage.svelte';
 	import ConfirmDialog from '../common/ConfirmDialog.svelte';
 	import ToolMenu from './Tools/ToolMenu.svelte';
@@ -354,7 +350,6 @@
 	successMessage={$i18n.t('Tool imported successfully')}
 />
 
-<Comments modal bind:view={comments} resourceType="tool">
 	{#if loaded}
 		<input
 			id="documents-import-input"
@@ -627,14 +622,7 @@
 													</button>
 												</Tooltip>
 
-												<CommentButton
-													onComment={(request) => (comments = request)}
-													modal
-													className="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-													resource={{ resource_type: 'tool', resource_id: tool.id }}
-												/>
 												<ToolMenu
-													onComment={(request) => (comments = request)}
 													resourceId={tool.id}
 													accessHandler={$user?.permissions?.sharing?.tools ||
 													$user?.role === 'admin'
@@ -692,12 +680,6 @@
 										</div>
 									{/if}
 									{#if !tool.write_access}
-										<CommentButton
-											onComment={(request) => (comments = request)}
-											modal
-											className="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-											resource={{ resource_type: 'tool', resource_id: tool.id }}
-										/>
 										<span class="size-6 shrink-0" aria-hidden="true"></span>
 										<div
 											class="flex h-6 items-center"
@@ -815,4 +797,3 @@
 			<Spinner variant="brand" />
 		</div>
 	{/if}
-</Comments>

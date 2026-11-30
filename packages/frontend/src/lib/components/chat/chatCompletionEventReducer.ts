@@ -6,7 +6,6 @@ export type ChatCompletionEventDependencies = {
   hapticFeedback: boolean;
   handleError: (error: any, message: ChatCompletionMessage) => void;
   vibrate: (duration: number) => void;
-  dispatchAudio: (message: ChatCompletionMessage) => void;
   captureUsageCheckpoint: (message: ChatCompletionMessage) => void;
   logEmptyResponse: () => void;
 };
@@ -44,7 +43,6 @@ export const applyChatCompletionEvent = (
     ) {
       dependencies.vibrate(5);
     }
-    if (!shared) dependencies.dispatchAudio(message);
   }
 
   if (sources && !message?.sources) {
@@ -54,7 +52,6 @@ export const applyChatCompletionEvent = (
   if (choices && !output) {
     if (choices[0]?.message?.content) {
       message.content += choices[0]?.message?.content;
-      if (!shared) dependencies.dispatchAudio(message);
     } else {
       const value = choices[0]?.delta?.content ?? '';
       if (message.content == '' && value == '\n') {
@@ -62,7 +59,6 @@ export const applyChatCompletionEvent = (
       } else {
         message.content += value;
         if (!shared && dependencies.hapticFeedback) dependencies.vibrate(5);
-        if (!shared) dependencies.dispatchAudio(message);
       }
     }
   }
@@ -70,7 +66,6 @@ export const applyChatCompletionEvent = (
   if (content && !output) {
     message.content = content;
     if (!shared && dependencies.hapticFeedback) dependencies.vibrate(5);
-    if (!shared) dependencies.dispatchAudio(message);
   }
 
   if (selected_model_id) {

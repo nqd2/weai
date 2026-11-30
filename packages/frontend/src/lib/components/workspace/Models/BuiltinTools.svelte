@@ -27,11 +27,6 @@
 			label: $i18n.t('settings.admin.models.builtinTools.chats.label'),
 			description: $i18n.t('settings.admin.models.builtinTools.chats.description')
 		},
-		notes: {
-			label: $i18n.t('settings.admin.models.builtinTools.notes.label'),
-			description: $i18n.t('settings.admin.models.builtinTools.notes.description'),
-			enabled: $config?.features?.enable_notes
-		},
 		knowledge: {
 			label: $i18n.t('settings.admin.models.builtinTools.knowledge.label'),
 			description: $i18n.t('settings.admin.models.builtinTools.knowledge.description')
@@ -39,16 +34,6 @@
 		files: {
 			label: $i18n.t('settings.admin.models.builtinTools.files.label'),
 			description: $i18n.t('settings.admin.models.builtinTools.files.description')
-		},
-		channels: {
-			label: $i18n.t('settings.admin.models.builtinTools.channels.label'),
-			description: $i18n.t('settings.admin.models.builtinTools.channels.description'),
-			enabled: $config?.features?.enable_channels
-		},
-		notifications: {
-			label: $i18n.t('settings.admin.models.builtinTools.notifications.label'),
-			description: $i18n.t('settings.admin.models.builtinTools.notifications.description'),
-			enabled: $config?.features?.enable_user_webhooks
 		},
 		web_search: {
 			label: $i18n.t('settings.admin.models.builtinTools.webSearch.label'),
@@ -68,21 +53,6 @@
 		tasks: {
 			label: $i18n.t('settings.admin.models.builtinTools.tasks.label'),
 			description: $i18n.t('settings.admin.models.builtinTools.tasks.description')
-		},
-		automations: {
-			label: $i18n.t('settings.admin.models.builtinTools.automations.label'),
-			description: $i18n.t('settings.admin.models.builtinTools.automations.description'),
-			enabled: $config?.features?.enable_automations
-		},
-		calendar: {
-			label: $i18n.t('settings.admin.models.builtinTools.calendar.label'),
-			description: $i18n.t('settings.admin.models.builtinTools.calendar.description'),
-			enabled: $config?.features?.enable_calendar
-		},
-		subagents: {
-			label: $i18n.t('settings.admin.models.builtinTools.subagents.label'),
-			description: $i18n.t('settings.admin.models.builtinTools.subagents.description'),
-			enabled: $config?.features?.enable_subagents
 		},
 		skills: {
 			label: $i18n.t('settings.admin.models.builtinTools.skills.label'),

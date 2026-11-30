@@ -29,10 +29,6 @@ export type ResourceDropControllerDependencies<ModelValue> = {
     token: string,
     id: string,
   ) => Promise<{ id: string; name?: string | null } | null | undefined>;
-  getNote: (
-    token: string,
-    id: string,
-  ) => Promise<{ id: string; title?: string | null } | null | undefined>;
   findModel: (id: string) => ModelValue | null | undefined;
   addAttachmentIfMissing: (
     item: ResourceDropItem,
@@ -107,25 +103,6 @@ export const createResourceDropController = <ModelValue>(
               type: 'folder',
               id: folder.id,
               name: folder.name,
-              status: 'processed',
-            };
-            dependencies.addAttachmentIfMissing(
-              item,
-              (candidate) => candidate.id === item.id,
-            );
-          }
-          finishResourceDrop(event);
-          return;
-        } else if (data.type === 'note' && data.id) {
-          const note = await dependencies.getNote(
-            dependencies.getToken(),
-            data.id,
-          );
-          if (note) {
-            const item = {
-              type: 'note',
-              id: note.id,
-              name: note.title,
               status: 'processed',
             };
             dependencies.addAttachmentIfMissing(

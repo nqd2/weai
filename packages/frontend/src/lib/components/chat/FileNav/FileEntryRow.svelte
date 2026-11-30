@@ -1,14 +1,16 @@
-<script context="module" lang="ts">
-	const activeHoverPreview: { close: (() => void) | null } = { close: null };
-</script>
-
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import { LinkPreview } from 'bits-ui';
 	import { mobile, settings } from '$lib/stores';
 	import { getContext, tick, onDestroy } from 'svelte';
 	import { copyToClipboard, formatFileSize } from '$lib/utils';
-	import { listFiles, type FileEntry } from '$lib/apis/terminal';
+	type FileEntry = {
+		name: string;
+		type: 'file' | 'directory';
+		size?: number;
+		modified?: number;
+		created?: number;
+		writable?: boolean;
+	};
 
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
@@ -89,22 +91,7 @@
 	let dragOverFolder = false;
 	let expandTimer: ReturnType<typeof setTimeout> | null = null;
 	let menuOpen = false;
-	let openPreview = false;
 	let dragging = false;
-	const closeHoverPreview = () => (openPreview = false);
-	$: hoverDisabled =
-		entry.type !== 'file' ||
-		!terminalUrl ||
-		$mobile ||
-		renaming ||
-		menuOpen ||
-		dragging ||
-		selectionMode;
-	$: if (hoverDisabled) openPreview = false;
-	$: if (openPreview && activeHoverPreview.close !== closeHoverPreview) {
-		activeHoverPreview.close?.();
-		activeHoverPreview.close = closeHoverPreview;
-	}
 
 	const clearExpandTimer = () => {
 		if (!expandTimer) return;
@@ -120,33 +107,7 @@
 			: folderItemCount === 1
 				? $i18n.t('1 item')
 				: $i18n.t('{{count}} items', { count: folderItemCount });
-	const observeFolderContents = (node: Element) => {
-		folderItemCount = null;
-		if (!terminalUrl) return;
-		let disposed = false;
-		const url = terminalUrl;
-		const key = terminalKey;
-		const session = terminalSessionId;
-		const path = directoryPath;
-		const observer = new IntersectionObserver((observations) => {
-			if (!observations.some((observation) => observation.isIntersecting)) return;
-			observer.disconnect();
-			// Only inspect visible folders; failed reads leave their contents unknown.
-			void listFiles(url, key, path, session).then((result) => {
-				if (!disposed && result)
-					folderItemCount = result.entries.filter(
-						(item) => showHidden || !item.name.startsWith('.')
-					).length;
-			});
-		});
-		observer.observe(node);
-		return {
-			destroy() {
-				disposed = true;
-				observer.disconnect();
-			}
-		};
-	};
+	const observeFolderContents = (_node: Element) => ({});
 
 	// Rename state
 	let renaming = false;
@@ -367,27 +328,17 @@
 			</button>
 		{/if}
 
-		<LinkPreview.Root
-			openDelay={300}
-			closeDelay={0}
-			disabled={hoverDisabled}
-			bind:open={openPreview}
-		>
-			<LinkPreview.Trigger>
-				{#snippet child({ props })}
-					<button
-						{...props}
+		<button
 						type="button"
 						class="flex min-w-0 flex-1 items-center {viewMode === 'grid'
 							? folderCard
 								? 'h-17 flex-col !items-start justify-start gap-0.5 px-1.5 pt-4 pb-1.5 text-left'
 								: 'h-15 flex-col !items-start justify-start gap-0.5 p-1.5 text-left'
 							: 'gap-1.5 py-1.5 pr-2 text-left'}"
-						title={hoverDisabled ? entry.name : undefined}
+						title={entry.name}
 						draggable={canMutate}
 						on:dragend={() => (dragging = false)}
 						on:dragstart={(e) => {
-							openPreview = false;
 							if (!canMutate) {
 								e.preventDefault();
 								return;
@@ -414,24 +365,11 @@
 									})
 								);
 							}
-							if (entry.type === 'file' && terminalUrl) {
-								e.dataTransfer?.setData(
-									'application/x-terminal-file',
-									JSON.stringify({
-										path: filePath,
-										name: entry.name,
-										url: terminalUrl,
-										key: terminalKey
-									})
-								);
-							}
 						}}
 						on:pointerdown={onPointerDown}
 						on:pointerup={onPointerUp}
 						on:pointercancel={onPointerCancel}
-						aria-expanded={variant === 'workspace' && entry.type === 'directory'
-							? expanded
-							: props['aria-expanded']}
+						aria-expanded={variant === 'workspace' && entry.type === 'directory' ? expanded : undefined}
 						on:click={handleClick}
 						on:dblclick|preventDefault|stopPropagation={() => {
 							startRename();
@@ -534,23 +472,7 @@
 								{/key}
 							{/if}
 						{/if}
-					</button>
-				{/snippet}
-			</LinkPreview.Trigger>
-			{#if openPreview}
-				{#key JSON.stringify( [terminalUrl, terminalKey, terminalSessionId, entryPath, entry.modified, entry.size] )}
-					{#await import('./FileHoverPreview.svelte') then { default: FileHoverPreview }}
-						<FileHoverPreview
-							{entry}
-							path={entryPath}
-							{terminalUrl}
-							{terminalKey}
-							sessionId={terminalSessionId}
-						/>
-					{/await}
-				{/key}
-			{/if}
-		</LinkPreview.Root>
+		</button>
 
 		<Dropdown bind:show={menuOpen} align="end" sideOffset={4}>
 			<button

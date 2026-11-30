@@ -1,8 +1,4 @@
 <script lang="ts">
-	import Comments from '$lib/components/comments/Comments.svelte';
-	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
-	let comments: CommentsRequest | null = null;
-	import CommentButton from '$lib/components/comments/CommentButton.svelte';
 	import WorkspaceAccessModal from './common/WorkspaceAccessModal.svelte';
 	let accessModal: WorkspaceAccessModal;
 	import dayjs from 'dayjs';
@@ -40,7 +36,7 @@
 	import Search from '../icons/Search.svelte';
 	import Spinner from '../common/Spinner.svelte';
 	import Tooltip from '../common/Tooltip.svelte';
-	import ProfilePreview from '$lib/components/channel/Messages/Message/ProfilePreview.svelte';
+	import ProfilePreview from '$lib/components/common/ProfilePreview.svelte';
 	import ProfileImage from '$lib/components/chat/Messages/ProfileImage.svelte';
 	import XMark from '../icons/XMark.svelte';
 	import GarbageBin from '../icons/GarbageBin.svelte';
@@ -393,7 +389,6 @@
 
 <h1 class="sr-only">{$i18n.t('Prompts')}</h1>
 
-<Comments modal bind:view={comments} resourceType="prompt">
 	{#if loaded}
 		<DeleteConfirmDialog
 			bind:show={showDeleteConfirm}
@@ -688,14 +683,7 @@
 													</button>
 												</Tooltip>
 
-												<CommentButton
-													onComment={(request) => (comments = request)}
-													modal
-													className="flex size-6 shrink-0 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-													resource={{ resource_type: 'prompt', resource_id: prompt.id }}
-												/>
 												<PromptMenu
-													onComment={(request) => (comments = request)}
 													resourceId={prompt.id}
 													accessHandler={$user?.permissions?.sharing?.prompts ||
 													$user?.role === 'admin'
@@ -810,4 +798,3 @@
 			<Spinner variant="brand" />
 		</div>
 	{/if}
-</Comments>

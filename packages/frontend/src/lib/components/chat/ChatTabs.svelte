@@ -1,9 +1,4 @@
 <script lang="ts">
-	import type { TerminalContext } from '$lib/types';
-	import type { GitStatus } from '$lib/apis/terminal/git';
-	let gitStatus: GitStatus | null = null;
-	let gitDiffMode: 'unified' | 'split' = 'unified';
-	let gitHideWhitespace = false;
 	import { onMount, onDestroy, tick, getContext } from 'svelte';
 	import Sortable from 'sortablejs';
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -11,28 +6,16 @@
 		artifactContents,
 		config,
 		embed,
-		temporaryChatEnabled,
-		terminalServers,
 		showTabs,
 		sideChatRequest,
 		showOverview,
 		showSidebar,
 		mobile,
-		showCallOverlay,
 		showArtifacts,
 		showEmbeds,
-		settings,
-		showFileNavPath,
-		selectedTerminalId,
 		user,
 		visibleControls
 	} from '$lib/stores';
-
-	import { commentsRequest, resourceQuery } from '$lib/apis/comments';
-	import CommentsPanel, {
-		type CommentsRequest
-	} from '$lib/components/comments/CommentsPanel.svelte';
-	import { page } from '$app/stores';
 
 	import {
 		emptyTabs,
@@ -42,56 +25,30 @@
 		moveTab,
 		mainChatTabId,
 		setFullWidthTabs,
-		fileTabId,
 		type PanelTab
 	} from './ChatTabs/tabs';
-	import {
-		resolveTerminalConnection,
-		terminalRequest,
-		type TerminalConnection
-	} from '$lib/apis/terminal';
 	import Dropdown from '../common/Dropdown.svelte';
 	import DropdownMenu from '../common/DropdownMenu.svelte';
 	import Icon from './FileNav/Icon.svelte';
-	import Annotation from '$lib/components/icons/Annotation.svelte';
-	import { fileIconName } from './FileNav/fileIcon';
-	import UntitledFile from './ChatTabs/UntitledFile.svelte';
-	import Browser from './ChatTabs/Browser.svelte';
-	import Desktop from './ChatTabs/Desktop.svelte';
-	import XTerminal from './XTerminal.svelte';
-	import CallPanel from './MessageInput/CallPanel.svelte';
 	import Drawer from '../common/Drawer.svelte';
 	import MobileSwipePanel from '../common/MobileSwipePanel.svelte';
 	import ResizableSidePanel from '../common/ResizableSidePanel.svelte';
-	import GitBar from './ChatTabs/GitBar.svelte';
 	import Artifacts from './Artifacts.svelte';
 	import Embeds from './ChatTabs/Embeds.svelte';
 	import SideChat from './ChatTabs/SideChat.svelte';
-	import FileNav from './FileNav.svelte';
 	import PyodideFileNav from './PyodideFileNav.svelte';
 	import Overview from './Overview.svelte';
 	import Modal from '../common/Modal.svelte';
 	import XMark from '../icons/XMark.svelte';
-	import { isSavedChatId } from '$lib/utils/chatId';
 
 	const i18n = getContext<any>('i18n');
 
 	export let history;
 
 	export let chatId: string | null = null;
-	export let terminalContext: TerminalContext | null = null;
 	export let chatUser = null;
 
-	export let bridge: import('$lib/utils/realtime').RealtimeCall;
-	export let callMode = 'current';
-	export let eventTarget: EventTarget;
-	export let submitPrompt: Function;
-	export let onAskFile:
-		| ((instruction: string, file: import('$lib/apis/terminal').FilesystemFile) => Promise<void>)
-		| null = null;
-	export let stopResponse: Function;
 	export let showMessage: Function;
-	export let files: any[];
 	export let modelId;
 	export let systemPrompt = '';
 	export let canSideChat = false;
@@ -125,38 +82,10 @@
 
 	let tabs = emptyTabs();
 	let sideChatNumber = 0;
-	let terminalViews: Record<string, XTerminal> = {};
-	export const hasTerminals = () => tabs.tabs.some((tab) => tab.kind === 'terminal');
-	export async function bindTerminalChat(id: string) {
-		await tick();
-		await Promise.all(
-			tabs.tabs
-				.filter((tab) => tab.kind === 'terminal')
-				.map((tab) => terminalViews[tab.id]?.bindChat(id))
-		);
-	}
-	let fileViews: Record<
-		string,
-		{
-			hasUnsavedChanges: () => boolean;
-			requestClose: () => Promise<boolean>;
-			browseDirectory?: (path: string) => unknown;
-			revealPage?: (page: number | null) => void;
-		}
-	> = {};
-	let dirtyFiles: Record<string, boolean> = {};
-	let fileContexts: Record<string, TerminalContext | null> = {};
 	let panelTarget: HTMLElement | null = null;
 	let tabsChatId = chatId;
 	let hasOpenedTabs = false;
-	let commentTarget: { comment_id?: string } = {};
 	let closing = new Set<string>();
-	let navigationApproved = false;
-	let selectedConnection: TerminalConnection | null = null;
-	let terminalEnabled = false;
-	let desktopEnabled = false;
-	let browserEnabled = false;
-	let featureVersion = 0;
 	let releasePanel: (target: HTMLElement) => void = () => {};
 	const preservePanel = (target: HTMLElement) => ({ destroy: () => releasePanel(target) });
 
@@ -192,35 +121,13 @@
 		({
 			chat: 'chat-lines',
 			files: 'folder',
-			file: 'page',
-			terminal: 'terminal',
-			browser: 'browser',
-			desktop: 'monitor',
 			artifacts: 'code',
 			preview: 'browser',
-			voice: 'microphone',
-			comments: 'chat-bubble',
 			side: 'chat-lines'
 		})[kind];
 	const domId = (id: string) => `chat-panel-${encodeURIComponent(id)}`;
 	$: activeTabId = tabs.activeId;
 	$: activeTab = tabs.tabs.find((tab) => tab.id === tabs.activeId);
-	$: contextTab =
-		activeTab?.kind === 'chat'
-			? tabs.tabs.find((tab) => tab.id === tabs.history.at(-1))
-			: activeTab;
-	$: terminalContext = (contextTab && fileContexts[contextTab.id]) ?? contextTab?.context ?? null;
-	// Resolve before reactive Files-tab creation, which can run later in the same update.
-	$: gitConnection =
-		mounted &&
-		$config?.features?.enable_tool_servers &&
-		(contextTab?.connection ??
-			resolveTerminalConnection(
-				contextTab?.terminalId ?? $selectedTerminalId,
-				$terminalServers ?? [],
-				directTerminals,
-				localStorage.token ?? ''
-			));
 	$: if (activeTabId && panelTarget) {
 		const id = activeTabId;
 		void tick().then(() =>
@@ -239,51 +146,15 @@
 		tabs = openTab(tabs, tab);
 		showTabs.set(true);
 	};
-	const openFiles = (selector = $selectedTerminalId, directory?: string) => {
-		if (selector ? !terminalAccessible(selector) : !showFilesTab) return;
-		const id = selector ? `files:${selector}` : 'files';
+	const openFiles = () => {
+		if (!showFilesTab) return;
 		openPanel({
-			id,
+			id: 'files',
 			kind: 'files',
-			label: $i18n.t('Files'),
-			terminalId: selector ?? undefined,
-			path: directory
-		});
-		if (directory) void fileViews[id]?.browseDirectory?.(directory);
-	};
-	const openFile = (path: string, selector: string, page?: number | null) => {
-		if (!terminalAccessible(selector)) return;
-		path = path.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
-		const id =
-			tabs.tabs.find(
-				(tab) =>
-					tab.kind === 'file' && !tab.untitled && tab.terminalId === selector && tab.path === path
-			)?.id ?? fileTabId(selector, path);
-		openPanel({
-			id,
-			kind: 'file',
-			label: path.split('/').pop() || path,
-			terminalId: selector,
-			path,
-			page
-		});
-		if (page != null) fileViews[id]?.revealPage?.(page);
-	};
-	const newFile = () => {
-		if (!terminalFilesAvailable || !selectedConnection) return;
-		let number = 1;
-		while (tabs.tabs.some((tab) => tab.untitled && tab.label === `Untitled-${number}`)) number++;
-		openPanel({
-			id: crypto.randomUUID(),
-			kind: 'file',
-			label: `Untitled-${number}`,
-			terminalId: selectedConnection.selector,
-			connection: { ...selectedConnection },
-			untitled: true,
-			context: contextTab?.terminalId === selectedConnection.selector ? terminalContext : undefined
+			label: $i18n.t('Files')
 		});
 	};
-	const openFeature = (kind: 'artifacts' | 'preview' | 'voice' | 'comments' | 'side') => {
+	const openFeature = (kind: 'artifacts' | 'preview' | 'side') => {
 		if (!availableViews.some((view) => view.kind === kind && view.available)) return;
 		const view = availableViews.find((view) => view.kind === kind)!;
 		if (kind === 'side') {
@@ -298,77 +169,12 @@
 			});
 			return;
 		}
-		openPanel({ id: kind, kind, label: view.label });
-	};
-	const newTerminal = () => {
-		if (!terminalEnabled || !selectedConnection) return;
-		let terminalNumber = 1;
-		while (
-			tabs.tabs.some((tab) => tab.kind === 'terminal' && tab.terminalNumber === terminalNumber)
-		) {
-			terminalNumber++;
-		}
-		openPanel({
-			id: crypto.randomUUID(),
-			kind: 'terminal',
-			label: `${$i18n.t('Terminal')} ${terminalNumber}`,
-			terminalNumber,
-			terminalId: selectedConnection.selector,
-			connection: { ...selectedConnection }
-		});
-	};
-	const openDesktop = () => {
-		if (!desktopEnabled || !selectedConnection) return;
-		openPanel({
-			id: JSON.stringify(['desktop', selectedConnection.selector]),
-			kind: 'desktop',
-			label: $i18n.t('Desktop'),
-			terminalId: selectedConnection.selector,
-			connection: { ...selectedConnection }
-		});
-	};
-	const openBrowser = (
-		port?: number,
-		selector = $selectedTerminalId,
-		baseUrl?: string,
-		initialUrl?: string
-	) => {
-		if (!selector || !terminalAccessible(selector)) return;
-		if (selector === $selectedTerminalId && !browserEnabled) return;
-		const url = initialUrl ?? (port ? `http://localhost:${port}/` : undefined);
-		const existing =
-			url &&
-			tabs.tabs.find(
-				(tab) => tab.kind === 'browser' && tab.terminalId === selector && tab.path === url
-			);
+		const existing = tabs.tabs.find((tab) => tab.kind === kind);
 		if (existing) {
 			selectTab(existing.id);
 			return;
 		}
-		const connection = selector
-			? resolveTerminalConnection(
-					selector,
-					$terminalServers ?? [],
-					directTerminals,
-					localStorage.token ?? ''
-				)
-			: null;
-		if (!connection) return;
-		const terminal = ($terminalServers ?? []).find((item) => item.id === selector);
-		const proxyBase =
-			baseUrl ??
-			(connection && chatContextNeedsSavedChat(terminal) && chatId
-				? `${connection.baseUrl}/chats/${encodeURIComponent(chatId)}`
-				: connection?.baseUrl);
-		openPanel({
-			id: crypto.randomUUID(),
-			kind: 'browser',
-			label: port ? `localhost:${port}` : $i18n.t('Browser'),
-			path: url,
-			terminalId: selector ?? undefined,
-			browserBaseUrl: proxyBase,
-			connection: connection ?? undefined
-		});
+		openPanel({ id: kind, kind, label: view.label });
 	};
 	const closeTab = async (id: string) => {
 		if (id === mainChatTabId) return;
@@ -377,19 +183,9 @@
 		try {
 			const tab = tabs.tabs.find((item) => item.id === id);
 			if (!tab) return;
-			if (fileViews[id]?.hasUnsavedChanges()) {
-				selectTab(id);
-				if (!(await fileViews[id].requestClose())) return;
-			}
-			if (tab.kind === 'voice') {
-				bridge?.end();
-				showCallOverlay.set(false);
-			}
 			if (tab.kind === 'artifacts') showArtifacts.set(false);
 			if (tab.kind === 'preview') showEmbeds.set(false);
 			tabs = removeTab(tabs, id);
-			delete dirtyFiles[id];
-			delete fileContexts[id];
 			if (!tabs.tabs.length) showTabs.set(false);
 			await tick();
 			document.getElementById(domId(tabs.activeId))?.focus();
@@ -454,69 +250,8 @@
 
 	$: hasMessages = history?.messages && Object.keys(history.messages).length > 0;
 
-	const chatContext = (terminal: any) => terminal?.contexts?.chat ?? {};
-	const chatContextAvailable = (terminal: any) => chatContext(terminal) !== false;
-	const chatContextNeedsSavedChat = (terminal: any) =>
-		chatContext(terminal)?.context_id === 'chat_id';
-	$: selectedSystemTerminal = ($terminalServers ?? []).find(
-		(t) => t.id && t.id === $selectedTerminalId
-	);
-	$: selectedSystemTerminalAvailable =
-		selectedSystemTerminal &&
-		chatContextAvailable(selectedSystemTerminal) &&
-		!(chatContextNeedsSavedChat(selectedSystemTerminal) && !isSavedChatId(chatId));
-	$: terminalFilesAvailable = !!(
-		$config?.features?.enable_tool_servers &&
-		$selectedTerminalId &&
-		(selectedSystemTerminalAvailable ||
-			(!selectedSystemTerminal &&
-				$config?.features?.enable_direct_integrations &&
-				($user?.role === 'admin' || ($user?.permissions?.features?.direct_tool_servers ?? true))))
-	);
-	$: showFilesTab =
-		terminalFilesAvailable ||
-		(codeInterpreterEnabled && $config?.code?.interpreter_engine !== 'jupyter');
+	$: showFilesTab = codeInterpreterEnabled && $config?.code?.interpreter_engine !== 'jupyter';
 	$: if (!hasMessages) showOverview.set(false);
-	$: showCommentsTab = !!(
-		$config?.features?.enable_comments &&
-		$user &&
-		isSavedChatId(chatId) &&
-		!$temporaryChatEnabled
-	);
-	let commentCount: number | null = null;
-	let countVersion = 0;
-	const setCommentCount = (total: number) => {
-		++countVersion;
-		commentCount = total;
-	};
-	const loadCommentCount = async (id: string) => {
-		const version = ++countVersion;
-		commentCount = null;
-		try {
-			const result = await commentsRequest<{ total: number }>(
-				`/?${resourceQuery({ resource_type: 'chat', resource_id: id })}&limit=1`
-			);
-			if (version === countVersion) commentCount = result.total;
-		} catch {
-			/* The comments panel handles access errors when opened. */
-		}
-	};
-	$: if (showCommentsTab && $showTabs && chatId) loadCommentCount(chatId);
-	let linkedComment = '';
-	$: if (showCommentsTab && chatId === $page.params.id && $page.url.href !== linkedComment) {
-		linkedComment = $page.url.href;
-		const comment_id = $page.url.searchParams.get('comment');
-		if (comment_id) showTabs.set({ tab: 'comments', comment_id });
-	}
-	let currentComments: CommentsRequest | null = null;
-	$: currentComments =
-		showCommentsTab && chatId
-			? {
-					resource_type: 'chat',
-					resource_id: chatId,
-					...commentTarget
-				}
-			: null;
 	$: showArtifactsTab = ($artifactContents ?? []).length > 0 && $visibleControls['chat.artifacts'];
 	$: showPreviewTab = !!$embed && $embed.chatId === chatId;
 	$: availableViews = [
@@ -527,99 +262,27 @@
 			available: canSideChat && !!chatId && hasMessages
 		},
 		{ kind: 'artifacts', label: $i18n.t('Artifacts'), available: showArtifactsTab },
-		{ kind: 'preview', label: $i18n.t('Preview'), available: showPreviewTab },
-		{ kind: 'voice', label: $i18n.t('Voice'), available: $showCallOverlay },
-		{ kind: 'comments', label: $i18n.t('Comments'), available: showCommentsTab }
+		{ kind: 'preview', label: $i18n.t('Preview'), available: showPreviewTab }
 	];
 
-	$: showFilesMenuItem =
-		showFilesTab &&
-		!tabs.tabs.some(
-			(tab) => tab.id === ($selectedTerminalId ? `files:${$selectedTerminalId}` : 'files')
-		);
-	$: newTabViews = availableViews.filter(
-		(view) => view.kind !== 'files' && view.kind !== 'voice' && view.available
-	);
-	$: canOpenNewTab = showFilesMenuItem || terminalFilesAvailable || newTabViews.length > 0;
+	$: showFilesMenuItem = showFilesTab && !tabs.tabs.some((tab) => tab.id === 'files');
+	$: newTabViews = availableViews.filter((view) => view.kind !== 'files' && view.available);
+	$: canOpenNewTab = showFilesMenuItem || newTabViews.length > 0;
 
-	$: directTerminals =
-		($settings as { terminalServers?: { url: string; key?: string }[] })?.terminalServers ?? [];
-	const terminalAccessible = (selector: string) => {
-		if (!$config?.features?.enable_tool_servers) return false;
-		const system = ($terminalServers ?? []).find((terminal) => terminal.id === selector);
-		if (system)
-			return (
-				chatContextAvailable(system) &&
-				!(chatContextNeedsSavedChat(system) && !isSavedChatId(chatId))
-			);
-		return !!(
-			$config?.features?.enable_direct_integrations &&
-			($user?.role === 'admin' || ($user?.permissions?.features?.direct_tool_servers ?? true)) &&
-			directTerminals.some((terminal) => terminal.url === selector)
-		);
-	};
 	const pruneTabs = () => {
 		const hadTabs = tabs.tabs.length > 0;
 		for (const tab of tabs.tabs) {
-			// An open side chat owns its model and context; changing the parent must not discard it.
 			if (tab.kind === 'side' || tab.kind === 'chat') continue;
-			const available = tab.terminalId
-				? !!$selectedTerminalId && terminalAccessible(tab.terminalId)
-				: availableViews.some((view) => view.kind === tab.kind && view.available);
+			const available = availableViews.some((view) => view.kind === tab.kind && view.available);
 			if (!available) {
 				tabs = removeTab(tabs, tab.id);
-				delete dirtyFiles[tab.id];
-				delete fileContexts[tab.id];
 			}
 		}
 		if (hadTabs && !tabs.tabs.length) showTabs.set(false);
 	};
 	$: {
 		availableViews;
-		$selectedTerminalId;
-		$terminalServers;
-		$settings;
-		$config;
-		$user;
-		chatId;
 		pruneTabs();
-	}
-	const checkTerminal = async () => {
-		const version = ++featureVersion;
-		terminalEnabled = false;
-		desktopEnabled = false;
-		browserEnabled = false;
-		selectedConnection =
-			terminalFilesAvailable && mounted
-				? resolveTerminalConnection(
-						$selectedTerminalId,
-						$terminalServers ?? [],
-						directTerminals,
-						localStorage.token ?? ''
-					)
-				: null;
-		if (!selectedConnection) return;
-		try {
-			const result = await terminalRequest<{
-				features?: { terminal?: boolean; desktop?: boolean; browser?: boolean };
-			}>(selectedConnection, chatId, '/api/config');
-			if (version === featureVersion) {
-				terminalEnabled = result.features?.terminal !== false;
-				desktopEnabled = result.features?.desktop === true;
-				browserEnabled = result.features?.browser === true;
-			}
-		} catch {
-			/* Files remain available when interactive terminals are disabled. */
-		}
-	};
-	$: {
-		terminalFilesAvailable;
-		$selectedTerminalId;
-		$terminalServers;
-		$settings;
-		mounted;
-		chatId;
-		void checkTerminal();
 	}
 
 	$: if (chatId !== tabsChatId) {
@@ -627,26 +290,17 @@
 			tabs = setFullWidthTabs(emptyTabs(), fullWidth, title);
 			sideChatNumber = 0;
 			hasOpenedTabs = false;
-			dirtyFiles = {};
-			fileContexts = {};
-			commentTarget = {};
 		}
 		tabsChatId = chatId;
 	}
 	$: if ($showTabs === true && !tabs.tabs.length) {
-		const options = [
-			...availableViews
-				.filter((view) => view.available)
-				.map((view) => () => {
-					if (view.kind === 'files') openFiles();
-					else openFeature(view.kind as 'artifacts' | 'preview' | 'voice' | 'comments' | 'side');
-				}),
-			...(terminalFilesAvailable ? [newFile] : []),
-			...(terminalEnabled ? [newTerminal] : []),
-			...(browserEnabled ? [openBrowser] : []),
-			...(desktopEnabled ? [openDesktop] : [])
-		];
-		if (terminalFilesAvailable || (!hasOpenedTabs && showFilesTab)) openFiles();
+		const options = availableViews
+			.filter((view) => view.available)
+			.map((view) => () => {
+				if (view.kind === 'files') openFiles();
+				else openFeature(view.kind as 'artifacts' | 'preview' | 'side');
+			});
+		if (!hasOpenedTabs && showFilesTab) openFiles();
 		else if (options.length === 1) options[0]();
 		hasOpenedTabs = true;
 	}
@@ -666,13 +320,6 @@
 		else sideChatRequest.set(null);
 		showTabs.set(tabs.tabs.length > 0);
 	}
-	$: if (
-		($showTabs === 'comments' || (typeof $showTabs === 'object' && $showTabs)) &&
-		showCommentsTab
-	) {
-		commentTarget = typeof $showTabs === 'object' ? $showTabs : {};
-		openFeature('comments');
-	}
 	$: if ($showArtifacts && showArtifactsTab) {
 		openFeature('artifacts');
 		showArtifacts.set(false);
@@ -681,55 +328,10 @@
 		openFeature('preview');
 		showEmbeds.set(false);
 	}
-	$: if ($showCallOverlay) openFeature('voice');
-	$: if ($showFileNavPath && terminalFilesAvailable && $selectedTerminalId) {
-		const request = $showFileNavPath;
-		showFileNavPath.set(null);
-		openFile(
-			typeof request === 'string' ? request : request.path,
-			$selectedTerminalId,
-			typeof request === 'string' ? null : request.page
-		);
-	}
 
-	beforeNavigate(({ from, to, cancel, willUnload }) => {
-		if (navigationApproved || from?.url.pathname === to?.url.pathname) return;
-		showOverview.set(false);
-		const dirtyTabs = tabs.tabs.filter((tab) => fileViews[tab.id]?.hasUnsavedChanges());
-		if (!dirtyTabs.length) return;
-		cancel();
-		if (willUnload || !to) return;
-		void (async () => {
-			for (const tab of dirtyTabs) {
-				selectTab(tab.id);
-				if (!(await fileViews[tab.id].requestClose())) return;
-			}
-			navigationApproved = true;
-			try {
-				await goto(to.url);
-			} finally {
-				navigationApproved = false;
-			}
-		})();
-	});
 	onDestroy(() => {
-		++countVersion;
-		++featureVersion;
 		showOverview.set(false);
 	});
-
-	// Clear selected direct terminal if user lost permission
-	$: if (
-		$selectedTerminalId &&
-		$terminalServers !== null &&
-		!($terminalServers ?? []).some((t) => t.id && t.id === $selectedTerminalId) &&
-		!(
-			$config?.features?.enable_direct_integrations &&
-			($user?.role === 'admin' || ($user?.permissions?.features?.direct_tool_servers ?? true))
-		)
-	) {
-		selectedTerminalId.set(null);
-	}
 
 	const handleMediaQuery = (event: MediaQueryList | MediaQueryListEvent) => {
 		if (panelTarget && largeScreen !== event.matches) releasePanel(panelTarget);
@@ -879,35 +481,20 @@
 							aria-label={tab.kind === 'chat' ? title : undefined}
 							class="flex h-full items-center gap-1.5 min-w-0"
 						>
-							{#if tab.kind === 'file'}
-								<Icon name={fileIconName(tab.label)} size={14} strokeWidth={1.4} />
-							{:else if tab.kind === 'comments'}
-								<Annotation className="size-3.5 shrink-0" />
-							{:else}
-								<Icon name={tabIcon(tab.kind)} size={14} />
-							{/if}
+							<Icon name={tabIcon(tab.kind)} size={14} />
 							{#if tab.kind !== 'chat' || !tabTitleEditor}
 								<span class="max-w-30 overflow-hidden text-ellipsis"
 									>{tab.kind === 'chat' ? title : tab.label}</span
 								>
 							{/if}
-							{#if tab.kind === 'comments' && commentCount}<span class="text-gray-400"
-									>{commentCount}</span
-								>{/if}
 						</button>
-						{#if tab.untitled || dirtyFiles[tab.id]}<span
-								class="ms-1 size-1.5 shrink-0 rounded-full bg-gray-400"
-								aria-label={$i18n.t('Unsaved changes')}
-							></span>{/if}
 						{#if tab.kind === 'chat'}
 							{@render tabTitleEditor?.()}
 							{@render tabActions?.()}
 						{:else}<button
 								type="button"
 								class="flex items-center justify-center w-4 h-4 rounded text-gray-400 hover:bg-gray-200 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-white"
-								aria-label={tab.kind === 'voice'
-									? $i18n.t('End call')
-									: `${$i18n.t('Close')} ${tab.label}`}
+								aria-label={`${$i18n.t('Close')} ${tab.label}`}
 								on:click|stopPropagation={() => closeTab(tab.id)}
 								><Icon name="xmark" size={12} /></button
 							>{/if}
@@ -928,30 +515,11 @@
 									><Icon name="folder" size={14} />{$i18n.t('Files')}</button
 								>
 							{/if}
-							{#if terminalFilesAvailable}<button on:click={newFile}
-									><Icon name="page" size={14} />{$i18n.t('New File')}</button
-								>{/if}
-							{#if terminalEnabled}<button on:click={newTerminal}
-									><Icon name="terminal" size={14} />{$i18n.t('New Terminal')}</button
-								>{/if}
-							{#if browserEnabled}<button on:click={() => openBrowser()}
-									><Icon name="browser" size={14} />{$i18n.t('Browser')}</button
-								>{/if}
-							{#if desktopEnabled}<button on:click={openDesktop}
-									><Icon name="monitor" size={14} />{$i18n.t('Desktop')}</button
-								>{/if}
 							{#each newTabViews as view}
 								<button
-									on:click={() =>
-										openFeature(
-											view.kind as 'artifacts' | 'preview' | 'voice' | 'comments' | 'side'
-										)}
+									on:click={() => openFeature(view.kind as 'artifacts' | 'preview' | 'side')}
 								>
-									{#if view.kind === 'comments'}
-										<Annotation className="size-3.5 shrink-0" />
-									{:else}
-										<Icon name={tabIcon(view.kind as PanelTab['kind'])} size={14} />
-									{/if}{view.label}
+									<Icon name={tabIcon(view.kind as PanelTab['kind'])} size={14} />{view.label}
 								</button>
 							{/each}
 						</DropdownMenu>
@@ -993,124 +561,12 @@
 				class="h-full w-full min-h-0"
 				class:hidden={tabs.activeId !== tab.id}
 			>
-				{#if tab.kind === 'voice'}
-					<CallPanel
-						{bridge}
-						bind:callMode
-						bind:files
-						{submitPrompt}
-						{stopResponse}
-						{modelId}
-						chatId={chatId ?? ''}
-						{eventTarget}
-						on:close={() => closeTab(tab.id)}
-					/>
-				{:else if tab.kind === 'preview'}
+				{#if tab.kind === 'preview'}
 					<Embeds overlay={dragged} />
 				{:else if tab.kind === 'artifacts'}
 					<Artifacts overlay={dragged} />
 				{:else if tab.kind === 'side' && chatId}
 					<SideChat {history} {modelId} {systemPrompt} initialPrompt={tab.initialPrompt ?? ''} />
-				{:else if tab.kind === 'comments' && currentComments}
-					{#key `${$user?.id}:${chatId}:${currentComments.comment_id ?? ''}`}
-						<CommentsPanel
-							embedded={true}
-							bind:view={currentComments}
-							onCountChange={setCommentCount}
-						/>
-					{/key}
-				{:else if tab.kind === 'desktop' && tab.connection}
-					<Desktop
-						connection={tab.connection}
-						{chatId}
-						active={!!$showTabs && tabs.activeId === tab.id}
-						overlay={dragged}
-					/>
-				{:else if tab.kind === 'browser'}
-					<Browser
-						baseUrl={tab.browserBaseUrl ?? ''}
-						connection={tab.connection ?? null}
-						{chatId}
-						active={!!$showTabs && tabs.activeId === tab.id}
-						initialUrl={tab.path ?? ''}
-						onOpenBrowser={(url) => openBrowser(undefined, tab.terminalId, tab.browserBaseUrl, url)}
-						overlay={dragged}
-						onNavigate={(path, label) => {
-							tabs = {
-								...tabs,
-								tabs: tabs.tabs.map((item) =>
-									item.id === tab.id ? { ...item, path, label } : item
-								)
-							};
-						}}
-					/>
-				{:else if tab.kind === 'terminal' && tab.connection}
-					<XTerminal
-						bind:this={terminalViews[tab.id]}
-						connection={tab.connection}
-						{chatId}
-						active={!!$showTabs && tabs.activeId === tab.id}
-						overlay={dragged}
-					/>
-				{:else if tab.untitled && tab.connection}
-					<UntitledFile
-						bind:this={fileViews[tab.id]}
-						bind:dirty={dirtyFiles[tab.id]}
-						label={tab.label}
-						connection={tab.connection}
-						{chatId}
-						initialDirectory={tab.context?.currentDirectory}
-						isOpen={(path) =>
-							tabs.tabs.some(
-								(item) =>
-									item.id !== tab.id &&
-									item.kind === 'file' &&
-									!item.untitled &&
-									item.terminalId === tab.terminalId &&
-									item.path === path
-							)}
-						onSaved={(path) => {
-							tabs = {
-								...tabs,
-								tabs: tabs.tabs.map((item) =>
-									item.id === tab.id
-										? {
-												...item,
-												untitled: false,
-												dirty: false,
-												path,
-												label: path.split('/').pop() || path
-											}
-										: item
-								)
-							};
-						}}
-					/>
-				{:else if (tab.kind === 'files' || tab.kind === 'file') && tab.terminalId}
-					<FileNav
-						gitStatus={gitConnection && gitConnection.selector === tab.terminalId
-							? gitStatus
-							: null}
-						gitConnection={gitConnection && gitConnection.selector === tab.terminalId
-							? gitConnection
-							: null}
-						{gitDiffMode}
-						{gitHideWhitespace}
-						bind:this={fileViews[tab.id]}
-						bind:dirty={dirtyFiles[tab.id]}
-						terminalId={tab.terminalId}
-						initialFile={tab.kind === 'file' ? { path: tab.path!, page: tab.page } : null}
-						initialDirectory={tab.kind === 'files' ? (tab.path ?? null) : null}
-						active={!!$showTabs && tabs.activeId === tab.id}
-						manageFileRequests={false}
-						showTerminalDock={tab.kind === 'files'}
-						onOpenFile={(path, page) => openFile(path, tab.terminalId!, page)}
-						onBrowseDirectory={(path) => openFiles(tab.terminalId, path)}
-						{onAskFile}
-						overlay={dragged}
-						{chatId}
-						bind:terminalContext={fileContexts[tab.id]}
-					/>
 				{:else if tab.kind === 'files' && codeInterpreterEnabled}
 					<PyodideFileNav overlay={dragged} />
 				{/if}
@@ -1121,21 +577,6 @@
 			>
 				{$i18n.t('Open a tab using the + menu.')}
 			</div>{/if}
-	</div>
-	<div class="col-start-1 row-start-3 min-w-0" class:hidden={mainChatActive}>
-		{#if gitConnection && tabs.tabs.length}
-			<GitBar
-				bind:status={gitStatus}
-				bind:diffMode={gitDiffMode}
-				bind:hideWhitespace={gitHideWhitespace}
-				connection={gitConnection}
-				{chatId}
-				directory={terminalContext?.currentDirectory ?? '.'}
-				active={!!$showTabs}
-				onOpenFile={(path) => openFile(path, gitConnection.selector)}
-				onOpenDirectory={(path) => openFiles(gitConnection.selector, path)}
-			/>
-		{/if}
 	</div>
 </div>
 

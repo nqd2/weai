@@ -3,7 +3,6 @@
 	import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 	import Spinner from './Spinner.svelte';
 	import PDFViewer from './PDFViewer.svelte';
-	import type { FileComment, CommentResult } from '$lib/utils/comments/types';
 
 	export let data: ArrayBuffer | Uint8Array | null = null;
 	export let currentSlide = 0;
@@ -12,12 +11,6 @@
 	export let singlePage = false;
 	export let itemLabel = 'Page';
 	export let listLabel = 'Pages';
-	export let onComments: ((result: CommentResult) => void) | null = null;
-	export let onCommentsError: (() => void) | null = null;
-	export let onCommentSelect: ((comment: FileComment) => void) | null = null;
-	export let selectedComment: FileComment | null = null;
-	export let sourceComments: FileComment[] | null = null;
-	export let onAnchors: ((ids: string[]) => void) | null = null;
 
 	type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 
@@ -202,12 +195,6 @@
 				{singlePage}
 				{itemLabel}
 				onPageChange={handlePageChange}
-				{onComments}
-				{onCommentsError}
-				{onCommentSelect}
-				{selectedComment}
-				{sourceComments}
-				{onAnchors}
 				className="w-full h-full"
 			/>
 		{:else}

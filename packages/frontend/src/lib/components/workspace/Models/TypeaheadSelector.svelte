@@ -5,7 +5,6 @@
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import Search from '$lib/components/icons/Search.svelte';
 	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';
-	import TTSVoiceInput from './TTSVoiceInput.svelte';
 	import ModelSettingToggle from './ModelSettingToggle.svelte';
 
 	type Item = {
@@ -262,20 +261,4 @@
 			</div>
 		</div>
 	</Dropdown>
-{:else}
-	<div class="mb-1 block">
-		<TTSVoiceInput
-			{id}
-			voices={items}
-			{placeholder}
-			{className}
-			{selectedIds}
-			bind:value
-			on:select={(e) => {
-				dispatch('select', e.detail);
-				if (selectedIds === null) value = '';
-			}}
-			on:enableall={(e) => dispatch('enableall', e.detail)}
-		/>
-	</div>
 {/if}

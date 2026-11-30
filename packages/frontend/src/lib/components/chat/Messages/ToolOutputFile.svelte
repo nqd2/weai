@@ -1,20 +1,11 @@
 <script lang="ts">
 	// Keep keys in nested template expressions visible to i18next-parser.
-	// $i18n.t("Terminal unavailable");
 	// $i18n.t("No preview available");
 
 	import { getContext, onDestroy } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import { toast } from 'svelte-sonner';
-	import {
-		settings,
-		selectedTerminalId,
-		showTabs,
-		showFileNavPath,
-		terminalServers
-	} from '$lib/stores';
-	import { downloadFileBlob, downloadFilePreview, readFile } from '$lib/apis/terminal';
 	import { getFileContentById } from '$lib/apis/files';
 	import FilePreview from '$lib/components/chat/FileNav/FilePreview.svelte';
 	import Icon from '$lib/components/chat/FileNav/Icon.svelte';
@@ -61,17 +52,8 @@
 	$: path = String(fileId ? item.name : item?.full_path || item?.path || '');
 	$: name = String(item?.name || path.split('/').filter(Boolean).at(-1) || 'file');
 	$: targetPage = normalizeDocumentTargetPage(item?.page);
-	$: selector = item?.terminal_selector;
-	$: terminal = resolveTerminal();
-	$: unavailable = !terminal && !fileId;
-	$: previewKey = fileId || (terminal ? `${terminal.url}|${terminal.key}|${path}|${chatId}` : '');
-	$: isPerChatTerminal =
-		($terminalServers ?? []).find((server: any) => server.id === selector)?.contexts?.chat
-			?.context_id === 'chat_id';
-	$: previewBaseUrl =
-		terminal && isPerChatTerminal && chatId
-			? `${terminal.url}/chats/${encodeURIComponent(chatId)}`
-			: (terminal?.url ?? '');
+	$: unavailable = !fileId;
+	$: previewKey = fileId;
 	$: previewClass = isImage(path)
 		? 'h-[22rem]'
 		: isPdf(path) ||
@@ -95,24 +77,6 @@
 	const isOffice = (value: string) => OFFICE_EXTS.has(getExt(value));
 
 	const t = (key: string, vars?: Record<string, unknown>) => $i18n?.t?.(key, vars) ?? key;
-
-	function resolveTerminal(): { url: string; key: string } | null {
-		if (!selector || $selectedTerminalId !== selector) return null;
-
-		const systemTerminal = ($terminalServers ?? []).find((server: any) => server.id === selector);
-		if (systemTerminal?.url) {
-			return { url: systemTerminal.url, key: localStorage.token };
-		}
-
-		const directTerminal = (($settings as any)?.terminalServers ?? []).find(
-			(server: any) => server.url === selector && server.enabled
-		);
-		if (directTerminal?.url) {
-			return { url: directTerminal.url, key: directTerminal.key ?? '' };
-		}
-
-		return null;
-	}
 
 	function clearPreview() {
 		for (const url of objectUrls) URL.revokeObjectURL(url);
@@ -140,8 +104,7 @@
 				? { blob: new Blob([data], { type: item?.content_type ?? '' }), filename: name }
 				: null;
 		}
-		if (!terminal) return null;
-		return downloadFileBlob(terminal.url, terminal.key, path, chatId || undefined);
+		return null;
 	}
 
 	async function loadExcelSheet(sheet: string) {
@@ -186,16 +149,9 @@
 					const arrayBuffer = await result.blob.arrayBuffer();
 					fileSqliteData = arrayBuffer;
 				} else if (ext === 'docx') {
-					const preview = terminal
-						? await downloadFilePreview(terminal.url, terminal.key, path, chatId || undefined)
-						: null;
-					if (preview) {
-						filePdfData = await preview.blob.arrayBuffer();
-					} else {
-						const result = await blobForPreview();
-						if (!result) throw new Error(t('Preview failed'));
-						fileDocxData = await result.blob.arrayBuffer();
-					}
+					const result = await blobForPreview();
+					if (!result) throw new Error(t('Preview failed'));
+					fileDocxData = await result.blob.arrayBuffer();
 				} else if (ext === 'xlsx' || ext === 'xls') {
 					const result = await blobForPreview();
 					if (!result) throw new Error(t('Preview failed'));
@@ -207,38 +163,23 @@
 						await loadExcelSheet(excelSheetNames[0]);
 					}
 				} else if (ext === 'pptx') {
-					const preview = terminal
-						? await downloadFilePreview(terminal.url, terminal.key, path, chatId || undefined)
-						: null;
-					if (preview) {
-						filePdfData = await preview.blob.arrayBuffer();
-					} else {
-						const result = await blobForPreview();
-						if (!result) throw new Error(t('Preview failed'));
-						const arrayBuffer = await result.blob.arrayBuffer();
-						const { pptxToImages } = await import('$lib/utils/pptxToHtml');
-						const resultImages = await pptxToImages(arrayBuffer);
-						fileOfficeSlides = resultImages.images;
-					}
+					const result = await blobForPreview();
+					if (!result) throw new Error(t('Preview failed'));
+					const arrayBuffer = await result.blob.arrayBuffer();
+					const { pptxToImages } = await import('$lib/utils/pptxToHtml');
+					const resultImages = await pptxToImages(arrayBuffer);
+					fileOfficeSlides = resultImages.images;
 				}
 			} else if (fileId) {
 				const result = await blobForPreview();
 				if (!result) throw new Error(t('Preview failed'));
 				fileContent = await result.blob.text();
-			} else if (terminal) {
-				fileContent = await readFile(terminal.url, terminal.key, path, chatId || undefined);
 			}
 		} catch (e) {
 			error = e instanceof Error ? e.message : t('Preview failed');
 		} finally {
 			loading = false;
 		}
-	}
-
-	function openInFiles() {
-		if (unavailable || !path) return;
-		showTabs.set(true);
-		showFileNavPath.set(targetPage ? { path, page: targetPage } : path);
 	}
 
 	async function downloadFile() {
@@ -291,23 +232,12 @@
 		>
 			<Icon name="download" size={13} />
 		</button>
-		{#if !fileId}
-			<button
-				type="button"
-				class="mr-1 flex size-6 shrink-0 items-center justify-center rounded text-gray-400 transition-colors hover:text-gray-700 disabled:opacity-40 disabled:hover:text-gray-400 dark:text-gray-500 dark:hover:text-gray-200 dark:disabled:hover:text-gray-500"
-				disabled={unavailable}
-				on:click|stopPropagation={openInFiles}
-				aria-label={t('Open')}
-			>
-				<Icon name="external-link" size={13} />
-			</button>
-		{/if}
 	</div>
 
 	{#if expanded}
 		{#if unavailable}
 			<div class="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">
-				{t('Terminal unavailable')}
+				{t('Unavailable')}
 			</div>
 		{:else if error}
 			<div class="px-4 py-3 text-xs text-red-500 dark:text-red-400">{error}</div>
@@ -326,9 +256,9 @@
 					{fileModelData}
 					{fileDocxData}
 					{fileContent}
-					baseUrl={fileId ? '' : previewBaseUrl}
+					baseUrl=""
 					{chatId}
-					apiKey={terminal?.key ?? ''}
+					apiKey=""
 					{fileOfficeHtml}
 					{fileOfficeSlides}
 					{currentSlide}

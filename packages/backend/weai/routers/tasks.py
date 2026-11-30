@@ -19,7 +19,6 @@ from weai.config import (
 )
 from weai.constants import ERROR_MESSAGES, TASKS
 from weai.models.config import Config
-from weai.routers.pipelines import process_pipeline_inlet_filter
 from weai.utils.auth import get_admin_user, get_verified_user
 from weai.model_routing.tier_service import (
     GROUPS,
@@ -245,12 +244,6 @@ async def generate_title(request: Request, form_data: dict, user=Depends(get_ver
         },
     }
 
-    # Process the payload through the pipeline
-    try:
-        payload = await process_pipeline_inlet_filter(request, payload, user, models)
-    except Exception as e:
-        raise e
-
     payload = apply_task_model_params(payload, models, task_model_id, task_model_params)
 
     try:
@@ -315,12 +308,6 @@ async def generate_follow_ups(request: Request, form_data: dict, user=Depends(ge
         },
     }
 
-    # Process the payload through the pipeline
-    try:
-        payload = await process_pipeline_inlet_filter(request, payload, user, models)
-    except Exception as e:
-        raise e
-
     payload = apply_task_model_params(payload, models, task_model_id, task_model_params)
 
     try:
@@ -374,12 +361,6 @@ async def generate_chat_tags(request: Request, form_data: dict, user=Depends(get
         },
     }
 
-    # Process the payload through the pipeline
-    try:
-        payload = await process_pipeline_inlet_filter(request, payload, user, models)
-    except Exception as e:
-        raise e
-
     payload = apply_task_model_params(payload, models, task_model_id, task_model_params)
 
     try:
@@ -425,12 +406,6 @@ async def generate_image_prompt(request: Request, form_data: dict, user=Depends(
             'chat_id': form_data.get('chat_id', None),
         },
     }
-
-    # Process the payload through the pipeline
-    try:
-        payload = await process_pipeline_inlet_filter(request, payload, user, models)
-    except Exception as e:
-        raise e
 
     payload = apply_task_model_params(payload, models, task_model_id, task_model_params)
 
@@ -497,12 +472,6 @@ async def generate_queries(request: Request, form_data: dict, user=Depends(get_v
         },
     }
 
-    # Process the payload through the pipeline
-    try:
-        payload = await process_pipeline_inlet_filter(request, payload, user, models)
-    except Exception as e:
-        raise e
-
     payload = apply_task_model_params(payload, models, task_model_id, task_model_params)
 
     try:
@@ -567,12 +536,6 @@ async def generate_autocompletion(request: Request, form_data: dict, user=Depend
         },
     }
 
-    # Process the payload through the pipeline
-    try:
-        payload = await process_pipeline_inlet_filter(request, payload, user, models)
-    except Exception as e:
-        raise e
-
     payload = apply_task_model_params(payload, models, task_model_id, task_model_params)
 
     try:
@@ -614,12 +577,6 @@ async def generate_emoji(request: Request, form_data: dict, user=Depends(get_ver
         },
     }
 
-    # Process the payload through the pipeline
-    try:
-        payload = await process_pipeline_inlet_filter(request, payload, user, models)
-    except Exception as e:
-        raise e
-
     payload = apply_task_model_params(payload, models, task_model_id, {'max_tokens': 4})
 
     try:
@@ -660,12 +617,6 @@ async def generate_moa_response(request: Request, form_data: dict, user=Depends(
             'task_body': form_data,
         },
     }
-
-    # Process the payload through the pipeline
-    try:
-        payload = await process_pipeline_inlet_filter(request, payload, user, models)
-    except Exception as e:
-        raise e
 
     try:
         return await generate_chat_completion(request, form_data=payload, user=user)

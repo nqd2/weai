@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy, getContext, createEventDispatcher, tick } from 'svelte';
-	import { searchNotes } from '$lib/apis/notes';
+	import { onDestroy, getContext, createEventDispatcher, tick } from 'svelte';
 	import { searchKnowledgeBases, searchKnowledgeFiles } from '$lib/apis/knowledge';
 
 	import { decodeString } from '$lib/utils';
@@ -28,13 +27,12 @@
 	let query = '';
 	let searchDebounceTimer: ReturnType<typeof setTimeout>;
 
-	let noteItems = [];
 	let knowledgeItems = [];
 	let fileItems = [];
 
 	let items = [];
 
-	$: items = [...noteItems, ...knowledgeItems, ...fileItems].filter(
+	$: items = [...knowledgeItems, ...fileItems].filter(
 		(item) =>
 			!selectedItems.some((selected) => selected.id === item.id && selected.type === item.type)
 	);
@@ -51,25 +49,8 @@
 	});
 
 	const getItems = () => {
-		getNoteItems();
 		getKnowledgeItems();
 		getKnowledgeFileItems();
-	};
-
-	const getNoteItems = async () => {
-		const res = await searchNotes(localStorage.token, query).catch(() => {
-			return null;
-		});
-
-		if (res) {
-			noteItems = res.items.map((note) => {
-				return {
-					...note,
-					type: 'note',
-					name: note.title
-				};
-			});
-		}
 	};
 
 	const getKnowledgeItems = async () => {

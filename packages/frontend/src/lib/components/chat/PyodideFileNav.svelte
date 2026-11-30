@@ -6,7 +6,15 @@
 	import { getContext, onMount, onDestroy, tick } from 'svelte';
 	import { pyodideWorker } from '$lib/stores';
 	import { createPyodideWorker } from '$lib/pyodide/createPyodideWorker';
-	import type { FileEntry } from '$lib/apis/terminal';
+
+	type FileEntry = {
+		name: string;
+		type: 'file' | 'directory';
+		size?: number;
+		modified?: number;
+		created?: number;
+		writable?: boolean;
+	};
 
 	import FileNavToolbar from './FileNav/FileNavToolbar.svelte';
 	import FileEntryRow from './FileNav/FileEntryRow.svelte';

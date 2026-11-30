@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
 
-SCHEMAS = Path(__file__).resolve().parents[3] / 'v2_draft' / 'phase0' / 'schemas'
+SCHEMAS = Path(__file__).resolve().parents[3] / 'docs' / 'v2' / 'phase0' / 'schemas'
 
 
 @pytest.fixture

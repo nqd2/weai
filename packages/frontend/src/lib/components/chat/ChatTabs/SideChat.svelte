@@ -9,8 +9,6 @@
 		settings,
 		config,
 		toolServers,
-		terminalServers,
-		selectedTerminalId,
 		type Model
 	} from '$lib/stores';
 	import { createTemporaryChatId } from '$lib/utils/chatId';
@@ -62,7 +60,6 @@
 	let params: Record<string, any> = { ...$settings.params };
 	let selectedToolIds: string[] = [];
 	let selectedSkillIds: string[] = [];
-	let selectedFilterIds: string[] = [];
 	let webSearchEnabled = false;
 	let codeInterpreterEnabled = false;
 	$: toolApprovalMode =
@@ -292,15 +289,12 @@
 			files: requestFiles,
 			tool_ids: selectedToolIds.filter((id) => !id.startsWith('direct_server:')),
 			skill_ids: selectedSkillIds,
-			filter_ids: selectedFilterIds,
-			terminal_id: $config?.features?.enable_tool_servers ? $selectedTerminalId : undefined,
 			tool_servers: $config?.features?.enable_tool_servers
 				? [
 						...($toolServers ?? []).filter(
 							(server: any, index) =>
 								directServers.includes(String(index)) || directServers.includes(server.id)
-						),
-						...($terminalServers ?? []).filter((server) => !server.id)
+						)
 					]
 				: [],
 			features: {
@@ -411,7 +405,6 @@
 				continueResponse={() => {}}
 				regenerateResponse={() => {}}
 				mergeResponses={() => {}}
-				chatActionHandler={() => {}}
 				allowDelete={false}
 				editCodeBlock={false}
 				{autoScroll}
@@ -448,7 +441,6 @@
 				bind:params
 				bind:selectedToolIds
 				bind:selectedSkillIds
-				bind:selectedFilterIds
 				bind:webSearchEnabled
 				bind:codeInterpreterEnabled
 				{toolApprovalMode}
@@ -461,8 +453,6 @@
 				{messagesContainerId}
 				temporary={true}
 				embedded
-				callEnabled={false}
-				terminalSelectionEnabled={false}
 				generating={busy}
 				stopResponse={stop}
 				createMessagePair={() => {}}

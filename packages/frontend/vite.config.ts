@@ -3,8 +3,6 @@ import { defineConfig, loadEnv } from 'vite';
 import { resolveBuildInfo } from './scripts/build-info.js';
 import pkg from './package.json' with { type: 'json' };
 
-import { viteStaticCopy } from 'vite-plugin-static-copy';
-
 const buildInfo = resolveBuildInfo();
 
 export default defineConfig(({ mode }) => {
@@ -14,29 +12,7 @@ export default defineConfig(({ mode }) => {
 		'http://127.0.0.1:8080';
 
 	return {
-	resolve: {
-		conditions: ['onnxruntime-web-use-extern-wasm']
-	},
-	plugins: [
-		sveltekit(),
-		viteStaticCopy({
-			targets: [
-				{
-					src: 'src/lib/encryption/vendor/THIRD_PARTY_LICENSES.txt',
-					dest: 'licenses/encryption'
-				},
-				{
-					src: ['node_modules/@novnc/novnc/docs/LICENSE*', 'node_modules/@novnc/novnc/AUTHORS'],
-					dest: 'licenses/novnc'
-				},
-				{
-					src: 'node_modules/onnxruntime-web/dist/*.jsep.*',
-
-					dest: 'wasm'
-				}
-			]
-		})
-	],
+	plugins: [sveltekit()],
 	define: {
 		APP_VERSION: JSON.stringify(process.env.npm_package_version || pkg.version),
 		APP_BUILD_HASH: JSON.stringify(buildInfo.hash),

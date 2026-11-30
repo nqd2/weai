@@ -14,7 +14,6 @@ const makeDependencies = (overrides: Record<string, any> = {}) => ({
   getToken: vi.fn(() => 'token'),
   getChat: vi.fn(async () => ({ id: 'chat-1', title: 'Chat title' })),
   getFolder: vi.fn(async () => ({ id: 'folder-1', name: 'Folder name' })),
-  getNote: vi.fn(async () => ({ id: 'note-1', title: 'Note title' })),
   findModel: vi.fn(() => ({ id: 'model-1' })),
   addAttachmentIfMissing: vi.fn(),
   selectModel: vi.fn(),
@@ -91,17 +90,6 @@ describe('createResourceDropController', () => {
         status: 'processed',
       },
     },
-    {
-      type: 'note',
-      id: 'note-1',
-      fetchName: 'getNote',
-      item: {
-        type: 'note',
-        id: 'note-1',
-        name: 'Note title',
-        status: 'processed',
-      },
-    },
   ])(
     'fetches and attaches the dropped $type by its display name',
     async ({ type, id, item, fetchName }) => {
@@ -156,10 +144,10 @@ describe('createResourceDropController', () => {
   });
 
   it('consumes recognized resources even when the lookup returns no item', async () => {
-    const dependencies = makeDependencies({ getNote: vi.fn(async () => null) });
+    const dependencies = makeDependencies({ getChat: vi.fn(async () => null) });
     const controller = createResourceDropController(dependencies);
     const event = makeEvent(
-      JSON.stringify({ type: 'note', id: 'missing-note' }),
+      JSON.stringify({ type: 'chat', id: 'missing-chat' }),
     );
 
     await controller.handleDrop(event);

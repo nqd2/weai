@@ -2,7 +2,7 @@
 	import Modal from '$lib/components/common/Modal.svelte';
 	import { getContext } from 'svelte';
 	import { getModelChats, getModelOverview } from '$lib/apis/analytics';
-	import ModelActivityChart from '$lib/components/admin/Evaluations/ModelActivityChart.svelte';
+	import ModelActivityChart from './ModelActivityChart.svelte';
 	import ChatList from '$lib/components/common/ChatList.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';

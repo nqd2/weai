@@ -1,32 +1,14 @@
-import type { TerminalContext } from '$lib/types';
-import type { TerminalConnection } from '$lib/apis/terminal';
-
 export type PanelTabKind =
 	| 'chat'
 	| 'files'
-	| 'file'
-	| 'terminal'
-	| 'browser'
-	| 'desktop'
 	| 'artifacts'
 	| 'preview'
-	| 'voice'
-	| 'comments'
 	| 'side';
 export type PanelTab = {
 	id: string;
 	kind: PanelTabKind;
 	label: string;
 	initialPrompt?: string;
-	terminalId?: string;
-	terminalNumber?: number;
-	path?: string;
-	page?: number | null;
-	dirty?: boolean;
-	untitled?: boolean;
-	connection?: TerminalConnection;
-	browserBaseUrl?: string;
-	context?: TerminalContext | null;
 };
 export type PanelTabs = { tabs: PanelTab[]; activeId: string; history: string[] };
 
@@ -88,6 +70,3 @@ export function moveTab(state: PanelTabs, id: string, to: number): PanelTabs {
 	tabs.splice(to, 0, tabs.splice(from, 1)[0]);
 	return { ...state, tabs };
 }
-
-export const fileTabId = (terminalId: string, path: string) =>
-	JSON.stringify(['file', terminalId, path]);

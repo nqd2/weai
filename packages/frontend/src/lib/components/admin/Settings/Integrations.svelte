@@ -9,21 +9,14 @@
 	const dispatch = createEventDispatcher();
 	const i18n = getContext<Writable<i18nType>>('i18n');
 
-	import { config, models, settings, user, terminalServers } from '$lib/stores';
-	import { getTerminalServers } from '$lib/apis/terminal';
-	import { WEAI_API_BASE_URL } from '$lib/constants';
+	import { config } from '$lib/stores';
 
 	import Switch from '$lib/components/common/Switch.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
-	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Plus from '$lib/components/icons/Plus.svelte';
-	import Cog6 from '$lib/components/icons/Cog6.svelte';
-	import Cloud from '$lib/components/icons/Cloud.svelte';
 	import Connection from '$lib/components/chat/Settings/Tools/Connection.svelte';
-	import SensitiveInput from '$lib/components/common/SensitiveInput.svelte';
 
 	import AddToolServerModal from '$lib/components/AddToolServerModal.svelte';
-	import AddTerminalServerModal from '$lib/components/AddTerminalServerModal.svelte';
 	import ExternalKnowledge from './ExternalKnowledge.svelte';
 	import AdminSettingSection from './AdminSettingSection.svelte';
 	import AdminSettingRow from './AdminSettingRow.svelte';
@@ -32,32 +25,17 @@
 		getConnectionsConfig,
 		setConnectionsConfig,
 		getToolServerConnections,
-		setToolServerConnections,
-		getTerminalServerConnections,
-		setTerminalServerConnections
+		setToolServerConnections
 	} from '$lib/apis/configs';
 
 	// svelte-ignore export_let_unused
 	export let saveSettings: Function;
 
 	type ToolServerConnection = any;
-	type TerminalConnection = {
-		id?: string;
-		url?: string;
-		name?: string;
-		key?: string;
-		enabled?: boolean;
-		[key: string]: any;
-	};
 
 	let servers: ToolServerConnection[] | null = null;
 	let connectionsConfig: any = null;
 	let showConnectionModal = false;
-
-	// Terminal server admin connections
-	let terminalConnections: TerminalConnection[] = [];
-	let showAddTerminalModal = false;
-	let editTerminalIdx: number | null = null;
 
 	const updateDirectIntegrations = async () => {
 		const res = await setConnectionsConfig(localStorage.token, connectionsConfig).catch((error) => {
@@ -88,90 +66,14 @@
 		}
 	};
 
-	const saveTerminalServers = async () => {
-		const res = await setTerminalServerConnections(localStorage.token, {
-			TERMINAL_SERVER_CONNECTIONS: terminalConnections
-		}).catch((err) => {
-			toast.error($i18n.t('Failed to save terminal servers'));
-			return null;
-		});
-
-		if (res) {
-			toast.success($i18n.t('Terminal servers saved'));
-			await config.set(await getBackendConfig());
-
-			// Refresh the terminalServers store so changes are reflected immediately
-			// Preserve user direct terminals, refresh system terminals from backend
-			const existingDirectTerminals = (($terminalServers ?? []) as TerminalConnection[]).filter(
-				(t) => !t.id
-			);
-			const systemTerminals = await getTerminalServers(localStorage.token);
-			const systemEntries = systemTerminals.map((t) => ({
-				id: t.id,
-				url: `${WEAI_API_BASE_URL}/terminals/${t.id}`,
-				name: t.name,
-				key: localStorage.token,
-				contexts: t.contexts ?? {},
-				config: t.config ?? {}
-			}));
-			terminalServers.set([...existingDirectTerminals, ...systemEntries] as any);
-		}
-	};
-
-	const addTerminalConnection = (server: TerminalConnection) => {
-		terminalConnections = [...terminalConnections, { ...server, id: server.id ?? uuidv4() }];
-		saveTerminalServers();
-	};
-
-	const updateTerminalConnection = (idx: number, updated: TerminalConnection) => {
-		terminalConnections = terminalConnections.map((c, i) =>
-			i === idx ? { ...c, ...updated, id: updated.id ?? c.id } : c
-		);
-		saveTerminalServers();
-	};
-
-	const removeTerminalConnection = (idx: number) => {
-		terminalConnections = terminalConnections.filter((_, i) => i !== idx);
-		saveTerminalServers();
-	};
-
 	onMount(async () => {
 		connectionsConfig = await getConnectionsConfig(localStorage.token);
 		const res = await getToolServerConnections(localStorage.token);
 		servers = res.TOOL_SERVER_CONNECTIONS as ToolServerConnection[];
-
-		try {
-			const terminalRes = await getTerminalServerConnections(localStorage.token);
-			if (terminalRes?.TERMINAL_SERVER_CONNECTIONS) {
-				terminalConnections = terminalRes.TERMINAL_SERVER_CONNECTIONS as TerminalConnection[];
-			}
-		} catch {
-			// Not configured yet
-		}
 	});
 </script>
 
 <AddToolServerModal bind:show={showConnectionModal} onSubmit={addConnectionHandler} />
-
-<AddTerminalServerModal
-	bind:show={showAddTerminalModal}
-	edit={editTerminalIdx !== null}
-	connection={editTerminalIdx !== null ? terminalConnections[editTerminalIdx] : null}
-	onSubmit={(c: TerminalConnection) => {
-		if (editTerminalIdx !== null) {
-			updateTerminalConnection(editTerminalIdx, c);
-			editTerminalIdx = null;
-		} else {
-			addTerminalConnection(c);
-		}
-	}}
-	onDelete={() => {
-		if (editTerminalIdx !== null) {
-			removeTerminalConnection(editTerminalIdx);
-			editTerminalIdx = null;
-		}
-	}}
-/>
 
 <form
 	class="flex h-full flex-col justify-between text-sm"
@@ -235,104 +137,6 @@
 
 						<div class="mt-1.5 text-[0.6875rem] text-gray-500 dark:text-gray-400">
 							{$i18n.t('Connect to your own OpenAPI or MCP compatible external tool servers.')}
-						</div>
-					</div>
-				</AdminSettingSection>
-
-				<AdminSettingSection title={$i18n.t('settings.admin.integrations.sections.terminal.title')}>
-					<div>
-						<div class="mb-2 flex items-center justify-between gap-2">
-							<div class="text-xs font-medium text-gray-700 dark:text-gray-300">
-								{$i18n.t('settings.admin.integrations.openTerminal.label')}
-							</div>
-
-							<button
-								aria-label={$i18n.t('settings.admin.integrations.addConnection.label')}
-								class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 hover:text-gray-900 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-gray-200 dark:hover:bg-white/[0.08] dark:hover:text-white"
-								on:click={() => {
-									editTerminalIdx = null;
-									showAddTerminalModal = true;
-								}}
-								type="button"
-							>
-								<Plus className="size-3.5" />
-								<span>{$i18n.t('Add')}</span>
-							</button>
-						</div>
-
-						<div class="flex flex-col gap-1.5">
-							{#each terminalConnections as connection, idx}
-								<div class="group/setting-row flex w-full gap-2 items-center rounded-lg border border-gray-200/70 bg-gray-50/50 px-2.5 py-2 dark:border-white/[0.06] dark:bg-white/[0.02]">
-									<Tooltip className="w-full relative" content={''} placement="top-start">
-										<div class="flex w-full">
-											<div
-												class="flex-1 relative flex gap-2 items-center {connection?.enabled ===
-												false
-													? 'opacity-50'
-													: ''}"
-											>
-												<Tooltip
-													content={$i18n.t('settings.admin.integrations.sections.terminal.title')}
-												>
-													<Cloud className="size-4 text-gray-500 dark:text-gray-400" strokeWidth="1.5" />
-												</Tooltip>
-
-												<label
-													for={`terminal-${idx}-control`}
-													class="outline-hidden w-full bg-transparent text-xs font-medium text-gray-700 dark:text-gray-200 transition-colors duration-150 group-hover/setting-row:text-gray-900 dark:group-hover/setting-row:text-white group-has-[button[id$=-control]:enabled]/setting-row:cursor-pointer group-has-[button[id$=-control]:disabled]/setting-row:cursor-not-allowed"
-												>
-													{connection.name || connection.url || $i18n.t('New Terminal')}
-												</label>
-											</div>
-										</div>
-									</Tooltip>
-
-									<div class="flex gap-1.5 items-center">
-										<Tooltip content={$i18n.t('Configure')}>
-											<button
-												aria-label={$i18n.t('Configure')}
-												class="flex size-7 items-center justify-center rounded-lg text-gray-500 transition hover:bg-black/5 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
-												on:click={() => {
-													editTerminalIdx = idx;
-													showAddTerminalModal = true;
-												}}
-												type="button"
-											>
-												<Cog6 />
-											</button>
-										</Tooltip>
-
-										<Tooltip
-											content={connection?.enabled !== false
-												? $i18n.t('Enabled')
-												: $i18n.t('Disabled')}
-										>
-											<Switch
-												id={`terminal-${idx}-control`}
-												state={connection?.enabled !== false}
-												on:change={() => {
-													terminalConnections = terminalConnections.map((c, i) =>
-														i === idx ? { ...c, enabled: !(c?.enabled !== false) } : c
-													);
-													saveTerminalServers();
-												}}
-											/>
-										</Tooltip>
-									</div>
-								</div>
-							{/each}
-						</div>
-
-						{#if terminalConnections.length === 0}
-							<div class="rounded-lg border border-dashed border-gray-200 px-3 py-2.5 text-xs text-gray-500 dark:border-white/[0.08] dark:text-gray-400">
-								{$i18n.t('No terminal connections configured.')}
-							</div>
-						{/if}
-
-						<div class="mt-1.5 text-[0.6875rem] text-gray-500 dark:text-gray-400">
-							{$i18n.t(
-								'Connect to terminal server instances. Admins and users granted access can use file browsing and terminal tools through these servers.'
-							)}
 						</div>
 					</div>
 				</AdminSettingSection>

@@ -1,8 +1,5 @@
 <script lang="ts">
-	import type { TerminalContext } from '$lib/types';
 	import { estimateContextUsage } from '$lib/utils/contextUsage';
-	import { resolveLocalizedFunction } from '$lib/utils/localizedContent';
-	import { functions as localizedFunctions } from '$lib/stores';
 	import DOMPurify from 'dompurify';
 	import { toast } from 'svelte-sonner';
 
@@ -21,7 +18,6 @@
 
 	import { pickDriveFiles, GoogleDriveConnectionError } from '$lib/utils/google-drive-picker';
 	import { workspaceToolIds } from '$lib/utils/google-workspace-tools';
-	import { KokoroWorker } from '$lib/workers/KokoroWorker';
 
 	const dispatch = createEventDispatcher();
 
@@ -31,18 +27,12 @@
 		settings,
 		models,
 		config,
-		showCallOverlay,
 		tools,
 		skills,
-		terminalSkills,
 		toolServers,
-		terminalServers,
 		user as _user,
 		showTabs,
 		showSettings,
-		showFileNavDir,
-		selectedTerminalId,
-		TTSWorker,
 		temporaryChatEnabled,
 		sideChatRequest,
 		visibleControls
@@ -68,13 +58,11 @@
 		isRasterImageContentType
 	} from '$lib/utils';
 	import { uploadFile } from '$lib/apis/files';
-	import { getCwd, uploadNewFileToTerminal } from '$lib/apis/terminal';
 	import { isSavedChatId } from '$lib/utils/chatId';
 	import { generateAutoCompletion } from '$lib/apis';
 	import { deleteFileById } from '$lib/apis/files';
 	import { getChatById } from '$lib/apis/chats';
 	import { getFolderById } from '$lib/apis/folders';
-	import { getNoteById } from '$lib/apis/notes';
 	import { getSessionUser } from '$lib/apis/auths';
 	import { createFileInputLifecycle } from './fileInputLifecycle';
 	import { createPromptVariableController } from './MessageInput/promptVariableController';
@@ -83,10 +71,6 @@
 	import { createPromptInsertionController } from './MessageInput/promptInsertionController';
 	import { createSlashPromptInsertionController } from './MessageInput/slashPromptInsertionController';
 	import { createResourceDropController } from './MessageInput/resourceDropController';
-	import {
-		findFilesystemChatUploadTerminal,
-		uploadFilesystemChatAttachment
-	} from './MessageInput/filesystemUpload';
 	import { createChatFileUploadController } from './MessageInput/chatFileUploadController';
 	import { createChatInputKeyboardController } from './MessageInput/chatInputKeyboardController';
 	import { isChatInputSendShortcut } from './MessageInput/chatInputSendShortcut';
@@ -102,7 +86,6 @@
 	import { getSuggestionRenderer } from '../common/RichTextInput/suggestions';
 
 	import InputMenu from './MessageInput/InputMenu.svelte';
-	import VoiceRecording from './MessageInput/VoiceRecording.svelte';
 	import ModelSelector from './ModelSelector.svelte';
 	import ModelControls from './MessageInput/ModelControls.svelte';
 
@@ -120,14 +103,10 @@
 	import Wrench from '../icons/Wrench.svelte';
 	import ArrowUpLeft from '../icons/ArrowUpLeft.svelte';
 	import Cube from '../icons/Cube.svelte';
-	import Sparkles from '../icons/Sparkles.svelte';
-	import Mic from '../icons/Mic.svelte';
 
 	import InputVariablesModal from './MessageInput/InputVariablesModal.svelte';
-	import Voice from '../icons/Voice.svelte';
 	import Terminal from '../icons/Terminal.svelte';
 	import IntegrationsMenu from './MessageInput/IntegrationsMenu.svelte';
-	import TerminalMenu from './MessageInput/TerminalMenu.svelte';
 	import Component from '../icons/Component.svelte';
 	import PlusAlt from '../icons/PlusAlt.svelte';
 	import Dropdown from '../common/Dropdown.svelte';
@@ -195,13 +174,9 @@
 	export let messagesContainerId = 'messages-container';
 	export let temporary: boolean | undefined = undefined;
 	$: isTemporary = temporary ?? $temporaryChatEnabled;
-	export let terminalContext: TerminalContext | null = null;
-	export let terminalSelectionEnabled = true;
 	export let contextUsage = null;
 	export let contextCompactionEnabled = false;
 	export let embedded = false;
-	export let callActive = false;
-	export let callEnabled = true;
 
 	export let autoScroll = false;
 	export let generating = false;
@@ -250,16 +225,6 @@
 		!!selectedModelIds[0] &&
 		!!chatId &&
 		!!history?.currentId;
-	$: canComments = !!(
-		!embedded &&
-		$config?.features?.enable_comments &&
-		$_user &&
-		isSavedChatId(chatId) &&
-		!isTemporary
-	);
-	export const openComments = () => {
-		if (canComments) showTabs.set('comments');
-	};
 	$: hasChatContent = history?.currentId
 		? createMessagesList(history, history.currentId).some(
 				(message) =>
@@ -289,7 +254,6 @@
 
 	export let selectedToolIds: string[] = [];
 	export let selectedSkillIds: string[] = [];
-	export let selectedFilterIds: string[] = [];
 
 	export let webSearchEnabled = false;
 	export let codeInterpreterEnabled = false;
@@ -303,8 +267,6 @@
 		authType?: string | null;
 	}[] = [];
 	export let oauthRedirectHandler: Function = () => {};
-
-	let showTerminalMenu = false;
 
 	export let messageQueue: { id: string; prompt: string; files: any[]; error?: string }[] = [];
 	export let onQueueSendNow: (id: string) => void = () => {};
@@ -346,7 +308,6 @@
 			}),
 		selectedToolIds,
 		selectedSkillIds,
-		selectedFilterIds,
 		webSearchEnabled,
 		codeInterpreterEnabled
 	};
@@ -405,9 +366,7 @@
 
 	export const setText = (text: string = '') => {
 		chatInputElement?.setText(text);
-		if (!$showCallOverlay) {
-			focus();
-		}
+		focus();
 	};
 
 	export const setTextHandler = async (text?: string, cb?: (text: string) => void) => {
@@ -582,7 +541,6 @@
 	let showSkills = false;
 
 	let loaded = false;
-	let recording = false;
 
 	const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 	const compositionGuard = createCompositionGuard(isSafari);
@@ -634,7 +592,6 @@
 		| 'file_upload'
 		| 'web_search'
 		| 'code_interpreter'
-		| 'terminal'
 		| 'builtin_tools';
 	type ModelCapabilitiesById = Record<string, Partial<Record<ModelCapability, boolean>>>;
 
@@ -661,8 +618,7 @@
 
 	let fileUploadEnabled: boolean = true;
 	$: fileUploadEnabled =
-		(getFilesystemUploadTerminal($selectedTerminalId, $terminalServers, $settings) ||
-			fileUploadCapableModels.length === selectedModelIds.length) &&
+		fileUploadCapableModels.length === selectedModelIds.length &&
 		($_user?.role === 'admin' || $_user?.permissions?.chat?.file_upload);
 
 	let webSearchCapableModels = [];
@@ -679,24 +635,6 @@
 		modelCapabilitiesById
 	);
 
-	let terminalCapableModels = [];
-	$: terminalCapableModels = getCapableModelIds(
-		selectedModelIds,
-		'terminal',
-		modelCapabilitiesById
-	);
-	$: hasDirectToolServerAccess =
-		$config?.features?.enable_direct_integrations &&
-		($_user?.role === 'admin' || ($_user?.permissions?.features?.direct_tool_servers ?? true));
-	$: showTerminalSelector =
-		terminalSelectionEnabled &&
-		$config?.features?.enable_tool_servers &&
-		terminalCapableModels.length > 0 &&
-		(($terminalServers ?? []).some((t) => t.id) ||
-			(hasDirectToolServerAccess &&
-				(($terminalServers ?? []).some((t) => !t.id) ||
-					($settings?.terminalServers ?? []).some((s) => s.url))));
-
 	let canCreateSkill: boolean = false;
 	$: canCreateSkill = selectedModelIds.every(
 		(id) =>
@@ -704,18 +642,11 @@
 			($models.find((model) => model.id === id)?.info?.meta?.builtinTools?.skills ?? true)
 	);
 
-	let toggleFilters = [];
-	$: toggleFilters = (atSelectedModel?.id ? [atSelectedModel.id] : selectedModels)
-		.map((id) => ($models.find((model) => model.id === id) || {})?.filters ?? [])
-		.reduce((acc, filters) => acc.filter((f1) => filters.some((f2) => f2.id === f1.id)));
-
 	let showToolsButton = false;
 	$: showToolsButton = ($tools ?? []).length > 0 || ($toolServers ?? []).length > 0;
 
 	let showSkillsButton = false;
-	$: showSkillsButton =
-		($skills ?? []).some((skill) => skill.is_active) ||
-		($terminalSkills ?? []).some((skill) => skill.is_active);
+	$: showSkillsButton = ($skills ?? []).some((skill) => skill.is_active);
 
 	let showWebSearchButton = false;
 	$: showWebSearchButton =
@@ -725,44 +656,13 @@
 
 	let showCodeInterpreterButton = false;
 	$: showCodeInterpreterButton =
-		!$selectedTerminalId &&
 		selectedModelIds.length === codeInterpreterCapableModels.length &&
 		$config?.features?.enable_code_interpreter &&
 		($_user.role === 'admin' || $_user?.permissions?.features?.code_interpreter);
 
-	let showCallButton = false;
-	$: showCallButton =
-		($_user?.role === 'admin' || ($_user?.permissions?.chat?.call ?? true)) &&
-		(callActive ||
-			$config?.audio?.realtime?.enabled ||
-			($config?.audio?.stt?.engine !== 'web' &&
-				($_user?.role === 'admin' || ($_user?.permissions?.chat?.stt ?? true))));
-
 	$: if (webSearchCapableModels.length < selectedModelIds.length) webSearchEnabled = false;
 	$: if (codeInterpreterCapableModels.length < selectedModelIds.length)
 		codeInterpreterEnabled = false;
-	$: {
-		const filterIds = selectedFilterIds.filter((id) =>
-			toggleFilters.some((filter: { id: string }) => filter.id === id)
-		);
-		if (filterIds.length !== selectedFilterIds.length) selectedFilterIds = filterIds;
-	}
-
-	// Disable code interpreter when terminal is active (mutually exclusive)
-	$: if ($selectedTerminalId && codeInterpreterEnabled) {
-		codeInterpreterEnabled = false;
-	}
-
-	// Clear selected terminal when model doesn't support terminal
-	$: if (
-		terminalSelectionEnabled &&
-		inputId === 'chat-input' &&
-		$selectedTerminalId &&
-		selectedModelIds.length > 0 &&
-		terminalCapableModels.length === 0
-	) {
-		selectedTerminalId.set(null);
-	}
 
 	const scrollToBottom = () => {
 		const element = document.getElementById(messagesContainerId);
@@ -810,53 +710,20 @@
 		}
 	};
 
-	const getFilesystemUploadTerminal = (
-		selectedId = $selectedTerminalId,
-		servers: any[] | null = $terminalServers,
-		settingsValue: any = $settings
-	) => findFilesystemChatUploadTerminal(selectedId, servers, settingsValue);
-
-	const uploadTerminalFile = async (fileItem, sessionId: string | null) =>
-		uploadFilesystemChatAttachment(fileItem, sessionId, {
-			findTerminal: (terminalId) => getFilesystemUploadTerminal(terminalId),
-			getContextDirectory: (terminalId) =>
-				terminalContext?.terminalId === terminalId ? terminalContext?.currentDirectory : null,
-			getCwd,
-			uploadFile: uploadNewFileToTerminal,
-			isSavedChat: isSavedChatId,
-			showFileNavDirectory: (path) => showFileNavDir.set(path),
-			touchAttachments: () => attachmentCollection.touch(),
-			translate: (message) => $i18n.t(message),
-			showError: (message) => toast.error(message)
-		});
-
-	export const uploadPendingFiles = async (sessionId: string) => {
-		if (!sessionId) return false;
-		for (const fileItem of files.filter(
-			(item) => item.status === 'pending' && item.file instanceof File
-		)) {
-			if (chatId !== sessionId) return false;
-			if (!(await uploadTerminalFile(fileItem, sessionId))) {
-				fileItem.status = 'pending';
-				attachmentCollection.touch();
-				return false;
-			}
-		}
-		return !files.some((item) => item.status === 'pending' && item.file instanceof File);
-	};
+	export const uploadPendingFiles = async (_sessionId: string) => true;
 
 	const chatFileUploadController = createChatFileUploadController({
 		canUpload: () =>
 			$_user?.role === 'admin' || ($_user?.permissions?.chat?.file_upload ?? true),
 		canUploadWithSelectedModels: () =>
 			fileUploadCapableModels.length === selectedModelIds.length,
-		getFilesystemTerminal: () => getFilesystemUploadTerminal(),
-		getSelectedTerminalId: () => $selectedTerminalId,
+		getFilesystemTerminal: () => null,
+		getSelectedTerminalId: () => null,
 		getChatId: () => chatId || null,
 		isTemporaryChat: () => isTemporary,
 		getDefaultUploadContext: () => $settings?.defaultUploadContext === 'full',
 		getToken: () => localStorage.token,
-		getAudioLanguage: () => $settings?.audio?.stt?.language,
+		getAudioLanguage: () => undefined,
 		createId: uuidv4,
 		translate: (message, values) => $i18n.t(message, values),
 		showError: (message) => toast.error(message),
@@ -864,7 +731,7 @@
 		addAttachment: (fileItem) => attachmentCollection.add(fileItem),
 		touchAttachments: () => attachmentCollection.touch(),
 		removeAttachment: (predicate) => attachmentCollection.remove(predicate),
-		uploadFilesystem: uploadTerminalFile,
+		uploadFilesystem: async () => false,
 		uploadToServer: uploadFile,
 		extractContent: extractContentFromFile,
 		onUpdate: (data) => onUpdate(data)
@@ -962,7 +829,6 @@
 		getToken: () => localStorage.token,
 		getChat: getChatById,
 		getFolder: getFolderById,
-		getNote: getNoteById,
 		findModel: (id) => $models.find((model) => model.id === id),
 		addAttachmentIfMissing: (item, isDuplicate) =>
 			attachmentCollection.addIfMissing(item, isDuplicate),
@@ -982,7 +848,7 @@
 
 	const keyboardController = createChatInputKeyboardController({
 		areShortcutsEnabled: () => $settings?.keyboardShortcuts !== false,
-		isRecording: () => recording,
+		isRecording: () => false,
 		getInputId: () => inputId,
 		getActiveComposerId: () =>
 			document.activeElement?.closest('[data-composer-id]')?.getAttribute('data-composer-id') ??
@@ -1065,7 +931,6 @@
 					canCompact: () => !!history?.currentId && contextCompactionEnabled,
 					compactDisabled: () => isActive,
 					canStatus: () => !!history?.currentId,
-					canComments: () => canComments,
 					canSide: () => canSide,
 					canFork: () =>
 						!!history?.currentId &&
@@ -1079,7 +944,6 @@
 					contextUsage: () => statusContextUsage,
 					onCompact: compactHandler,
 					onStatus: statusHandler,
-					onComments: openComments,
 					onSide: () => {
 						if (!canSide) return;
 						sideChatRequest.set({ parentId: chatId, prompt: '' });
@@ -1163,10 +1027,8 @@
 		loaded = true;
 
 		window.setTimeout(() => {
-			if (!$showCallOverlay) {
-				const chatInput = document.getElementById(inputId);
-				chatInput?.focus();
-			}
+			const chatInput = document.getElementById(inputId);
+			chatInput?.focus();
 		}, 0);
 
 		window.addEventListener('keydown', onKeyDown);
@@ -1345,36 +1207,8 @@
 						}}
 					/>
 
-					<div class={recording ? '' : 'hidden'}>
-						<VoiceRecording
-							confirmButtonId={inputId === 'chat-input'
-								? 'confirm-recording-button'
-								: `${inputId}-confirm-recording-button`}
-							bind:recording
-							onCancel={async () => {
-								recording = false;
-
-								await tick();
-								focus({ preventScroll: true });
-							}}
-							onConfirm={async (data) => {
-								const { text, filename } = data;
-
-								recording = false;
-
-								await tick();
-								await insertTextAtCursor(`${text}`);
-								await tick();
-								focus({ preventScroll: true });
-
-								if ($settings?.speechAutoSend ?? false) {
-									submitPrompt(prompt);
-								}
-							}}
-						/>
-					</div>
 					<form
-						class="w-full flex flex-col gap-1.5 {recording ? 'hidden' : ''}"
+						class="w-full flex flex-col gap-1.5"
 						on:submit|preventDefault={() => {
 							submitPrompt(prompt);
 						}}
@@ -1792,7 +1626,6 @@
 															console.log('Escape');
 															atSelectedModel = undefined;
 															selectedToolIds = [];
-															selectedFilterIds = [];
 
 															webSearchEnabled = false;
 															codeInterpreterEnabled = false;
@@ -1823,13 +1656,7 @@
 										{chatId}
 										bind:files
 										selectedModels={selectedModelIds}
-										fileUploadCapableModels={getFilesystemUploadTerminal(
-											$selectedTerminalId,
-											$terminalServers,
-											$settings
-										)
-											? selectedModelIds
-											: fileUploadCapableModels}
+										{fileUploadCapableModels}
 										{visionCapableModels}
 										{toolApprovalMode}
 										{onToolApprovalModeChange}
@@ -1951,19 +1778,17 @@
 										</button>
 									</InputMenu>
 
-									{#if showWebSearchButton || showCodeInterpreterButton || showToolsButton || showSkillsButton || (toggleFilters && toggleFilters.length > 0)}
+									{#if showWebSearchButton || showCodeInterpreterButton || showToolsButton || showSkillsButton}
 										<div
 											class="flex self-center w-[0.0625rem] h-4 mx-1 bg-gray-200/50 dark:bg-gray-800/50 shrink-0"
 										></div>
 
 										<IntegrationsMenu
 											selectedModels={selectedModelIds}
-											{toggleFilters}
 											{showWebSearchButton}
 											{showCodeInterpreterButton}
 											bind:selectedToolIds
 											bind:selectedSkillIds
-											bind:selectedFilterIds
 											bind:webSearchEnabled
 											bind:codeInterpreterEnabled
 											oauthRedirectHandler={(tool: {
@@ -2085,77 +1910,6 @@
 											</Tooltip>
 										{/if}
 
-										{#each selectedFilterIds as filterId (filterId)}
-											{@const filter = toggleFilters.find((f) => f.id === filterId)}
-											{#if filter && $visibleControls['chat.selected_filters']}
-												<Tooltip
-													content={resolveLocalizedFunction(
-														filter,
-														$localizedFunctions,
-														$i18n.language
-													)}
-													placement="top"
-												>
-													<button
-														on:click|preventDefault={() => {
-															if (
-																filter?.has_user_valves &&
-																($_user?.role === 'admin' ||
-																	($_user?.permissions?.chat?.valves ?? true))
-															) {
-																selectedValvesType = 'function';
-																selectedValvesItemId = filterId;
-																showValvesModal = true;
-															} else {
-																selectedFilterIds = selectedFilterIds.filter(
-																	(id) => id !== filterId
-																);
-															}
-														}}
-														type="button"
-														class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {selectedFilterIds.includes(
-															filterId
-														)
-															? 'text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-600/10 border border-sky-200/40 dark:border-sky-500/20'
-															: 'bg-transparent text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 '} capitalize"
-													>
-														{#if filter?.icon}
-															<div class="size-4 items-center flex justify-center">
-																<img
-																	src={filter.icon}
-																	class="size-3.5 {filter.icon.includes('data:image/svg')
-																		? 'dark:invert-[80%]'
-																		: ''}"
-																	style="fill: currentColor;"
-																	alt={resolveLocalizedFunction(
-																		filter,
-																		$localizedFunctions,
-																		$i18n.language
-																	)}
-																/>
-															</div>
-														{:else}
-															<Sparkles className="size-4" strokeWidth="1.75" />
-														{/if}
-														<!-- svelte-ignore a11y-click-events-have-key-events -->
-														<!-- svelte-ignore a11y-no-static-element-interactions -->
-														<div
-															class="hidden group-hover:block"
-															on:click={(e) => {
-																e.stopPropagation();
-																e.preventDefault();
-																selectedFilterIds = selectedFilterIds.filter(
-																	(id) => id !== filterId
-																);
-															}}
-														>
-															<XMark className="size-4" strokeWidth="1.75" />
-														</div>
-													</button>
-												</Tooltip>
-											{/if}
-										{/each}
-
 										{#if webSearchEnabled && showWebSearchButton && $visibleControls['chat.selected_web_search']}
 											<Tooltip content={$i18n.t('Web Search')} placement="top">
 												<button
@@ -2201,15 +1955,6 @@
 											</Tooltip>
 										{/if}
 
-										<!-- Terminal Server Selector -->
-										{#if showTerminalSelector}
-											<TerminalMenu
-												bind:show={showTerminalMenu}
-												disabled={generating ||
-													(!!history?.currentId &&
-														history.messages[history.currentId]?.done != true)}
-											/>
-										{/if}
 
 										{#each pendingOAuthTools as pendingTool (pendingTool.id)}
 											<Tooltip content={$i18n.t('Click to connect')} placement="top">
@@ -2275,123 +2020,6 @@
 											</Tooltip>
 										</div>
 									{:else}
-										{#if !history?.currentId || history.messages[history.currentId]?.done == true}
-											{#if $_user?.role === 'admin' || ($_user?.permissions?.chat?.stt ?? true)}
-												<!-- {$i18n.t('Record voice')} -->
-												<Tooltip content={$i18n.t('Dictate')}>
-													<button
-														id={inputId === 'chat-input'
-															? 'voice-input-button'
-															: `${inputId}-voice-input-button`}
-														class=" text-gray-600 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-200 transition rounded-full p-1.5 self-center mr-0.5"
-														type="button"
-														on:click={async () => {
-															try {
-																let stream = await navigator.mediaDevices
-																	.getUserMedia({ audio: true })
-																	.catch(function (err) {
-																		toast.error(
-																			$i18n.t(
-																				`Permission denied when accessing microphone: {{error}}`,
-																				{
-																					error: err
-																				}
-																			)
-																		);
-																		return null;
-																	});
-
-																if (stream) {
-																	recording = true;
-																	const tracks = stream.getTracks();
-																	tracks.forEach((track) => track.stop());
-																}
-																stream = null;
-															} catch {
-																toast.error($i18n.t('Permission denied when accessing microphone'));
-															}
-														}}
-														aria-label={$i18n.t('Voice Input')}
-													>
-														<Mic className="size-[1.125rem]" />
-													</button>
-												</Tooltip>
-											{/if}
-										{/if}
-
-										{#if callEnabled && !embedded && prompt === '' && files.length === 0 && showCallButton}
-											<div class=" flex items-center">
-												<!-- {$i18n.t('Call')} -->
-												<Tooltip
-													content={callActive ? $i18n.t('Call in progress') : $i18n.t('Voice mode')}
-												>
-													<button
-														class=" bg-black text-white hover:bg-gray-900 dark:bg-white dark:text-black dark:hover:bg-gray-100 transition rounded-full p-[0.3125rem] self-center"
-														class:call-active={callActive}
-														type="button"
-														on:click={async () => {
-															if (callActive) {
-																showCallOverlay.set(true);
-																showTabs.set(true);
-																return;
-															}
-															if (selectedModels.length > 1) {
-																toast.error($i18n.t('Select only one model to call'));
-
-																return;
-															}
-
-															if ($config?.audio?.realtime?.enabled) {
-																showCallOverlay.set(true);
-																showTabs.set(true);
-																return;
-															}
-
-															// check if user has access to getUserMedia
-															try {
-																let stream = await navigator.mediaDevices.getUserMedia({
-																	audio: true
-																});
-																// If the user grants the permission, proceed to show the call overlay
-
-																if (stream) {
-																	const tracks = stream.getTracks();
-																	tracks.forEach((track) => track.stop());
-																}
-
-																stream = null;
-
-																if ($settings.audio?.tts?.engine === 'browser-kokoro') {
-																	// If the user has not initialized the TTS worker, initialize it
-																	if (!$TTSWorker) {
-																		await TTSWorker.set(
-																			new KokoroWorker({
-																				dtype: $settings.audio?.tts?.engineConfig?.dtype ?? 'fp32'
-																			})
-																		);
-
-																		await $TTSWorker.init();
-																	}
-																}
-
-																showCallOverlay.set(true);
-																showTabs.set(true);
-															} catch (err) {
-																// If the user denies the permission or an error occurs, show an error message
-																toast.error(
-																	$i18n.t('Permission denied when accessing media devices')
-																);
-															}
-														}}
-														aria-label={callActive
-															? $i18n.t('Return to call')
-															: $i18n.t('Voice mode')}
-													>
-														<Voice className="size-5" strokeWidth="2.5" />
-													</button>
-												</Tooltip>
-											</div>
-										{:else}
 											<div class=" flex items-center">
 												<Tooltip
 													content={isProcessingInputFiles
@@ -2426,7 +2054,6 @@
 													</button>
 												</Tooltip>
 											</div>
-										{/if}
 									{/if}
 								</div>
 							</div>

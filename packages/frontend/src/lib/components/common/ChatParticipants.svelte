@@ -3,7 +3,7 @@
 	import { Popover } from 'bits-ui';
 	import type { ChatParticipant } from '$lib/apis/folders';
 	import { WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';
-	import ProfilePreview from '$lib/components/channel/Messages/Message/ProfilePreview.svelte';
+	import ProfilePreview from '$lib/components/common/ProfilePreview.svelte';
 
 	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 

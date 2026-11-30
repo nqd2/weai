@@ -35,10 +35,8 @@ from weai.env import (
     BYPASS_MODEL_ACCESS_CONTROL,
     CHAT_RESPONSE_MAX_TOOL_CALL_ITERATIONS,
     CHAT_RESPONSE_STREAM_DELTA_CHUNK_SIZE,
-    ENABLE_API_OUTLET_FILTERS,
     ENABLE_CHAT_RESPONSE_BASE64_IMAGE_URL_CONVERSION,
     ENABLE_CHAT_RESPONSE_STREAM_INPLACE_APPEND,
-    ENABLE_FUNCTIONS,
     ENABLE_QUERIES_CACHE,
     ENABLE_REALTIME_CHAT_SAVE,
     ENABLE_RESPONSES_API_STATEFUL,
@@ -54,11 +52,6 @@ from weai.models.folders import Folders
 from weai.models.models import Models
 from weai.models.users import UserModel, Users
 from weai.retrieval.utils import filter_source_metadata
-from weai.routers.pipelines import (
-    get_sorted_filters,
-    process_pipeline_inlet_filter,
-    process_pipeline_outlet_filter,
-)
 from weai.routers.retrieval import (
     SearchForm,
     process_web_search,
@@ -106,7 +99,6 @@ from weai.utils.chat_runtime.non_streaming_response import (
     NonStreamingResponseAdapters,
     handle_non_streaming_response,
 )
-from weai.utils.chat_runtime.outlet_filters import OutletFilterAdapters, run_outlet_filters
 from weai.utils.chat_runtime.resource_context import resolve_chat_resource_context
 from weai.utils.chat_runtime.resource_context_preparation import (
     ResourceContextAdapters,
@@ -170,12 +162,6 @@ from weai.utils.files import (
     get_image_base64_from_url,
     get_image_url_from_base64,
 )
-from weai.utils.filter import (
-    FilterContext,
-    get_filter_context,
-    get_filter_functions,
-    process_filter_functions,
-)
 from weai.utils.json_codec import JSONCodec, dumps_bytes
 from weai.utils.memory import add_memory_context
 from weai.utils.misc import (
@@ -208,7 +194,6 @@ from weai.utils.platform_prompt import (
     prepend_platform_system_prompt,
     sanitize_client_system_messages,
 )
-from weai.utils.plugin import load_function_module_by_id
 from weai.utils.response import (
     convert_responses_stream_to_chat_completions,
     get_response_delta_key,
@@ -666,9 +651,6 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     metadata['include_file_context'] = resource_context.include_file_context
     metadata['ar_agent_enabled'] = resource_context.agent_enabled
 
-    filter_functions = (
-        await get_filter_functions(request, model, metadata.get('filter_ids', [])) if ENABLE_FUNCTIONS else []
-    )
     compaction_messages = None
     context_summary = None
     if (is_saved_chat_id(chat_id) or is_temporary_chat_id(chat_id)) and user_message_id:
@@ -676,13 +658,9 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         chat_system_prompt = get_content_from_message(system_message) if system_message else ''
 
         try:
-            # Filters and resumed tool calls must still receive compacted history.
+            # Resumed tool calls and legacy tool calling must still receive compacted history.
             if (
-                filter_functions
-                or 'pipeline' in model
-                or model.get('pipe')
-                or get_sorted_filters(form_data['model'], request.app.state.MODELS)
-                or pending_assistant_message is not None
+                pending_assistant_message is not None
                 or metadata.get('params', {}).get('function_calling') == 'legacy'
             ):
                 form_data['messages'], context_summary, _ = await compact_messages_for_request(
@@ -863,26 +841,6 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         form_data['files'] = files
 
     variables = form_data.pop('variables', None)
-
-    # Process the form_data through the pipeline
-    try:
-        form_data = await process_pipeline_inlet_filter(request, form_data, user, models)
-    except Exception as e:
-        raise e
-
-    filter_context = get_filter_context(request) if ENABLE_FUNCTIONS else None
-    if ENABLE_FUNCTIONS:
-        try:
-            form_data, flags = await process_filter_functions(
-                request=request,
-                filter_context=filter_context,
-                filter_functions=filter_functions,
-                filter_type='inlet',
-                form_data=form_data,
-                extra_params=extra_params,
-            )
-        except Exception as e:
-            raise Exception(f'{e}')
 
     form_data = await process_chat_features(
         request,
@@ -1108,19 +1066,6 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         )
         await convert_url_images_to_base64(form_data, user=user)
 
-    if ENABLE_FUNCTIONS:
-        try:
-            form_data, _ = await process_filter_functions(
-                request=request,
-                filter_context=filter_context,
-                filter_functions=filter_functions,
-                filter_type='request',
-                form_data=form_data,
-                extra_params=extra_params,
-            )
-        except Exception as e:
-            raise Exception(f'{e}')
-
     form_data = normalize_messages_for_model(form_data)
 
     if compaction_messages is not None:
@@ -1222,20 +1167,8 @@ async def resume_tool_calls(request, form_data, user, model, metadata, message) 
     )
 
 
-async def outlet_filter_handler(ctx):
-    """Compatibility adapter for the post-response outlet-filter workflow."""
-    adapters = OutletFilterAdapters(
-        functions_enabled=ENABLE_FUNCTIONS,
-        get_filter_functions=get_filter_functions,
-        get_sorted_filters=get_sorted_filters,
-        process_pipeline_outlet_filter=process_pipeline_outlet_filter,
-        process_filter_functions=process_filter_functions,
-        get_models=lambda request: request.app.state.MODELS,
-        get_messages_map_by_chat_id=Chats.get_messages_map_by_chat_id,
-        upsert_message=Chats.upsert_message_to_chat_by_id_and_message_id,
-        user_payload=lambda user: user.model_dump() if isinstance(user, UserModel) else {},
-    )
-    return await run_outlet_filters(ctx, adapters)
+async def _noop_outlet_filter_handler(_ctx):
+    return None
 
 
 async def non_streaming_chat_response_handler(response, ctx):
@@ -1246,9 +1179,9 @@ async def non_streaming_chat_response_handler(response, ctx):
         get_chat_title=Chats.get_chat_title_by_id,
         publish_finished_event=publish_chat_finished_event,
         publish_failed_event=publish_chat_failed_event,
-        outlet_filter_handler=outlet_filter_handler,
+        outlet_filter_handler=_noop_outlet_filter_handler,
         background_tasks_handler=background_tasks_handler,
-        api_outlet_filters_enabled=ENABLE_API_OUTLET_FILTERS,
+        api_outlet_filters_enabled=False,
     )
     return await handle_non_streaming_response(response, ctx, adapters)
 
@@ -1283,10 +1216,6 @@ async def streaming_chat_response_handler(response, ctx):
         '__message_id__': metadata.get('message_id'),
     }
 
-    filter_functions = (
-        await get_filter_functions(request, model, metadata.get('filter_ids', [])) if ENABLE_FUNCTIONS else []
-    )
-
     # Standard streaming response handler
     # event_caller is optional — only needed for direct (client-side) tools
     # and pyodide code interpreter. Server-side tools work without it.
@@ -1297,7 +1226,6 @@ async def streaming_chat_response_handler(response, ctx):
         async def response_handler(response, events):
             from weai.utils.chat_runtime.resource_execution import resource_task_state_metadata
 
-            filter_context = FilterContext()
             response_stream_task_id = metadata.get('task_id') or metadata.get('message_id')
 
             tag_output_transformer = TagOutputTransformer()
@@ -1529,8 +1457,6 @@ async def streaming_chat_response_handler(response, ctx):
                         )
                         stream_size = 0
 
-                    filter_extra_params = {'__body__': current_form_data, **extra_params} if filter_functions else None
-
                     async for line in response.body_iterator:
                         line = line.decode('utf-8', 'replace') if isinstance(line, bytes) else line
                         data = line
@@ -1569,16 +1495,6 @@ async def streaming_chat_response_handler(response, ctx):
 
                         try:
                             data = JSONCodec.loads(data)
-
-                            if filter_functions:
-                                data, _ = await process_filter_functions(
-                                    request=request,
-                                    filter_context=filter_context,
-                                    filter_functions=filter_functions,
-                                    filter_type='stream',
-                                    form_data=data,
-                                    extra_params=filter_extra_params,
-                                )
 
                             if data:
                                 if 'event' in data and not getattr(request.state, 'direct', False):
@@ -2832,11 +2748,9 @@ async def streaming_chat_response_handler(response, ctx):
                                     and message.get('role') == 'user'
                                     and message.get('content') == user_prompt.get('content')
                                 ]
-                                summary_form_data = None
-                                if not filter_functions:
-                                    summary_form_data = normalize_messages_for_model(
-                                        await convert_url_images_to_base64({**new_form_data}, user=user)
-                                    )
+                                summary_form_data = normalize_messages_for_model(
+                                    await convert_url_images_to_base64({**new_form_data}, user=user)
+                                )
                                 try:
                                     # Summarize the user's text, then restore source context for the model.
                                     for message, _ in user_messages:
@@ -2888,16 +2802,6 @@ async def streaming_chat_response_handler(response, ctx):
                                 log.exception('Tool loop context compaction failed; keeping the current context')
 
                         new_form_data = await convert_url_images_to_base64(new_form_data, user=user)
-
-                        if filter_functions:
-                            new_form_data, _ = await process_filter_functions(
-                                request=request,
-                                filter_context=filter_context,
-                                filter_functions=filter_functions,
-                                filter_type='request',
-                                form_data=new_form_data,
-                                extra_params=extra_params,
-                            )
 
                         new_form_data = normalize_messages_for_model(new_form_data)
 
@@ -3137,16 +3041,6 @@ async def streaming_chat_response_handler(response, ctx):
                                 ],
                             }
 
-                            if filter_functions:
-                                new_form_data, _ = await process_filter_functions(
-                                    request=request,
-                                    filter_context=filter_context,
-                                    filter_functions=filter_functions,
-                                    filter_type='request',
-                                    form_data=new_form_data,
-                                    extra_params=extra_params,
-                                )
-
                             new_form_data = normalize_messages_for_model(new_form_data)
 
                             if metadata.get('resource_execution_requested'):
@@ -3275,7 +3169,6 @@ async def streaming_chat_response_handler(response, ctx):
                     **({'usage': usage} if usage else {}),
                     **({'finish_reason': finish_reason} if finish_reason else {}),
                 }
-                await outlet_filter_handler(ctx)
                 await background_tasks_handler(ctx)
             except asyncio.CancelledError:
                 log.warning('Task was cancelled!')
@@ -3327,14 +3220,17 @@ async def streaming_chat_response_handler(response, ctx):
         def resource_gate_requires_fallback(answer_gate):
             return ResourceRequestPipeline.decision(answer_gate.metadata).status != 'completed'
 
+        async def _noop_process_filter_functions(**kwargs):
+            return kwargs['form_data'], {}
+
         adapters = StreamWrapperAdapters(
-            api_outlet_filters_enabled=ENABLE_API_OUTLET_FILTERS,
-            filter_context_factory=FilterContext,
-            process_filter_functions=process_filter_functions,
-            get_sorted_filters=get_sorted_filters,
+            api_outlet_filters_enabled=False,
+            filter_context_factory=object,
+            process_filter_functions=_noop_process_filter_functions,
+            get_sorted_filters=lambda *_args, **_kwargs: [],
             resource_gate_requires_fallback=resource_gate_requires_fallback,
             update_assistant_message_from_stream=update_assistant_message_from_stream,
-            outlet_filter_handler=outlet_filter_handler,
+            outlet_filter_handler=_noop_outlet_filter_handler,
             log_model_usage=log_model_usage,
             convert_responses_stream_to_chat_completions=convert_responses_stream_to_chat_completions,
             logger=log,
@@ -3343,7 +3239,7 @@ async def streaming_chat_response_handler(response, ctx):
             response,
             ctx,
             events,
-            filter_functions,
+            [],
             extra_params,
             adapters,
         )

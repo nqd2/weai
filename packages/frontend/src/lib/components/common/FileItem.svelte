@@ -3,7 +3,7 @@
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 
 	import { formatFileSize, safeLinkUrl } from '$lib/utils';
-	import { settings, showFileNavPath } from '$lib/stores';
+	import { settings } from '$lib/stores';
 
 	import FileItemModal from './FileItemModal.svelte';
 	import MaterialFileIcon from './MaterialFileIcon.svelte';
@@ -59,12 +59,7 @@
 			: 'gap-1 rounded-2xl p-1.5'} text-left"
 		type="button"
 		on:click={async () => {
-			const filesystemPath =
-				item?.type === 'filesystem' ? (item.path ?? item.url ?? item.id) : null;
-
-			if (filesystemPath) {
-				showFileNavPath.set(filesystemPath);
-			} else if (item?.file?.data?.content || item?.type === 'file' || item?.content || modal) {
+			if (item?.file?.data?.content || item?.type === 'file' || item?.content || modal) {
 				showModal = !showModal;
 			} else {
 				if (url) {
@@ -180,7 +175,7 @@
 							</div>
 						{:else}
 							<div class="max-w-[35%] shrink-0 truncate text-[0.6875rem] {type === 'drive_file' ? '' : 'capitalize'} text-gray-500">
-								{type === 'drive_file' ? $i18n.t('Google Drive') : type}
+								{(type === 'drive_file' ? $i18n.t('Google Drive') : type)}
 							</div>
 						{/if}
 					</div>

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const file = new URL('../../../v2_draft/phase0/fixtures/hash-vectors-v1.json', import.meta.url);
+const file = new URL('../../../docs/v2/phase0/fixtures/hash-vectors-v1.json', import.meta.url);
 const vectors = JSON.parse(readFileSync(file, 'utf8'));
 
 test('synthetic vectors match Node serialization and domain-separated SHA-256', () => {

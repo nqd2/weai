@@ -31,7 +31,7 @@
 		type SkillFileSummary,
 		type SkillFileOperation
 	} from '$lib/apis/skills';
-	import type { FileEntry } from '$lib/apis/terminal';
+	import type { FileEntry } from '$lib/types';
 
 	export let version: Snippet;
 	export let exports: Snippet;

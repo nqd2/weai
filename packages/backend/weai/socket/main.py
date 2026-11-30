@@ -36,14 +36,11 @@ from weai.env import (
     WEBSOCKET_SERVER_PING_TIMEOUT,
 )
 from weai.models.access_grants import AccessGrants
-from weai.models.channels import Channels
 from weai.models.chat_messages import ChatMessages
 from weai.models.chats import Chats
 from weai.models.config import Config
 from weai.models.folders import Folders
-from weai.models.notes import Notes, NoteUpdateForm, document_page, get_content_files, get_page, normalize_pages
 from weai.models.users import UserNameResponse, Users
-from weai.socket.encryption import Relay
 from weai.socket.redis_room_channels import AsyncRedisRoomChannelManager
 from weai.socket.utils import SOCKET_EVENT_LOCKS, CachedRedisDict, RedisDict, RedisLock, YdocManager
 from weai.tasks import (
@@ -55,7 +52,6 @@ from weai.tasks import (
     stop_item_tasks,
 )
 from weai.utils.access_control import has_permission
-from weai.utils.access_control.files import has_access_to_note_files
 from weai.utils.auth import get_verified_user_by_token
 from weai.utils.chat_id import is_saved_chat_id, is_temporary_chat_id
 from weai.utils.json_codec import SOCKETIO_JSON, JSONCodec, dumps_bytes
@@ -498,7 +494,6 @@ LOCAL_AUTHENTICATED_SIDS: set[str] = set()
 async def periodic_socket_authentication():
     while True:
         await asyncio.sleep(30)
-        await encryption.sweep()
         for sid in tuple(LOCAL_AUTHENTICATED_SIDS):
             await get_socket_session_user(sid)
 
@@ -518,9 +513,6 @@ async def get_socket_session_user(sid: str, *, wait_for_disconnect: bool = True)
         # Document handlers hold a lock that disconnect cleanup also needs.
         sio.start_background_task(sio.disconnect, sid)
     return None
-
-
-encryption = Relay(sio, get_socket_session_user, REDIS)
 
 
 def get_session_ids_from_room(room):
@@ -704,13 +696,6 @@ async def user_join(sid, data):
     LOCAL_AUTHENTICATED_SIDS.add(sid)
     await sio.enter_room(sid, f'user:{user.id}')
 
-    # Join all the channels only if user has channels permission
-    if user.role == 'admin' or await has_permission(user.id, 'features.channels', await Config.get('user.permissions')):
-        channels = await Channels.get_channels_by_user_id(user.id)
-        log.debug('channels=%r', channels)
-        for channel in channels:
-            await sio.enter_room(sid, f'channel:{channel.id}')
-
     return {'id': user.id, 'name': user.name}
 
 
@@ -767,119 +752,6 @@ async def heartbeat(sid, data):
             'last_seen_at': int(time.time()),
         }
         await Users.update_last_active_by_id(user['id'])
-
-
-@sio.on('join-channels')
-async def join_channel(sid, data):
-    auth = data['auth'] if 'auth' in data else None
-    if not auth or 'token' not in auth:
-        return
-
-    environ = sio.get_environ(sid) or {}
-    scope = environ.get('asgi.scope') or {}
-    fastapi_app = scope.get('app')
-    redis = getattr(getattr(fastapi_app, 'state', None), 'redis', None) or REDIS
-    user = await get_verified_user_by_token(auth['token'], redis)
-    if not user:
-        return
-
-    # Join all the channels only if user has channels permission
-    if user.role == 'admin' or await has_permission(user.id, 'features.channels', await Config.get('user.permissions')):
-        channels = await Channels.get_channels_by_user_id(user.id)
-        log.debug('channels=%r', channels)
-        for channel in channels:
-            await sio.enter_room(sid, f'channel:{channel.id}')
-
-
-@sio.on('note:join')
-async def join_note(sid, data):
-    auth = data['auth'] if 'auth' in data else None
-    if not auth or 'token' not in auth:
-        return
-
-    environ = sio.get_environ(sid) or {}
-    scope = environ.get('asgi.scope') or {}
-    fastapi_app = scope.get('app')
-    redis = getattr(getattr(fastapi_app, 'state', None), 'redis', None) or REDIS
-    user = await get_verified_user_by_token(auth['token'], redis)
-    if not user:
-        return
-
-    if user.role != 'admin' and not await has_permission(
-        user.id, 'features.notes', await Config.get('user.permissions')
-    ):
-        return
-
-    note = await Notes.get_note_by_id(data['note_id'])
-    if not note:
-        log.error(f'Note {data["note_id"]} not found for user {user.id}')
-        return
-
-    if (
-        user.role != 'admin'
-        and user.id != note.user_id
-        and not await AccessGrants.has_access(
-            user_id=user.id,
-            resource_type='note',
-            resource_id=note.id,
-            permission='read',
-        )
-    ):
-        log.error(f'User {user.id} does not have access to note {data["note_id"]}')
-        return
-
-    log.debug('Joining note %s for user %s', note.id, user.id)
-    await sio.enter_room(sid, f'note:{note.id}')
-    session = SESSION_POOL.get(sid)
-    if session:
-        SESSION_POOL[sid] = {**session, 'note_ids': list(set(session.get('note_ids', [])) | {note.id})}
-        await publish_note_presence(note.id)
-
-
-@sio.on('note:leave')
-async def leave_note(sid, data):
-    note_id = data.get('note_id')
-    if isinstance(note_id, str):
-        await sio.leave_room(sid, f'note:{note_id}')
-        session = SESSION_POOL.get(sid)
-        if session:
-            locations = dict(session.get('note_locations', {}))
-            locations.pop(note_id, None)
-            SESSION_POOL[sid] = {
-                **session,
-                'note_ids': [id for id in session.get('note_ids', []) if id != note_id],
-                'note_locations': locations,
-            }
-        await publish_note_presence(note_id)
-
-
-@sio.on('events:channel')
-async def channel_events(sid, data):
-    room = f'channel:{data["channel_id"]}'
-    if sid not in (get_room_sid_map(sio.manager, '/', room) or {}):
-        return
-
-    event_data = data['data']
-    event_type = event_data['type']
-
-    user = await get_socket_session_user(sid)
-
-    if not user:
-        return
-
-    if event_type == 'typing':
-        await sio.emit(
-            'events:channel',
-            {
-                'channel_id': data['channel_id'],
-                'message_id': data.get('message_id', None),
-                'data': event_data,
-                'user': UserNameResponse(**user).model_dump(),
-            },
-            room=room,
-        )
-    elif event_type == 'last_read_at':
-        await Channels.update_member_last_read_at(data['channel_id'], user['id'])
 
 
 async def get_folder_unread_counts(user_id: str) -> dict[str, int]:
@@ -1042,32 +914,8 @@ async def ydoc_document_join(sid, data):
 
     try:
         document_id = normalize_document_id(data['document_id'])
-
         if document_id.startswith('note:'):
-            if user.get('role') != 'admin' and not await has_permission(
-                user.get('id'), 'features.notes', await Config.get('user.permissions')
-            ):
-                return
-
-            note_id = document_id.split(':')[1]
-            note = await Notes.get_note_by_id(note_id)
-            if not note:
-                log.error(f'Note {note_id} not found')
-                return
-            page = document_page(note.data, document_id)
-
-            if (
-                user.get('role') != 'admin'
-                and user.get('id') != note.user_id
-                and not await AccessGrants.has_access(
-                    user_id=user.get('id'),
-                    resource_type='note',
-                    resource_id=note.id,
-                    permission='read',
-                )
-            ):
-                log.error(f'User {user.get("id")} does not have access to note {note_id}')
-                return
+            return
 
         user_id = user['id']
         user_name = user.get('name', '')
@@ -1085,17 +933,6 @@ async def ydoc_document_join(sid, data):
 
         # Join Socket.IO room
         await sio.enter_room(sid, f'doc_{document_id}')
-        if document_id.startswith('note:'):
-            session = SESSION_POOL.get(sid)
-            if session:
-                SESSION_POOL[sid] = {
-                    **session,
-                    'note_locations': {
-                        **session.get('note_locations', {}),
-                        note_id: {'page_id': page['id'], 'document_id': document_id, 'updated_at': time.time()},
-                    },
-                }
-                await publish_note_presence(note_id)
 
         # Get the Yjs document state
         ydoc = Y.Doc()
@@ -1110,7 +947,7 @@ async def ydoc_document_join(sid, data):
             {
                 'document_id': document_id,
                 'state': list(state_update),  # Convert bytes to list for JSON
-                'content': page['content'] if document_id.startswith('note:') else None,
+                'content': None,
             },
             room=sid,
         )
@@ -1136,53 +973,8 @@ async def ydoc_document_join(sid, data):
 
 
 async def document_save_handler(document_id, data, user):
-    document_id = normalize_document_id(document_id)
-
-    if document_id.startswith('note:'):
-        note_id = document_id.split(':')[1]
-        note = await Notes.get_note_by_id(note_id)
-        if not note:
-            log.error(f'Note {note_id} not found')
-            return
-
-        if (
-            user.get('role') != 'admin'
-            and user.get('id') != note.user_id
-            and not await AccessGrants.has_access(
-                user_id=user.get('id'),
-                resource_type='note',
-                resource_id=note.id,
-                permission='write',
-            )
-        ):
-            log.error(f'User {user.get("id")} does not have write access to note {note_id}')
-            return
-
-        page = document_page(note.data, document_id)
-        if not isinstance(data.get('content'), dict):
-            return None
-        editor = await Users.get_user_by_id(user['id'])
-        if not editor or not await has_access_to_note_files(note, get_content_files(data['content']), editor):
-            raise ValueError('Cannot attach files you cannot access')
-        saved = await Notes.update_note_by_id(
-            note_id,
-            NoteUpdateForm(
-                data={'content': data['content']},
-                page_id=page['id'],
-                page_generation=page.get('generation', 0),
-            ),
-        )
-        if saved:
-            await sio.emit(
-                'events:note',
-                {
-                    'id': note_id,
-                    'page': get_page(saved.data, page['id']),
-                    'updated_at': saved.updated_at,
-                },
-                to=f'note:{note_id}',
-            )
-        return saved
+    normalize_document_id(document_id)
+    return None
 
 
 @sio.on('ydoc:document:state')
@@ -1249,34 +1041,7 @@ async def yjs_document_update(sid, data):
             return
 
         if document_id.startswith('note:'):
-            note_id = document_id.split(':')[1]
-            note = await Notes.get_note_by_id(note_id)
-            if not note:
-                log.error(f'Note {note_id} not found')
-                return
-            page = document_page(note.data, document_id)
-
-            if (
-                user.get('role') != 'admin'
-                and user.get('id') != note.user_id
-                and not await AccessGrants.has_access(
-                    user_id=user.get('id'),
-                    resource_type='note',
-                    resource_id=note.id,
-                    permission='write',
-                )
-            ):
-                log.warning(f'User {user.get("id")} does not have write access to note {note_id}. Rejecting update.')
-                return
-
-            snapshot = data.get('data')
-            if isinstance(snapshot, dict) and 'content' in snapshot:
-                editor = await Users.get_user_by_id(user['id'])
-                if not editor or not await has_access_to_note_files(
-                    note, get_content_files(snapshot['content']), editor
-                ):
-                    await sio.emit('error', {'message': 'Cannot attach files you cannot access'}, room=sid)
-                    return
+            return
 
         update = data.get('update')  # List of bytes from frontend
 
@@ -1431,7 +1196,6 @@ async def yjs_awareness_update(sid, data):
 
 @sio.event
 async def disconnect(sid, reason=None):
-    await encryption.disconnect(sid)
     LOCAL_AUTHENTICATED_SIDS.discard(sid)
     if sid in SESSION_POOL:
         chat_ids = (SESSION_POOL.get(sid) or {}).get('chat_ids', [])
@@ -1515,129 +1279,10 @@ async def socket_event_handler(event: Any, sid: str, *args: Any) -> None:
                 log.debug('Failed to relay socket event %s: %s', event, e)
 
 
-async def _make_channel_emitter(request_info):
-    """Event emitter that routes pipeline output to a channel message.
-
-    Translates chat:completion events into channel message:update socket
-    emissions, throttled to avoid flooding with per-token updates.
-    """
-    channel_id = request_info['chat_id'].removeprefix('channel:')
-    message_id = request_info['message_id']
-
-    state = {'last_emit_at': 0.0, 'output': []}
-    THROTTLE_INTERVAL = 0.15  # ~6 updates/sec
-
-    async def _emit_channel_update(
-        content: str,
-        done: bool = False,
-        output: list | None = None,
-        data: dict | None = None,
-    ):
-        from weai.models.messages import MessageForm, Messages
-
-        msg = await Messages.get_message_by_id(message_id)
-        if not msg or msg.channel_id != channel_id:
-            return
-
-        update_data = data or ({'output': output} if output else None)
-        update_form = MessageForm(content=content, data=update_data)
-        if done:
-            # Merge done flag into existing meta (preserve model_id etc.)
-            existing_meta = msg.meta or {}
-            update_form = MessageForm(
-                content=content,
-                data=update_data,
-                meta={**existing_meta, 'done': True},
-            )
-
-        await Messages.update_message_by_id(message_id, update_form)
-        message = await Messages.get_message_by_id(message_id)
-        if message:
-            await sio.emit(
-                'events:channel',
-                {
-                    'channel_id': channel_id,
-                    'message_id': message_id,
-                    'data': {
-                        'type': 'message:update',
-                        'data': message.model_dump(),
-                    },
-                },
-                to=f'channel:{channel_id}',
-            )
-
-    async def __channel_emitter__(event_data):
-        event_type = event_data.get('type')
-
-        if event_type == 'chat:completion':
-            data = event_data.get('data', {})
-            output = data.get('output')
-            content = data.get('content') or get_output_text(output)
-            done = data.get('done', False)
-
-            if not content and not output and not done:
-                return
-
-            if isinstance(output, list):
-                state['output'] = copy.deepcopy(output)
-
-            now = time.time()
-            # Tool boundaries must publish all results before waiting on the next model response.
-            if done or data.get('flush') or (now - state['last_emit_at']) >= THROTTLE_INTERVAL:
-                state['last_emit_at'] = now
-                await _emit_channel_update(content, done, output if isinstance(output, list) else None)
-
-        elif event_type == 'response:completion':
-            from weai.utils.response import handle_responses_streaming_event
-
-            data = event_data.get('data', {})
-            state['output'], _ = handle_responses_streaming_event(data, state['output'])
-            content = get_output_text(state['output'])
-
-            now = time.time()
-            if content and (now - state['last_emit_at']) >= THROTTLE_INTERVAL:
-                state['last_emit_at'] = now
-                await _emit_channel_update(content, False, state['output'])
-
-        elif event_type in ('files', 'chat:message:files'):
-            from weai.models.messages import Messages
-
-            files = event_data.get('data', {}).get('files', [])
-            if not files:
-                return
-
-            msg = await Messages.get_message_by_id(message_id)
-            if not msg or msg.channel_id != channel_id:
-                return
-
-            existing_files = (msg.data or {}).get('files')
-            for file in files:
-                if isinstance(file, dict) and file.get('id'):
-                    file['url'] = file['id']
-                    await Channels.add_file_to_channel_by_id(channel_id, file['id'], msg.user_id)
-                    await Channels.set_file_message_id_in_channel_by_id(channel_id, file['id'], message_id)
-
-            if isinstance(existing_files, list):
-                files.extend(existing_files)
-
-            await _emit_channel_update(msg.content, data={'files': files})
-
-        elif event_type == 'chat:message:error':
-            error = event_data.get('data', {}).get('error', {})
-            error_content = error.get('content', 'An error occurred') if isinstance(error, dict) else str(error)
-            await _emit_channel_update(f'Error: {error_content}', done=True)
-
-    return __channel_emitter__
-
-
 async def get_event_emitter(request_info, update_db=True):
     from weai.utils.chat import get_temporary_chat
 
     redis = get_redis_client(async_mode=True) if is_temporary_chat_id(request_info.get('chat_id')) else None
-
-    # Channel mode: route pipeline output to channel message updates
-    if (request_info.get('chat_id') or '').startswith('channel:'):
-        return await _make_channel_emitter(request_info)
 
     last_shared_emit = 0.0
     output = None

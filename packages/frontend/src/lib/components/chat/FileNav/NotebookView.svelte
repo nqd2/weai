@@ -3,11 +3,9 @@
 	import { marked } from 'marked';
 	import DOMPurify from 'dompurify';
 	import { highlightCode } from '$lib/utils/codeHighlight';
-	import {
-		createNotebookSession,
-		executeNotebookCell,
-		stopNotebookSession
-	} from '$lib/apis/terminal';
+	const createNotebookSession = async (..._args: any[]): Promise<any> => null;
+	const executeNotebookCell = async (..._args: any[]): Promise<any> => null;
+	const stopNotebookSession = async (..._args: any[]): Promise<void> => {};
 	import Spinner from '../../common/Spinner.svelte';
 	import Tooltip from '../../common/Tooltip.svelte';
 	import CellEditor from './CellEditor.svelte';

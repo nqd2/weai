@@ -1,6 +1,6 @@
 // mention-extension.ts
 import { get } from 'svelte/store';
-import { skills, terminalSkills } from '$lib/stores';
+import { skills } from '$lib/stores';
 
 type MentionOptions = {
 	triggerChar?: string; // default "@"
@@ -25,9 +25,7 @@ function mentionRenderer(token: any, options: MentionOptions = {}) {
 	const trigger = options.triggerChar ?? '@';
 	if (
 		trigger === '$' &&
-		![...(get(skills) ?? []), ...(get(terminalSkills) ?? [])].some(
-			(skill) => skill.id === token.id && skill.is_active
-		)
+		!(get(skills) ?? []).some((skill) => skill.id === token.id && skill.is_active)
 	) {
 		return escapeHtml(token.raw);
 	}
