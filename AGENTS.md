@@ -4,11 +4,14 @@ These instructions apply to the entire repository. Follow the latest user reques
 
 - [ADR-001: Production AgentRuntime path](docs/adr/ADR-001-agent-runtime-production-path.md)
 - [ADR-002: Runtime contract and service boundaries](docs/adr/ADR-002-agent-runtime-contract-domain-boundaries.md)
+- [ADR-003: General Agent Harness plugin architecture](docs/adr/ADR-003-general-agent-harness-plugin-architecture.md)
+- [General Agent Harness design](docs/design/general-agent-harness.md)
 - [Production AgentRuntime implementation plan](docs/plans/production-agent-implementation-plan.md)
 
 ## Repository and workflow
 
-- `packages/backend` contains the WeAI backend, Agent Runtime APIs, runtime, document workers, and migrations.
+- `packages/harness` contains the standalone plugin-based General Agent Harness (`harness` CLI, HTTP/SSE daemon, Cordis-in-Python microkernel, capability seams, and plugins). Keep dependencies strictly one-way (`weai -> harness`, never import `weai` inside `packages/harness`).
+- `packages/backend` contains the WeAI backend, Agent Runtime APIs, runtime, `weai/agent_runtime/harness_adapter/` (opt-in `weai.harness:v1` engine plugins), document workers, and migrations.
 - `packages/frontend` contains the Svelte application.
 - Work in the supplied checkout. Do not create a worktree.
 - If a new branch is needed, use only `feature/<feature-name>`, `dev`, or `main`. Never create a `codex/*` branch.
@@ -18,7 +21,7 @@ These instructions apply to the entire repository. Follow the latest user reques
 ## Product and architecture decisions
 
 - WeAI is a production product for **10–20 users in a rolling 30-day window**. Do not lower reliability, security, recovery, or data-integrity requirements to MVP shortcuts.
-- The current AgentRuntime is the only production execution path. DeerFlow is a conditional evaluation candidate, not a default migration.
+- The current `weai.agent_runtime:v1` remains the default production execution path. The plugin-based `weai.harness:v1` engine (`packages/harness` mounted via `weai/agent_runtime/harness_adapter/`) is opt-in only for new conversations (`WEAI_AGENT_ENGINE=weai.harness`), with `allow_code_plugins = false` enforced on `weai_enterprise`. DeerFlow is a conditional evaluation candidate, not a default migration.
 - The approved target replaces persistence for both Agent Runtime and WeAI using PostgreSQL and SQLAlchemy async. Do not retain models, backfills, history imports, or adapters solely for legacy data. Preserve the UI/Auth/RBAC/chat/model-management capabilities. User-facing import/export accepts the new versioned format.
 - Ollama is outside the product target: no Ollama provider selection, discovery, health/about probes, model management, or embedding configuration. Do not install or start Ollama to suppress connection errors.
 - Use the [Vietnamese use-case, design, test, and audit specification](docs/design/agent-runtime-use-cases-design-and-tests.md) for the detailed target; its test scenarios are planned evidence, not completed production gates.
@@ -63,7 +66,7 @@ These instructions apply to the entire repository. Follow the latest user reques
 
 ## Testing and verification
 
-- Add focused regression tests for behavior changes. Run relevant backend tests from `packages/backend` with `python -m pytest tests/<relevant-test-files>`; run frontend tests from `packages/frontend` with `node node_modules/vitest/vitest.mjs run --passWithNoTests`.
+- Add focused regression tests for behavior changes. Run relevant harness tests from repo root with `python -m pytest packages/harness/tests`, relevant backend tests from `packages/backend` with `python -m pytest tests/<relevant-test-files>`, and frontend tests from `packages/frontend` with `node node_modules/vitest/vitest.mjs run --passWithNoTests`.
 - Use a disposable test database for migration and PostgreSQL integration tests. Never point test commands at production data. PostgreSQL-only tests require `AGENT_RUNTIME_TEST_POSTGRES_URL` to reference a disposable test database.
 - Verify security isolation, stale/revoked permissions, approval expiry, patch-hash mismatch, concurrent edits, commit retry, and rollback behavior for document changes.
 - Verify runtime restart/recovery, event replay and gap handling, duplicate starts, cancel/resume, stale checkpoints, and unknown tool outcomes for runtime changes.

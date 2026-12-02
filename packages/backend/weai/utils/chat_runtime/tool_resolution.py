@@ -122,13 +122,21 @@ async def _resolve_selected_tools(request, form_data, user, metadata, extra_para
         return tools_dict, mcp_clients
 
     resolved_tool_ids = []
+    gworkspace_clis = []
     for tool_id in tool_ids:
         if tool_id.startswith('server:mcp:'):
             await _connect_mcp_tool_server(
                 request, form_data, user, extra_params, tool_id, mcp_clients, mcp_tools_dict, adapters
             )
+        elif tool_id.startswith('server:gworkspace:'):
+            gworkspace_clis.append(tool_id)
         else:
             resolved_tool_ids.append(tool_id)
+
+    if gworkspace_clis:
+        await _resolve_google_workspace_cli_tools(
+            form_data, user, extra_params, gworkspace_clis, mcp_tools_dict, adapters
+        )
 
     if resolved_tool_ids:
         tools_dict = await adapters.get_tools(
@@ -145,6 +153,69 @@ async def _resolve_selected_tools(request, form_data, user, metadata, extra_para
     if mcp_tools_dict:
         tools_dict = {**tools_dict, **mcp_tools_dict}
     return tools_dict, mcp_clients
+
+
+async def _resolve_google_workspace_cli_tools(form_data, user, extra_params, tool_ids, tools, adapters):
+    from weai.agent_runtime.google_workspace_cli_tools import (
+        build_google_workspace_cli_tools,
+        build_google_workspace_skill_tool,
+    )
+    from weai.integrations.google_workspace import (
+        cli_name_from_tool_id,
+        configured_cli_service,
+        get_google_workspace_service,
+    )
+    from weai.models.groups import Groups
+    from weai.utils.access_control import has_connection_access
+
+    event_emitter = extra_params.get('__event_emitter__')
+    group_ids = {group.id for group in await Groups.get_groups_by_member_id(user.id, include_inherited=True)}
+    status = await get_google_workspace_service().get_status(user.id)
+    cli_auth_map = status.get('cli_services') or {}
+    enabled_clis: list[str] = []
+
+    for tool_id in tool_ids:
+        cli = cli_name_from_tool_id(tool_id)
+        if not cli:
+            continue
+        connection = await configured_cli_service(cli)
+        if not connection or not await has_connection_access(user, connection, user_group_ids=group_ids):
+            continue
+        if not cli_auth_map.get(cli):
+            if event_emitter:
+                await event_emitter(
+                    {
+                        'type': 'status',
+                        'data': {
+                            'action': 'tool_oauth_required',
+                            'server_id': cli,
+                            'authorization_url': f'/oauth/clients/gworkspace:{cli}/authorize',
+                            'description': (
+                                f"Google Workspace '{cli}' requires Google authorization. "
+                                f"Connect your account via /oauth/clients/gworkspace:{cli}/authorize."
+                            ),
+                            'error': True,
+                            'done': True,
+                        },
+                    }
+                )
+            continue
+        tools.update(await build_google_workspace_cli_tools(cli, extra_params))
+        enabled_clis.append(cli)
+
+    if enabled_clis:
+        tools.update(await build_google_workspace_skill_tool(extra_params))
+        services_list = ', '.join(enabled_clis)
+        form_data['messages'] = adapters.add_or_update_system_message(
+            (
+                f'Google Workspace CLI tools are active for: {services_list}.\n'
+                '- Use `read_google_workspace_skill(service=...)` to read syntax, flags, and batch JSON recipes before issuing unfamiliar commands.\n'
+                '- Use `<service>_readonly` for reading/searching/exporting and `<service>_mutate` for any write/send/delete/share action (always provide a clear `summary` for user approval).\n'
+                '- For batch files, email bodies, or exported images/PDFs, write to `work/` with `write_workspace_file`, export to `outputs/`, inspect PNGs via `read_workspace_file(..., as_image=True)`, and never try to access OAuth tokens or call `auth` commands.'
+            ),
+            form_data['messages'],
+            append=True,
+        )
 
 
 async def _connect_mcp_tool_server(request, form_data, user, extra_params, tool_id, clients, tools, adapters):

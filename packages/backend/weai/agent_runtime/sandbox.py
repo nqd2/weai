@@ -12,14 +12,23 @@ class SandboxClient:
     def __init__(self):
         self.url = os.getenv('AGENT_RUNTIME_SANDBOX_URL', 'http://127.0.0.1:8765').rstrip('/')
 
-    async def _post(self, route: str, payload: dict, *, timeout: int = 60) -> dict:
+    async def _post(
+        self,
+        route: str,
+        payload: dict,
+        *,
+        timeout: int = 60,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
         token = os.getenv('AGENT_RUNTIME_SANDBOX_TOKEN')
         if not token:
             raise HTTPException(503, 'AGENT_RUNTIME_SANDBOX_TOKEN is not configured')
+        headers = {'X-Agent-Runtime-Sandbox-Token': token}
+        if extra_headers:
+            headers.update(extra_headers)
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(f'{self.url}{route}', json=payload,
-                                             headers={'X-Agent-Runtime-Sandbox-Token': token})
+                response = await client.post(f'{self.url}{route}', json=payload, headers=headers)
             response.raise_for_status()
             return response.json()
         except httpx.HTTPStatusError as exc:
@@ -33,6 +42,14 @@ class SandboxClient:
 
     async def run(self, payload: dict) -> dict:
         return await self._post('/run', payload, timeout=max(60, payload.get('timeout_seconds', 30) + 15))
+
+    async def run_google_cli(self, payload: dict, *, access_token: str) -> dict:
+        return await self._post(
+            '/run-google-cli',
+            payload,
+            timeout=max(60, payload.get('timeout_seconds', 45) + 15),
+            extra_headers={'X-Google-Workspace-Access-Token': access_token},
+        )
 
     async def sync(
         self,

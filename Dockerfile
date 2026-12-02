@@ -29,13 +29,16 @@ COPY packages/backend/requirements-agent-runtime.lock ./
 RUN uv pip install --system --no-cache -r requirements-agent-runtime.lock
 COPY packages/backend/weai ./weai
 RUN chmod a+rx weai weai/agent_runtime && chmod -R a+rX weai/agent_runtime/skills
-COPY scripts/check_release_manifest.py /app/scripts/
-RUN python /app/scripts/check_release_manifest.py
+COPY scripts/check_release_manifest.py scripts/install_google_workspace_clis.py /app/scripts/
+RUN python /app/scripts/check_release_manifest.py && \
+    python /app/scripts/install_google_workspace_clis.py --dest /opt/google-workspace-cli/bin --manifest /app/packages/backend/weai/integrations/google_workspace/cli_manifest.json && \
+    python /app/scripts/install_google_workspace_clis.py --dest /opt/google-workspace-cli/bin --manifest /app/packages/backend/weai/integrations/google_workspace/cli_manifest.json --verify-only
 ENV PYTHONPATH="/app/packages/backend" \
     ENV=prod \
     DATA_DIR=/app/data \
     FRONTEND_BUILD_DIR=/app/packages/backend/weai/frontend \
     NODE_PATH=/opt/agent-runtime-js/node_modules \
+    AGENT_RUNTIME_GOOGLE_CLI_DIR=/opt/google-workspace-cli/bin \
     PORT=8080 \
     PYTHONUNBUFFERED=1
 RUN mkdir -p /app/data

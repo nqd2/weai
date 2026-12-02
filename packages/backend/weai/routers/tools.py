@@ -154,6 +154,39 @@ async def get_tools(
             )
         )
 
+    # Google Workspace CLI Integrations (gdrive, gdocs, gsheets, gslides, gmail)
+    if await Config.get('google_workspace.cli.enable', False):
+        from weai.integrations.google_workspace import (
+            CLI_SERVICE_NAMES,
+            configured_cli_service,
+            get_google_workspace_service,
+        )
+
+        workspace_status = await get_google_workspace_service().get_status(user.id)
+        cli_auth_map = workspace_status.get('cli_services') or {}
+        for cli_name in CLI_SERVICE_NAMES:
+            cli_conn = await configured_cli_service(cli_name)
+            if not cli_conn:
+                continue
+            tool_id = f'server:gworkspace:{cli_name}'
+            server_connections[tool_id] = cli_conn
+            info = cli_conn.get('info') or {}
+            tools.append(
+                ToolUserResponse(
+                    **{
+                        'id': tool_id,
+                        'user_id': tool_id,
+                        'name': info.get('name', cli_name),
+                        'meta': {
+                            'description': info.get('description', ''),
+                        },
+                        'updated_at': int(time.time()),
+                        'created_at': int(time.time()),
+                        'authenticated': bool(cli_auth_map.get(cli_name)),
+                    }
+                )
+            )
+
     # MCP Tool Servers
     for server in (await Config.get('tool_server.connections', [])) if ENABLE_TOOL_SERVERS else []:
         if server.get('type', 'openapi') == 'mcp' and (server.get('config') or {}).get('enable'):
@@ -216,7 +249,24 @@ async def get_tools(
 
 @router.get('/id/{id}/specs')
 async def get_tool_specs(request: Request, id: str, user=Depends(get_verified_user)):
-    """Discover tools for an accessible connection. Currently supports MCP."""
+    """Discover tools for an accessible connection. Supports Google Workspace CLI and MCP."""
+    if id.startswith('server:gworkspace:'):
+        from weai.agent_runtime.google_workspace_cli_tools import CLI_TOOL_HANDLERS
+        from weai.integrations.google_workspace import cli_name_from_tool_id, configured_cli_service
+        from weai.utils.tools import get_builtin_tool_spec
+
+        cli = cli_name_from_tool_id(id)
+        connection = await configured_cli_service(cli) if cli else None
+        if not cli or not connection or not await has_connection_access(user, connection):
+            raise HTTPException(status_code=404, detail='Tool not found')
+        ro_fn, mut_fn = CLI_TOOL_HANDLERS[cli]
+        return {
+            'specs': [
+                {'name': spec['name'], 'description': spec.get('description', '')}
+                for spec in (get_builtin_tool_spec(ro_fn), get_builtin_tool_spec(mut_fn))
+            ]
+        }
+
     if not id.startswith('server:mcp:'):
         raise HTTPException(status_code=404, detail='Tool not found')
 

@@ -1,4 +1,4 @@
-"""Server-owned Workspace tool policy and exact, expiring approval receipts."""
+"""Server-owned Workspace tool policy, CLI risk classification, and exact expiring approval receipts."""
 from __future__ import annotations
 
 import hashlib
@@ -21,6 +21,52 @@ PREVIEW_TOOLS = {
 }
 CONFIRM_TOOLS = {'drive': frozenset({'copy_file', 'create_file', 'request_access', 'trash_file', 'update_file'})}
 
+# High-risk mutating CLI subcommands that send external communications,
+# permanently destroy data, or widen sharing permissions.
+HIGH_RISK_CLI_MUTATIONS: dict[str, dict[str, str]] = {
+    'gmail': {
+        'send': 'Sends an external email immediately as your Google account.',
+        'send-with-attachment': 'Sends an external email with file attachment(s) as your Google account.',
+        'reply': 'Sends an email reply immediately as your Google account.',
+        'forward': 'Forwards an email to another recipient as your Google account.',
+        'send-draft': 'Sends an existing draft immediately as your Google account.',
+        'trash': 'Moves Gmail message(s) to Trash.',
+        'delete-draft': 'Permanently deletes a Gmail draft (bypasses Trash and cannot be undone).',
+        'delete-label': 'Permanently deletes a Gmail label.',
+    },
+    'gdrive': {
+        'empty-trash': 'Permanently deletes EVERY file in Google Drive Trash. This cannot be undone.',
+        'trash': 'Moves a Google Drive file or folder to Trash.',
+        'share': 'Grants external access to a Google Drive file or folder.',
+        'remove-permission': 'Revokes someone else\'s access to a Google Drive file or folder.',
+    },
+    'gdocs': {
+        'delete-doc': 'Permanently deletes the entire Google Doc. This cannot be undone.',
+        'delete': 'Permanently deletes a content range from the Google Doc.',
+        'clear': 'Clears all content in the Google Doc.',
+        'delete-tab': 'Permanently deletes a tab from the Google Doc.',
+        'delete-comment': 'Permanently deletes a comment thread from the Google Doc.',
+        'share': 'Grants external access to the Google Doc.',
+    },
+    'gsheets': {
+        'delete': 'Permanently deletes the entire Google Spreadsheet. This cannot be undone.',
+        'delete-sheet': 'Permanently deletes a sheet tab and all its data.',
+        'delete-rows': 'Permanently deletes rows from the spreadsheet.',
+        'delete-cols': 'Permanently deletes columns from the spreadsheet.',
+        'clear': 'Clears cell values from the target range.',
+        'share': 'Grants external access to the Google Spreadsheet.',
+    },
+    'gslides': {
+        'delete-slide': 'Permanently deletes a slide and its speaker notes.',
+        'delete-element': 'Permanently deletes an element from a slide.',
+        'share': 'Grants external access to the Google Slides presentation.',
+    },
+}
+
+UNATTENDED_BLOCKED_GMAIL_COMMANDS = frozenset({
+    'send', 'send-with-attachment', 'reply', 'forward', 'react', 'create-reaction', 'send-draft',
+})
+
 
 def tool_policy(service: str, name: str) -> str:
     if name in READ_TOOLS.get(service, ()):
@@ -30,6 +76,35 @@ def tool_policy(service: str, name: str) -> str:
     if name in CONFIRM_TOOLS.get(service, ()):
         return 'confirm'
     return 'blocked'
+
+
+def cli_tool_policy(cli: str, namespace: str, command: str) -> str:
+    """Return 'read', 'confirm', or 'blocked' for a Google Workspace CLI invocation."""
+    from weai.agent_runtime.google_cli_broker import ALLOWED_SUBCOMMANDS
+
+    allowed = ALLOWED_SUBCOMMANDS.get(cli, {}).get(namespace, frozenset())
+    if command not in allowed:
+        return 'blocked'
+    if namespace == 'readonly':
+        return 'read'
+    if namespace == 'mutate':
+        return 'confirm'
+    return 'blocked'
+
+
+def cli_risk_assessment(cli: str, namespace: str, command: str, args: list[str] | None = None) -> tuple[str, str | None]:
+    """Classify a CLI mutation into ('high' | 'standard' | 'read', warning_message)."""
+    if namespace == 'readonly':
+        return 'read', None
+    high_map = HIGH_RISK_CLI_MUTATIONS.get(cli, {})
+    warning = high_map.get(command)
+    if warning:
+        if command == 'share' and args and any(
+            arg == 'anyone' or arg == '--type=anyone' for arg in args
+        ):
+            warning = 'Creates a PUBLIC share link accessible to anyone on the internet.'
+        return 'high', warning
+    return 'standard', None
 
 
 def _key() -> bytes:

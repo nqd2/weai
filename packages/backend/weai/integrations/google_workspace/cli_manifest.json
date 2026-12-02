@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "base_url": "https://storage.googleapis.com/antigravity-public/plugin/cli",
+  "clis": {
+    "gdrive": {
+      "version": "1015343799",
+      "platforms": {
+        "linux_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/1015343799/linux_x86_64/gdrive",
+          "sha256": "05ed911643e2a3acd38acccab8a0b05b87afa961bdbc9012ce56f0cbcaed0418",
+          "size": 41208951
+        },
+        "linux_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/1015343799/linux_arm64/gdrive",
+          "sha256": "577fdee8a52e1b392580ad90c2c6f0d35df0cfc2c62bd19be6fbf635274a9483",
+          "size": 39349663
+        },
+        "windows_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/1015343799/windows_x86_64/gdrive",
+          "sha256": "b8c153d89c30248e354d2d7eac71a829cb3ae121f3d23b626369c7e67a69b53e",
+          "size": 45718680
+        },
+        "darwin_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/1015343799/darwin_arm64/gdrive",
+          "sha256": "fffe3289f874e88b1883810afa9e2a7eb84a788f6a06ced605326311055fd443",
+          "size": 31592864
+        }
+      }
+    },
+    "gdocs": {
+      "version": "986250228",
+      "platforms": {
+        "linux_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/linux_x86_64/gdocs",
+          "sha256": "7e24ae326c1575a7be01ea1a5eb354925cbb9c7036f78b23ef3462bab1461030",
+          "size": 38977790
+        },
+        "linux_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/linux_arm64/gdocs",
+          "sha256": "8a4cf31be0fe4dd5d5cd3ce23b3a67b7b4d26a16d5bd0830f89589ba757f09a9",
+          "size": 36320890
+        },
+        "windows_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/windows_x86_64/gdocs",
+          "sha256": "869b3f412c0bec96cd2480c8029a30c076e586690e2461979c78a5f8d3461bc7",
+          "size": 33914520
+        },
+        "darwin_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/darwin_arm64/gdocs",
+          "sha256": "19a6c0a37692e8a9bc1b32052f281fea9ed4607170dfc9c027284166af419514",
+          "size": 31938752
+        }
+      }
+    },
+    "gsheets": {
+      "version": "986250228",
+      "platforms": {
+        "linux_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/linux_x86_64/gsheets",
+          "sha256": "17e9613e23e6b8d379f1da59e8f95e7732eb77317a93fccca33f456d956afe30",
+          "size": 32388446
+        },
+        "linux_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/linux_arm64/gsheets",
+          "sha256": "b1a651c43a9c88e4637e1b7902f52f98c4a0c8769d7433ed32028bf22aef7487",
+          "size": 30271490
+        },
+        "windows_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/windows_x86_64/gsheets",
+          "sha256": "bab27b983cb3e22b9ac02853e961ca6a6aa7059609e92788cb436f80316f6c4f",
+          "size": 28254360
+        },
+        "darwin_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/darwin_arm64/gsheets",
+          "sha256": "dd1e7f565b3f9fd8add24dc29142710888cfc75db88e78e4a4f8674960ccf7f6",
+          "size": 26605504
+        }
+      }
+    },
+    "gslides": {
+      "version": "986250228",
+      "platforms": {
+        "linux_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/linux_x86_64/gslides",
+          "sha256": "e5900f461ca68c9406dad68666482d3019fc86455758581a347822acf6b514b4",
+          "size": 32256237
+        },
+        "linux_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/linux_arm64/gslides",
+          "sha256": "2d61ad08a71411de9f388424a1fad84483bfe7968ecee423feb497dc52a6154b",
+          "size": 30142689
+        },
+        "windows_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/windows_x86_64/gslides",
+          "sha256": "2d06f5f4339186893e1acd379960a9a0086657a2989c3fc2fba529f4ca9451c0",
+          "size": 28094104
+        },
+        "darwin_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/986250228/darwin_arm64/gslides",
+          "sha256": "b42e626cf005bc01281431e0585912544137b085af5469b489cc9f76fbc6ad1f",
+          "size": 26467616
+        }
+      }
+    },
+    "gmail": {
+      "version": "1017793813",
+      "platforms": {
+        "linux_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/1017793813/linux_x86_64/gmail",
+          "sha256": "2e3a0780896b4c6979df7f153ecbe2cb5feb8f6156613dc97b2897f2c63290bb",
+          "size": 41816936
+        },
+        "linux_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/1017793813/linux_arm64/gmail",
+          "sha256": "740b1d525d2974b65b9f1634cf9c13719129aebe381144b1164c60c11b54305d",
+          "size": 40000096
+        },
+        "windows_x86_64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/1017793813/windows_x86_64/gmail",
+          "sha256": "ffce5d299e28105834ef829877e77f0f95f9c7bf888320d3cd313614c1415731",
+          "size": 46394520
+        },
+        "darwin_arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/plugin/cli/1017793813/darwin_arm64/gmail",
+          "sha256": "bb8906a1c8a9e0eed439bbbffce3b7f303f9b3ad7fdf7e3545208c95555dc54f",
+          "size": 32090976
+        }
+      }
+    }
+  }
+}

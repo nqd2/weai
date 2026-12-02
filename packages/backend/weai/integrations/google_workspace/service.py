@@ -25,11 +25,15 @@ from .models import WorkspaceAttempt, WorkspaceConnection
 from .provider import AUTHORIZATION_URL, Google, validated_scopes
 from .registry import (
     CALLBACK_PATH,
-    DRIVE_SCOPE,
+    CLI_SERVICE_NAMES,
     GOOGLE_WORKSPACE_TOOL_IDS,
-    IDENTITY_SCOPES,
     PROVIDER,
+    active_scope_profile,
+    cli_name_from_client_id,
+    configured_cli_service,
     configured_official_connection,
+    granted_scopes_cover_cli,
+    requested_scope_string,
 )
 
 
@@ -134,11 +138,22 @@ async def _permission(user, client_id):
     from weai.utils.access_control import has_connection_access, has_permission
 
     if client_id:
+        from weai.models.groups import Groups
+
+        group_ids = {group.id for group in await Groups.get_groups_by_member_id(user.id, include_inherited=True)}
+        if cli_name_from_client_id(client_id):
+            cli_connection = await configured_cli_service(client_id)
+            if (
+                cli_connection
+                and (cli_connection.get('config') or {}).get('enable')
+                and await has_connection_access(user, cli_connection, user_group_ids=group_ids)
+            ):
+                return
+            raise ConnectionError('forbidden', 'You do not have access to this Google Workspace integration.', 403)
+
         from weai.env import ENABLE_TOOL_SERVERS
 
         connection = await configured_official_connection(client_id)
-        from weai.models.groups import Groups
-        group_ids = {group.id for group in await Groups.get_groups_by_member_id(user.id, include_inherited=True)}
         if (
             ENABLE_TOOL_SERVERS
             and connection
@@ -146,11 +161,20 @@ async def _permission(user, client_id):
             and await has_connection_access(user, connection, user_group_ids=group_ids)
         ):
             return
-    elif await Config.get('google_drive.enable', False):
-        if user.role == 'admin' or await has_permission(
-            user.id, 'chat.file_upload', await Config.get('user.permissions')
-        ):
-            return
+    else:
+        if await Config.get('google_drive.enable', False):
+            if user.role == 'admin' or await has_permission(
+                user.id, 'chat.file_upload', await Config.get('user.permissions')
+            ):
+                return
+        if await Config.get('google_workspace.cli.enable', False):
+            from weai.models.groups import Groups
+
+            group_ids = {group.id for group in await Groups.get_groups_by_member_id(user.id, include_inherited=True)}
+            for cli in CLI_SERVICE_NAMES:
+                cli_connection = await configured_cli_service(cli)
+                if cli_connection and await has_connection_access(user, cli_connection, user_group_ids=group_ids):
+                    return
     raise ConnectionError('forbidden', 'You do not have access to this Google Workspace integration.', 403)
 
 
@@ -190,7 +214,7 @@ class GoogleWorkspaceConnectionService:
             await db.flush()
         return conn
 
-    async def _state(self, db, user_id, user, conn):
+    async def _state(self, db, user_id, user, conn, *, profile: str | None = None):
         if conn is None:
             legacy = select(OAuthSession.id).where(
                 OAuthSession.user_id == user_id,
@@ -204,8 +228,9 @@ class GoogleWorkspaceConnectionService:
         if conn.state == 'connected':
             if not conn.session_id or _subject(user) != conn.subject:
                 return 'reconnect_required'
+            effective_profile = profile or await active_scope_profile(db=db)
             try:
-                validated_scopes(' '.join(conn.scopes or []))
+                validated_scopes(' '.join(conn.scopes or []), profile=effective_profile)
             except (ConnectionError, TypeError):
                 return 'reconnect_required'
             stored = await db.get(OAuthSession, conn.session_id)
@@ -220,18 +245,26 @@ class GoogleWorkspaceConnectionService:
     async def get_status(self, user_id: str) -> dict:
         async with self.sessions() as db:
             conn = await db.get(WorkspaceConnection, user_id)
+            profile = await active_scope_profile(db=db)
             try:
                 user, _ = await self._principal(db, user_id)
-                state = await self._state(db, user_id, user, conn)
+                state = await self._state(db, user_id, user, conn, profile=profile)
             except ConnectionError as exc:
                 state = exc.code
             connected = state == 'connected'
+            scopes = conn.scopes if connected else []
+            cli_services = {
+                cli: connected and granted_scopes_cover_cli(scopes, cli, profile=profile)
+                for cli in CLI_SERVICE_NAMES
+            }
             return {
                 'connected': connected,
                 'state': state,
                 'account_email': conn.account_email if connected else None,
-                'scopes': conn.scopes if connected else [],
+                'scopes': scopes,
+                'scope_profile': profile,
                 'services': list(GOOGLE_WORKSPACE_TOOL_IDS),
+                'cli_services': cli_services,
                 'reason': None if connected else state,
             }
 
@@ -248,6 +281,7 @@ class GoogleWorkspaceConnectionService:
         async with self.sessions() as permission_db:
             authorized_principal, _ = await self._principal(permission_db, user.id)
         await _permission(authorized_principal, alias)
+        profile = await active_scope_profile()
         async with self.sessions.begin() as db:
             principal, auth = await self._principal(db, user.id, lock=True)
             if stamp != auth.session_stamp:
@@ -263,6 +297,7 @@ class GoogleWorkspaceConnectionService:
                 'client_id': client_id,
                 'subject': _subject(principal),
                 'alias': alias,
+                'scope_profile': profile,
                 'return_url': _return_url(request, settings, return_to),
             }
             db.add(
@@ -285,7 +320,7 @@ class GoogleWorkspaceConnectionService:
                     'client_id': client_id,
                     'redirect_uri': redirect_uri,
                     'response_type': 'code',
-                    'scope': IDENTITY_SCOPES + ' ' + DRIVE_SCOPE,
+                    'scope': requested_scope_string(profile),
                     'access_type': 'offline',
                     'prompt': 'consent',
                     'include_granted_scopes': 'false',
@@ -357,7 +392,11 @@ class GoogleWorkspaceConnectionService:
                 code_verifier=context['verifier'],
                 redirect_uri=context['redirect_uri'],
             )
-            scopes = validated_scopes(token.get('scope'))
+            current_profile = await active_scope_profile(db=db)
+            attempt_profile = context.get('scope_profile') or current_profile
+            if attempt_profile != current_profile:
+                raise ConnectionError('authorization_changed', 'Start a new Google Workspace connection.', 409)
+            scopes = validated_scopes(token.get('scope'), profile=current_profile)
             identity = await self.google.verified_identity(token, client_id, context['nonce'])
             if identity['sub'] != _subject(principal):
                 raise ConnectionError('account_mismatch', 'Choose the Google account linked to your WeAI account.', 403)
@@ -397,9 +436,10 @@ class GoogleWorkspaceConnectionService:
     async def get_access_token(self, user_id: str, *, force_refresh=False) -> dict:
         failure = None
         async with self.sessions.begin() as db:
+            profile = await active_scope_profile(db=db)
             user, _ = await self._principal(db, user_id, lock=True)
             conn = await db.get(WorkspaceConnection, user_id)
-            state = await self._state(db, user_id, user, conn)
+            state = await self._state(db, user_id, user, conn, profile=profile)
             if state != 'connected':
                 raise ConnectionError(state, 'Connect your Google Workspace account.', 401)
             stored = await db.scalar(
@@ -419,7 +459,7 @@ class GoogleWorkspaceConnectionService:
                         client_id, secret, grant_type='refresh_token', refresh_token=token['refresh_token']
                     )
                     if 'scope' in refreshed:
-                        conn.scopes = validated_scopes(refreshed['scope'])
+                        conn.scopes = validated_scopes(refreshed['scope'], profile=profile)
                     token['access_token'] = refreshed['access_token']
                     if refreshed.get('refresh_token'):
                         token['refresh_token'] = refreshed['refresh_token']

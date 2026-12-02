@@ -485,6 +485,37 @@ async def run_workspace(request: RunRequest) -> dict:
         return await _run_workspace(root, request)
 
 
+from .google_cli_broker import GoogleCliRunRequest, run_google_cli_in_workspace
+
+
+@app.post('/run-google-cli', dependencies=[Depends(_authorize)])
+async def run_google_cli(
+    request: GoogleCliRunRequest,
+    x_google_workspace_access_token: str | None = Header(default=None),
+) -> dict:
+    root = _workspace(request.workspace_id)
+    async with _workspace_lock(root):
+        _, _, uid = _sync_workspace_inputs(
+            root,
+            request.input_revisions,
+            request.inputs,
+            allow_missing=False,
+        )
+        return await run_google_cli_in_workspace(
+            root,
+            request,
+            x_google_workspace_access_token or '',
+            uid=uid,
+            child_setup=_child_setup,
+            read_excerpt=_read_excerpt,
+            decode_output=_decode_output,
+            max_output_bytes=MAX_OUTPUT_BYTES,
+            max_output_files=MAX_OUTPUT_FILES,
+            load_metadata=_metadata,
+            save_metadata=_save_metadata,
+        )
+
+
 async def _run_workspace(root: Path, request: RunRequest) -> dict:
     if request.skill:
         script = _skill_script(request.skill, request.script)
