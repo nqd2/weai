@@ -1,0 +1,71 @@
+name = 'weai_enterprise'
+description = 'Production WeAI enterprise profile enforcing strict boundaries, dual budgets, and zero code plugins'
+execution_mode = 'read-only'
+allow_code_plugins = false
+
+[settings]
+max_prep_chars = 95000
+max_wire_chars = 100000
+max_wire_bytes = 380000
+approval_window_seconds = 900
+rolling_user_window_days = 30
+target_user_band = '10-20'
+
+[[plugins]]
+entry_id = 'runtime_adapter'
+plugin = 'weai.runtime_adapter'
+enabled = true
+
+[plugins.config]
+engine_type = 'weai.agent_runtime'
+engine_version = 'v1'
+
+[[plugins]]
+entry_id = 'event_sink'
+plugin = 'weai.event_sink'
+enabled = true
+
+[plugins.config]
+persist_before_publish = true
+
+[[plugins]]
+entry_id = 'provider_gateway'
+plugin = 'weai.provider_gateway'
+enabled = true
+
+[plugins.config]
+max_prep_chars = 95000
+max_wire_chars = 100000
+max_wire_bytes = 380000
+
+[[plugins]]
+entry_id = 'tool_guard'
+plugin = 'weai.tool_guard'
+enabled = true
+
+[plugins.config]
+quarantine_unknown_outcomes = true
+
+[[plugins]]
+entry_id = 'document_api'
+plugin = 'weai.document_api'
+enabled = true
+
+[plugins.config]
+delegate_commits_to_revision_service = true
+
+[[plugins]]
+entry_id = 'approval'
+plugin = 'weai.approval_bridge'
+enabled = true
+
+[plugins.config]
+fail_closed = true
+
+[[plugins]]
+entry_id = 'agent_loop'
+plugin = 'harness.agent_loop'
+enabled = true
+
+[plugins.config]
+max_steps = 40

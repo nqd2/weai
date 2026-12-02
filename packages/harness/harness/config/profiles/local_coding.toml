@@ -1,0 +1,67 @@
+name = 'local_coding'
+description = 'Local interactive coding profile with workspace-write sandbox and code plugins enabled'
+execution_mode = 'workspace-write'
+allow_code_plugins = true
+
+[settings]
+max_prep_chars = 95000
+max_wire_chars = 100000
+max_wire_bytes = 380000
+default_timeout_s = 30.0
+
+[[plugins]]
+entry_id = 'storage'
+plugin = 'harness.storage_sqlite'
+enabled = true
+
+[plugins.config]
+db_path = '.harness/state.db'
+
+[[plugins]]
+entry_id = 'artifacts'
+plugin = 'harness.artifacts_local'
+enabled = true
+
+[plugins.config]
+root_dir = '.harness/artifacts'
+
+[[plugins]]
+entry_id = 'execution'
+plugin = 'harness.execution_local'
+enabled = true
+
+[plugins.config]
+mode = 'workspace-write'
+timeout_s = 30.0
+
+[[plugins]]
+entry_id = 'approval'
+plugin = 'harness.approval_local'
+enabled = true
+
+[plugins.config]
+default_policy = 'ask'
+
+[[plugins]]
+entry_id = 'prompt'
+plugin = 'harness.prompt_default'
+enabled = true
+
+[plugins.config]
+include_workspace_rules = true
+
+[[plugins]]
+entry_id = 'tools'
+plugin = 'harness.tools_default'
+enabled = true
+
+[plugins.config]
+max_output_chars = 16000
+
+[[plugins]]
+entry_id = 'agent_loop'
+plugin = 'harness.agent_loop'
+enabled = true
+
+[plugins.config]
+max_steps = 40

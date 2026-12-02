@@ -1,0 +1,40 @@
+[project]
+name = 'mini-hermes-harness'
+version = '0.1.0'
+description = 'Plugin-first agent harness microkernel'
+requires-python = '>=3.11, <3.13'
+dependencies = []
+
+[project.optional-dependencies]
+config = ['pydantic>=2.0']
+sqlite = ['aiosqlite>=0.20']
+dev = ['pytest>=8.0', 'pytest-asyncio>=1.0', 'ruff>=0.15']
+
+[project.scripts]
+harness = 'harness.cli.main:cli_entry'
+
+[build-system]
+requires = ['hatchling']
+build-backend = 'hatchling.build'
+
+[tool.hatch.build.targets.wheel]
+packages = ['harness']
+
+[tool.pytest.ini_options]
+asyncio_mode = 'auto'
+asyncio_default_fixture_loop_scope = 'function'
+testpaths = ['tests']
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.format]
+quote-style = 'single'
+docstring-code-format = false
+
+[tool.ruff.lint]
+select = ['E', 'F', 'W', 'I', 'UP', 'C90', 'Q', 'ICN']
+flake8-import-conventions.banned-from = ['ast', 'datetime']
+flake8-import-conventions.aliases = { datetime = 'dt' }
+flake8-quotes.inline-quotes = 'single'
+mccabe.max-complexity = 10

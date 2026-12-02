@@ -17,7 +17,15 @@ from starlette.responses import Response, StreamingResponse
 from weai.utils.json_codec import JSONCodec
 
 from .artifacts import AgentArtifactStore
-from .contracts import CURRENT_ENGINE_TYPE, CURRENT_ENGINE_VERSION, ConversationEngineBinding, RunBinding
+from .contracts import (
+    CURRENT_ENGINE_TYPE,
+    CURRENT_ENGINE_VERSION,
+    HARNESS_ENGINE_TYPE,
+    ConversationEngineBinding,
+    RunBinding,
+    resolve_engine_binding,
+    validate_checkpoint_binding,
+)
 from .outputs import ToolOutputManager
 from .repository import AgentRepository, StaleRunError
 from .request_budget import RequestBudgetManager
@@ -88,13 +96,70 @@ class AgentRuntime:
         output_manager: ToolOutputManager | None = None,
         worker_id: str | None = None,
         lease_seconds: int = 90,
+        engine_binding: ConversationEngineBinding | None = None,
     ):
         self.repository = repository
-        self.engine_binding = ConversationEngineBinding(CURRENT_ENGINE_TYPE, CURRENT_ENGINE_VERSION)
+        self.engine_binding = engine_binding or ConversationEngineBinding(CURRENT_ENGINE_TYPE, CURRENT_ENGINE_VERSION)
         self.artifact_store = artifact_store
         self.output_manager = output_manager or ToolOutputManager(_configured_tool_output_limit())
         self.worker_id = worker_id or f'chat-{uuid.uuid4()}'
         self.lease_seconds = max(15, lease_seconds)
+
+    @staticmethod
+    def resolve_engine_binding(
+        *,
+        session: Any | None = None,
+        existing_binding: ConversationEngineBinding | None = None,
+        engine_type: str | None = None,
+        engine_version: str | None = None,
+        strict_existing: bool = False,
+    ) -> ConversationEngineBinding:
+        """Resolve immutable engine binding; existing conversations stay on their pinned engine."""
+        return resolve_engine_binding(
+            session=session,
+            existing_binding=existing_binding,
+            engine_type=engine_type,
+            engine_version=engine_version,
+            strict_existing=strict_existing,
+        )
+
+    @classmethod
+    def configured_engine(
+        cls,
+        *,
+        engine_type: str | None = None,
+        engine_version: str | None = None,
+        session: Any | None = None,
+        repository: AgentRepository | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Return the runtime instance bound to ``session`` or selected for a new conversation."""
+        binding = resolve_engine_binding(
+            session=session,
+            engine_type=engine_type,
+            engine_version=engine_version,
+            strict_existing=engine_type is not None or engine_version is not None,
+        )
+        if binding == ConversationEngineBinding(CURRENT_ENGINE_TYPE, CURRENT_ENGINE_VERSION):
+            if repository is None and not kwargs:
+                return cls.configured()
+            if repository is None:
+                from weai.internal.db import AsyncSessionLocal
+
+                repository = AgentRepository(AsyncSessionLocal)
+            return cls(repository, engine_binding=binding, **kwargs)
+        if binding.engine_type == HARNESS_ENGINE_TYPE:
+            from importlib import import_module
+
+            engine_cls = import_module('.harness_adapter.engine', __package__).WeAIHarnessEngine
+            return engine_cls(repository=repository, engine_version=binding.engine_version, **kwargs)
+        raise HTTPException(
+            status_code=409,
+            detail={
+                'code': 'runtime_binding_mismatch',
+                'message': f'Unsupported execution engine {binding.engine_type}:{binding.engine_version}.',
+            },
+        )
 
     @classmethod
     def configured(cls) -> AgentRuntime:
@@ -190,7 +255,16 @@ class AgentRuntime:
             raise HTTPException(status_code=404, detail='Agent turn not found.')
         session = await self.repository.get_turn_session(turn.session_id)
         if session is None or ConversationEngineBinding.from_session(session) != self.engine_binding:
-            raise HTTPException(status_code=409, detail='Run is bound to another execution engine.')
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    'code': 'runtime_binding_mismatch',
+                    'message': 'Run is bound to another execution engine.',
+                },
+            )
+        checkpoint = await self.repository.latest_checkpoint(turn.id)
+        if checkpoint is not None:
+            validate_checkpoint_binding(checkpoint, self.engine_binding)
         if (
             turn.status not in {'waiting_approval', 'waiting_user_input', 'interrupted', 'paused'}
             or turn.cancel_requested
@@ -245,7 +319,7 @@ class AgentRuntime:
             raise HTTPException(
                 status_code=409,
                 detail={
-                    'code': 'conversation_engine_mismatch',
+                    'code': 'runtime_binding_mismatch',
                     'message': (
                         'This conversation is pinned to another execution engine and cannot be switched between turns.'
                     ),

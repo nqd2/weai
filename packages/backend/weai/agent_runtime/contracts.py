@@ -4,14 +4,25 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from fastapi import HTTPException
 
-
 CURRENT_ENGINE_TYPE = 'weai.agent_runtime'
 CURRENT_ENGINE_VERSION = 'v1'
+HARNESS_ENGINE_TYPE = 'weai.harness'
+HARNESS_ENGINE_VERSION = 'v1'
+
+_ENGINE_ALIASES: dict[str, tuple[str, str]] = {
+    '': (CURRENT_ENGINE_TYPE, CURRENT_ENGINE_VERSION),
+    'default': (CURRENT_ENGINE_TYPE, CURRENT_ENGINE_VERSION),
+    'agent_runtime': (CURRENT_ENGINE_TYPE, CURRENT_ENGINE_VERSION),
+    'weai.agent_runtime': (CURRENT_ENGINE_TYPE, CURRENT_ENGINE_VERSION),
+    'harness': (HARNESS_ENGINE_TYPE, HARNESS_ENGINE_VERSION),
+    'weai.harness': (HARNESS_ENGINE_TYPE, HARNESS_ENGINE_VERSION),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +75,92 @@ class RunBinding:
 
     def as_dict(self) -> dict[str, str]:
         return asdict(self)
+
+
+def _normalize_requested_binding(
+    engine_type: str | None = None,
+    engine_version: str | None = None,
+) -> ConversationEngineBinding:
+    raw = (os.getenv('WEAI_AGENT_ENGINE', '') if engine_type is None else engine_type).strip().lower()
+    resolved = _ENGINE_ALIASES.get(raw)
+    if resolved is None:
+        raise ValueError(f'Unsupported agent engine: {raw!r}')
+    resolved_type, default_version = resolved
+    return ConversationEngineBinding(
+        engine_type=resolved_type,
+        engine_version=(engine_version.strip() if engine_version and engine_version.strip() else default_version),
+    )
+
+
+def resolve_engine_binding(
+    *,
+    session: Any | None = None,
+    existing_binding: ConversationEngineBinding | None = None,
+    engine_type: str | None = None,
+    engine_version: str | None = None,
+    strict_existing: bool = False,
+) -> ConversationEngineBinding:
+    """Resolve immutable conversation engine binding without switching existing conversations."""
+    pinned = existing_binding
+    if pinned is None and session is not None:
+        pinned = ConversationEngineBinding.from_session(session)
+
+    if pinned is not None:
+        if strict_existing and (engine_type is not None or engine_version is not None):
+            requested = _normalize_requested_binding(engine_type=engine_type, engine_version=engine_version)
+            if pinned != requested:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        'code': 'runtime_binding_mismatch',
+                        'message': 'A conversation cannot switch execution engines after creation.',
+                        'pinned': {'engine_type': pinned.engine_type, 'engine_version': pinned.engine_version},
+                        'requested': {'engine_type': requested.engine_type, 'engine_version': requested.engine_version},
+                    },
+                )
+        return pinned
+
+    return _normalize_requested_binding(engine_type=engine_type, engine_version=engine_version)
+
+
+def validate_checkpoint_binding(
+    checkpoint: Any,
+    expected_binding: ConversationEngineBinding | RunBinding,
+) -> None:
+    """Reject cross-engine checkpoint resume with HTTP 409 runtime_binding_mismatch."""
+    raw_binding = None
+    if isinstance(checkpoint, dict):
+        raw_binding = checkpoint.get('run_binding') or checkpoint.get('binding')
+    elif hasattr(checkpoint, 'data') and isinstance(checkpoint.data, dict):
+        raw_binding = checkpoint.data.get('run_binding') or checkpoint.data.get('binding')
+    elif hasattr(checkpoint, 'binding'):
+        raw_binding = checkpoint.binding
+
+    if raw_binding is None:
+        return
+
+    if isinstance(raw_binding, dict):
+        cp_type = raw_binding.get('engine_type')
+        cp_version = raw_binding.get('engine_version')
+    else:
+        cp_type = getattr(raw_binding, 'engine_type', None)
+        cp_version = getattr(raw_binding, 'engine_version', None)
+
+    if (cp_type and cp_type != expected_binding.engine_type) or (
+        cp_version and cp_version != expected_binding.engine_version
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                'code': 'runtime_binding_mismatch',
+                'message': 'Checkpoint cannot be resumed across execution engines.',
+                'checkpoint_engine': {'engine_type': cp_type, 'engine_version': cp_version},
+                'expected_engine': {
+                    'engine_type': expected_binding.engine_type,
+                    'engine_version': expected_binding.engine_version,
+                },
+            },
+        )
 
 
 def compute_run_snapshot_versions(payload: dict[str, Any]) -> tuple[str, str]:
