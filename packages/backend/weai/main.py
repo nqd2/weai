@@ -2889,12 +2889,21 @@ async def oauth_client_authorize(
     response: Response,
     user=Depends(get_verified_user),
 ):
+    if client_id == WORKSPACE_PROVIDER:
+        raise HTTPException(status_code=404)
+    from weai.integrations.google_workspace.registry import configured_cli_service
+
+    if await configured_cli_service(client_id):
+        from weai.integrations.google_workspace import get_google_workspace_service
+
+        return await get_google_workspace_service().begin_authorization(
+            request, user, return_to=request.query_params.get('return_to'),
+        )
+
     # ensure_valid_client_registration
     if not ENABLE_TOOL_SERVERS:
         raise HTTPException(status_code=403, detail='Tool servers are disabled')
 
-    if client_id == WORKSPACE_PROVIDER:
-        raise HTTPException(status_code=404)
     if await configured_official_connection(client_id):
         from weai.integrations.google_workspace import get_google_workspace_service
 

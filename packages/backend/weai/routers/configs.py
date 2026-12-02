@@ -316,6 +316,79 @@ async def set_tool_servers_config(
     return {'TOOL_SERVER_CONNECTIONS': connections}
 
 
+class GoogleWorkspaceCliServiceEntry(BaseModel):
+    enable: bool = True
+    access_grants: list[dict] = []
+
+
+class GoogleWorkspaceCliConfigForm(BaseModel):
+    ENABLE_GOOGLE_WORKSPACE_CLI: bool = False
+    GOOGLE_WORKSPACE_SCOPE_PROFILE: str = 'full'
+    SERVICES: dict[str, GoogleWorkspaceCliServiceEntry] = {}
+
+
+@router.get('/google_workspace_cli', response_model=GoogleWorkspaceCliConfigForm)
+async def get_google_workspace_cli_config(request: Request, user=Depends(get_admin_user)):
+    from weai.integrations.google_workspace.registry import (
+        active_scope_profile,
+        normalize_cli_services_config,
+    )
+
+    enabled = bool(await Config.get('google_workspace.cli.enable', False))
+    profile = await active_scope_profile()
+    services = normalize_cli_services_config(await Config.get('google_workspace.cli.services', None))
+    return {
+        'ENABLE_GOOGLE_WORKSPACE_CLI': enabled,
+        'GOOGLE_WORKSPACE_SCOPE_PROFILE': profile,
+        'SERVICES': services,
+    }
+
+
+@router.post('/google_workspace_cli', response_model=GoogleWorkspaceCliConfigForm)
+async def set_google_workspace_cli_config(
+    request: Request,
+    form_data: GoogleWorkspaceCliConfigForm,
+    user=Depends(get_admin_user),
+):
+    from weai.integrations.google_workspace.registry import (
+        SCOPE_PROFILE_FULL,
+        VALID_SCOPE_PROFILES,
+        normalize_cli_services_config,
+    )
+
+    profile = (form_data.GOOGLE_WORKSPACE_SCOPE_PROFILE or SCOPE_PROFILE_FULL).strip().lower()
+    if profile not in VALID_SCOPE_PROFILES:
+        raise HTTPException(status_code=400, detail='Invalid Google Workspace scope profile')
+
+    services = normalize_cli_services_config(
+        {key: val.model_dump() for key, val in form_data.SERVICES.items()}
+    )
+    await Config.upsert(
+        {
+            'google_workspace.cli.enable': bool(form_data.ENABLE_GOOGLE_WORKSPACE_CLI),
+            'google_workspace.cli.scope_profile': profile,
+            'google_workspace.cli.services': services,
+        }
+    )
+    await publish_event(
+        request,
+        EVENTS.CONFIG_TOOL_SERVERS_UPDATED,
+        actor=user,
+        subject_id='google_workspace.cli',
+        subject_type='config',
+        data={
+            'enable': bool(form_data.ENABLE_GOOGLE_WORKSPACE_CLI),
+            'scope_profile': profile,
+            'enabled_services': [k for k, v in services.items() if v.get('enable')],
+        },
+    )
+    return {
+        'ENABLE_GOOGLE_WORKSPACE_CLI': bool(form_data.ENABLE_GOOGLE_WORKSPACE_CLI),
+        'GOOGLE_WORKSPACE_SCOPE_PROFILE': profile,
+        'SERVICES': services,
+    }
+
+
 class TerminalServerConnection(BaseModel):
     id: str | None = ''
     name: str | None = ''

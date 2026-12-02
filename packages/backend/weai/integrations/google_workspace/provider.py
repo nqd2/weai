@@ -7,21 +7,44 @@ import httpx
 import jwt
 
 from .errors import GoogleWorkspaceConnectionError as ConnectionError
-from .registry import DRIVE_SCOPE, IDENTITY_SCOPES
+from .registry import (
+    DRIVE_SCOPE,
+    FULL_WORKSPACE_SCOPES,
+    IDENTITY_SCOPES,
+    SCOPE_PROFILE_DRIVE_FILE,
+    SCOPE_PROFILE_FULL,
+)
 
 AUTHORIZATION_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 TOKEN_URL = 'https://oauth2.googleapis.com/token'
 JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
-ALLOWED_SCOPES = {
-    DRIVE_SCOPE,
+IDENTITY_ALLOWED_SCOPES = {
     *IDENTITY_SCOPES.split(),
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/userinfo.profile',
 }
+ALLOWED_SCOPES = {
+    DRIVE_SCOPE,
+    *IDENTITY_ALLOWED_SCOPES,
+}
+ALLOWED_FULL_SCOPES = {
+    *FULL_WORKSPACE_SCOPES,
+    DRIVE_SCOPE,
+    *IDENTITY_ALLOWED_SCOPES,
+}
 
 
-def validated_scopes(value):
+def validated_scopes(value, *, profile: str = SCOPE_PROFILE_DRIVE_FILE):
     scopes = set(value.split()) if isinstance(value, str) else set()
+    if profile == SCOPE_PROFILE_FULL:
+        required = set(FULL_WORKSPACE_SCOPES)
+        if not required.issubset(scopes) or not scopes <= ALLOWED_FULL_SCOPES:
+            raise ConnectionError(
+                'scope_mismatch',
+                'Reconnect Google Workspace to grant Drive, Docs, Sheets, Slides, and Gmail access.',
+                403,
+            )
+        return sorted(scopes)
     if DRIVE_SCOPE not in scopes or not scopes <= ALLOWED_SCOPES:
         raise ConnectionError('scope_mismatch', 'Reconnect Google Workspace with access to selected files.', 403)
     return sorted(scopes)

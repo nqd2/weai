@@ -733,6 +733,14 @@ GOOGLE_DRIVE_CLIENT_ID = os.getenv('GOOGLE_DRIVE_CLIENT_ID', '')
 GOOGLE_DRIVE_API_KEY = os.getenv('GOOGLE_DRIVE_API_KEY', '')
 GOOGLE_DRIVE_APP_ID = os.getenv('GOOGLE_DRIVE_APP_ID', '')
 
+# Google Workspace CLI integration (gdrive, gdocs, gsheets, gslides, gmail)
+ENABLE_GOOGLE_WORKSPACE_CLI = os.getenv('ENABLE_GOOGLE_WORKSPACE_CLI', 'False').lower() == 'true'
+GOOGLE_WORKSPACE_SCOPE_PROFILE = os.getenv('GOOGLE_WORKSPACE_SCOPE_PROFILE', '').strip().lower()
+GOOGLE_WORKSPACE_CLI_SERVICES_DEFAULT = {
+    cli: {'enable': True, 'access_grants': []}
+    for cli in ('gdrive', 'gdocs', 'gsheets', 'gslides', 'gmail')
+}
+
 # RAG Content Extraction
 CONTENT_EXTRACTION_ENGINE = os.getenv('CONTENT_EXTRACTION_ENGINE', '').lower()
 
@@ -2621,6 +2629,9 @@ DEFAULT_CONFIG = {
     'google_drive.client_id': GOOGLE_DRIVE_CLIENT_ID,
     'google_drive.api_key': GOOGLE_DRIVE_API_KEY,
     'google_drive.app_id': GOOGLE_DRIVE_APP_ID,
+    'google_workspace.cli.enable': ENABLE_GOOGLE_WORKSPACE_CLI,
+    'google_workspace.cli.scope_profile': GOOGLE_WORKSPACE_SCOPE_PROFILE or None,
+    'google_workspace.cli.services': GOOGLE_WORKSPACE_CLI_SERVICES_DEFAULT,
     'rag.content_extraction_engine': CONTENT_EXTRACTION_ENGINE,
     'rag.content_extraction.supported_media_mime_types': CONTENT_EXTRACTION_SUPPORTED_MEDIA_MIME_TYPES,
     'rag.datalab_marker_api_key': DATALAB_MARKER_API_KEY,
