@@ -1,17 +1,32 @@
-"""Exercise the V2 principal dependency without booting storage or the model stack.
+"""Exercise the V2 principal dependency and deduplicated document route contracts."""
 
-Compile the production dependency declaration in isolation; FastAPI resolves its
-real Depends graph against a controlled authentication service double. Full
-session/RBAC integration remains covered by the product auth and staging suites.
-"""
+from __future__ import annotations
 
 import ast
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from fastapi import Depends, FastAPI, HTTPException, Request
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from weai.persistence.v2.models import V2Base
+from weai.persistence.v2.models.canonical import WeAIDocumentParagraph, WeAIDocumentSection, WeAIWorkbookCell, WeAIWorkbookSheet
+from weai.persistence.v2.models.core import WeAIActiveIndex, WeAIDocument, WeAIDocumentRevision, WeAIIndexBuild
+from weai.persistence.v2.routers import router as v2_router
+from weai.persistence.v2.routers.deps import get_current_principal, get_v2_db
+from weai.persistence.v2.routers.documents import (
+    ReadRangeRequest,
+    ReadSpreadsheetRangeRequest,
+    SearchDocumentRequest,
+    inspect_document_endpoint,
+    read_range_endpoint,
+    read_spreadsheet_range_endpoint,
+    search_document_endpoint,
+)
 
 
 @pytest.fixture
@@ -59,79 +74,203 @@ async def test_v2_ignores_spoofed_identity_for_authenticated_users(principal_app
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('endpoint', [
-    'inspect_document_endpoint', 'read_spreadsheet_range_endpoint',
-    'read_range_endpoint', 'search_document_endpoint',
+@pytest.mark.parametrize('endpoint_name', [
+    'inspect_document_endpoint',
+    'read_spreadsheet_range_endpoint',
+    'read_range_endpoint',
+    'search_document_endpoint',
 ])
-async def test_document_reads_check_permission_before_loading_content(endpoint):
-    """Run production endpoint bodies with storage/authz doubles at the boundary."""
-    import __future__
-    import uuid
-    from unittest.mock import AsyncMock
+async def test_document_reads_check_permission_before_loading_content(endpoint_name):
+    """All document read/search endpoints check principal permission before querying revisions or index content."""
+    doc_id = uuid.uuid4()
+    document = SimpleNamespace(
+        id=doc_id,
+        tenant_id='default',
+        owner_id='owner-user',
+        format_type='xlsx',
+        is_archived=False,
+        current_revision_id=uuid.uuid4(),
+    )
+    empty_grants = SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: []))
+    db = SimpleNamespace(
+        get=AsyncMock(return_value=document),
+        execute=AsyncMock(return_value=empty_grants),
+    )
 
-    source = Path(__file__).parents[1] / 'weai/persistence/v2/routers/documents.py'
-    tree = ast.parse(source.read_text())
-    declaration = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == endpoint)
-    declaration.decorator_list = []
-
-    class Denied(Exception):
-        pass
-
-    def raise_http_error(error):
-        raise HTTPException(403, 'Permission denied') from error
-
-    document = SimpleNamespace(id=uuid.uuid4(), format_type='xlsx', current_revision_id=None)
-    db = SimpleNamespace(get=AsyncMock(return_value=document))
-    check_permission = AsyncMock(side_effect=Denied())
-    namespace = {
-        'Depends': Depends, 'get_v2_db': lambda: None, 'get_current_principal': lambda: None,
-        'uuid': uuid, 'HTTPException': HTTPException, 'WeAIDocument': object(),
-        'RevisionError': Denied, '_raise_revision_http_error': raise_http_error,
-        'verify_current_document_permission': check_permission,
-    }
-    exec(compile(ast.Module(body=[declaration], type_ignores=[]), str(source), 'exec',
-                 flags=__future__.annotations.compiler_flag), namespace)
-    kwargs = {'document_id': str(document.id), 'db': db, 'principal': 'unauthorized-user'}
-    if endpoint != 'inspect_document_endpoint':
-        kwargs['body'] = SimpleNamespace()
     with pytest.raises(HTTPException) as error:
-        await namespace[endpoint](**kwargs)
+        if endpoint_name == 'inspect_document_endpoint':
+            await inspect_document_endpoint(document_id=str(doc_id), db=db, principal='unauthorized-user')
+        elif endpoint_name == 'read_spreadsheet_range_endpoint':
+            await read_spreadsheet_range_endpoint(
+                document_id=str(doc_id),
+                body=ReadSpreadsheetRangeRequest(range='A1:B2'),
+                db=db,
+                principal='unauthorized-user',
+            )
+        elif endpoint_name == 'read_range_endpoint':
+            await read_range_endpoint(
+                document_id=str(doc_id),
+                body=ReadRangeRequest(start=0, end=10),
+                db=db,
+                principal='unauthorized-user',
+            )
+        else:
+            await search_document_endpoint(
+                document_id=str(doc_id),
+                body=SearchDocumentRequest(query='test'),
+                db=db,
+                principal='unauthorized-user',
+            )
+
     assert error.value.status_code == 403
-    check_permission.assert_awaited_once_with(db, document, 'unauthorized-user', 'read')
-    # No index factory, query, or content read is reached after denial.
+    # Only the document lookup occurred before permission denial; revision/build were never fetched.
     db.get.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_spreadsheet_rejects_a_sheet_from_another_build():
-    import __future__
-    import uuid
-    from unittest.mock import AsyncMock
+    doc_id = uuid.uuid4()
+    rev_id = uuid.uuid4()
+    build_id = uuid.uuid4()
+    foreign_sheet_id = uuid.uuid4()
+    document = SimpleNamespace(
+        id=doc_id,
+        tenant_id='default',
+        owner_id='owner',
+        format_type='xlsx',
+        is_archived=False,
+        current_revision_id=rev_id,
+    )
+    revision = SimpleNamespace(id=rev_id, revision_no=1, checksum_sha256='a' * 64)
+    build = SimpleNamespace(id=build_id, build_state='READY')
+    foreign_sheet = SimpleNamespace(id=foreign_sheet_id, index_build_id=uuid.uuid4())
+    active_res = SimpleNamespace(scalar_one_or_none=lambda: SimpleNamespace(active_build_id=build_id))
+    db = SimpleNamespace(
+        get=AsyncMock(side_effect=[document, revision, build, foreign_sheet]),
+        execute=AsyncMock(return_value=active_res),
+    )
 
-    source = Path(__file__).parents[1] / 'weai/persistence/v2/routers/documents.py'
-    tree = ast.parse(source.read_text())
-    declaration = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)
-                       and node.name == 'read_spreadsheet_range_endpoint')
-    declaration.decorator_list = []
-    document = SimpleNamespace(id=uuid.uuid4(), format_type='xlsx', current_revision_id=uuid.uuid4())
-    revision = SimpleNamespace(id=document.current_revision_id)
-    build = SimpleNamespace(id=uuid.uuid4())
-    foreign_sheet = SimpleNamespace(id=uuid.uuid4(), index_build_id=uuid.uuid4())
-    db = SimpleNamespace(get=AsyncMock(side_effect=[document, revision, foreign_sheet]))
-    manager = SimpleNamespace(get_active_index_for_revision=AsyncMock(return_value=(None, build)))
-    namespace = {
-        'Depends': Depends, 'get_v2_db': lambda: None, 'get_current_principal': lambda: None,
-        'uuid': uuid, 'HTTPException': HTTPException,
-        'WeAIDocument': object(), 'WeAIDocumentRevision': object(), 'WeAIWorkbookSheet': object(),
-        'verify_current_document_permission': AsyncMock(),
-        'get_v2_session_factory': lambda: None, 'IndexLifecycleManager': lambda factory: manager,
-    }
-    exec(compile(ast.Module(body=[declaration], type_ignores=[]), str(source), 'exec',
-                 flags=__future__.annotations.compiler_flag), namespace)
     with pytest.raises(HTTPException) as error:
-        await namespace['read_spreadsheet_range_endpoint'](
-            document_id=str(document.id), db=db, principal='owner',
-            body=SimpleNamespace(sheet_id=str(foreign_sheet.id), sheet_name=None),
+        await read_spreadsheet_range_endpoint(
+            document_id=str(doc_id),
+            db=db,
+            principal='owner',
+            body=ReadSpreadsheetRangeRequest(sheet_id=str(foreign_sheet_id), range='A1:B2'),
         )
     assert error.value.status_code == 404
-    assert 'Worksheet' in error.value.detail
+    assert 'Worksheet' in error.value.detail['message']
+
+
+@pytest.mark.asyncio
+async def test_deduplicated_document_routes_contract_and_v2_aliases(tmp_path):
+    """Route handlers delegate to canonical v2/tools and preserve both /documents and /v2/documents paths."""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'v2_routes_contract.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(V2Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    doc_id = uuid.uuid4()
+    rev_id = uuid.uuid4()
+    build_id = uuid.uuid4()
+    sheet_id = uuid.uuid4()
+    sec_id = uuid.uuid4()
+
+    async with factory() as session:
+        session.add_all([
+            WeAIDocument(
+                id=doc_id,
+                tenant_id='default',
+                name='summary.xlsx',
+                owner_id='owner-1',
+                mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                format_type='xlsx',
+                current_revision_id=rev_id,
+                current_revision_no=1,
+            ),
+            WeAIDocumentRevision(
+                id=rev_id,
+                document_id=doc_id,
+                revision_no=1,
+                object_key=f'v2/objects/{doc_id}/rev1.xlsx',
+                checksum_sha256='c' * 64,
+                byte_size=128,
+                commit_status='COMMITTED',
+                committed_by='owner-1',
+            ),
+            WeAIIndexBuild(
+                id=build_id,
+                document_id=doc_id,
+                revision_id=rev_id,
+                source_checksum_sha256='c' * 64,
+                parser_version='v2.0',
+                chunker_version='v2.0',
+                schema_version='v2.0',
+                manifest_hash='d' * 64,
+                build_state='READY',
+                coverage_proof={'parser_complete': True},
+            ),
+            WeAIActiveIndex(revision_id=rev_id, document_id=doc_id, active_build_id=build_id, generation=1),
+            WeAIWorkbookSheet(
+                id=sheet_id,
+                index_build_id=build_id,
+                sheet_name='Sheet1',
+                sheet_order=0,
+                visibility='visible',
+                max_row=5,
+                max_col=2,
+            ),
+            WeAIWorkbookCell(
+                id=uuid.uuid4(),
+                index_build_id=build_id,
+                sheet_id=sheet_id,
+                row_idx=1,
+                col_idx=1,
+                cell_coordinate='A1',
+                data_type='s',
+                raw_value='Quarterly Revenue',
+                cached_value='Quarterly Revenue',
+                cached_value_state='VALID',
+            ),
+            WeAIDocumentSection(id=sec_id, index_build_id=build_id, section_order=1),
+            WeAIDocumentParagraph(id=uuid.uuid4(), section_id=sec_id, paragraph_order=1, raw_text='Paragraph 1'),
+        ])
+        await session.commit()
+
+    app = FastAPI()
+    app.include_router(v2_router, prefix='/api/v1/agent-runtime')
+
+    async def _override_db():
+        async with factory() as s:
+            yield s
+
+    app.dependency_overrides[get_v2_db] = _override_db
+    app.dependency_overrides[get_current_principal] = lambda: 'owner-1'
+
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+            for prefix in ('/api/v1/agent-runtime/documents', '/api/v1/agent-runtime/v2/documents'):
+                r_inspect = await client.get(f'{prefix}/{doc_id}/inspect')
+                assert r_inspect.status_code == 200
+                assert r_inspect.json()['data']['sheets'][0]['sheet_name'] == 'Sheet1'
+
+                r_sheet = await client.post(
+                    f'{prefix}/{doc_id}/read-spreadsheet-range',
+                    json={'sheet_name': 'Sheet1', 'range': 'A1:A1'},
+                )
+                assert r_sheet.status_code == 200
+                assert r_sheet.json()['data']['cells'][0]['raw_value'] == 'Quarterly Revenue'
+
+                r_range = await client.post(
+                    f'{prefix}/{doc_id}/read-range',
+                    json={'start': 0, 'end': 10},
+                )
+                assert r_range.status_code == 200
+
+                r_search = await client.post(
+                    f'{prefix}/{doc_id}/search',
+                    json={'query': 'Quarterly'},
+                )
+                assert r_search.status_code == 200
+                assert r_search.json()['data']['total_matches'] == 1
+    finally:
+        await engine.dispose()

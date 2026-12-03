@@ -754,9 +754,36 @@ class WeAIA2UIPlugin:
     config_schema: type[Any] | None = None
 
     async def apply(self, ctx: Context, config: Any = None) -> None:
+        from harness.plugins.a2ui.catalog import A2UIConfig
         from harness.plugins.a2ui.plugin import A2UIToolPlugin
+        from weai.utils.a2ui import (
+            A2UI_PROMPT_GUIDANCE,
+            FORBIDDEN_ACTION_NAMES,
+            WEAI_A2UI_CONFIG,
+            WEAI_CATALOG_ID,
+            WEAI_COMPONENT_ALIASES,
+            WEAI_EXTENSION_COMPONENTS,
+        )
 
-        await ctx.plugin(A2UIToolPlugin(), config, entry_id='weai:a2ui_tool')
+        if config is None or config == {}:
+            resolved_cfg: Any = WEAI_A2UI_CONFIG
+        elif isinstance(config, A2UIConfig):
+            resolved_cfg = config
+        elif isinstance(config, Mapping):
+            resolved_cfg = {
+                'catalog_id': WEAI_CATALOG_ID,
+                'extension_catalog_id': WEAI_CATALOG_ID,
+                'extension_components': WEAI_EXTENSION_COMPONENTS,
+                'component_aliases': WEAI_COMPONENT_ALIASES,
+                'forbidden_action_names': FORBIDDEN_ACTION_NAMES,
+                'forbidden_action_reason': 'disallowed revision action',
+                'prompt_guidance': A2UI_PROMPT_GUIDANCE,
+                **dict(config),
+            }
+        else:
+            resolved_cfg = config
+
+        await ctx.plugin(A2UIToolPlugin(), resolved_cfg, entry_id='weai:a2ui_tool')
 
 
 assert isinstance(WeAIApprovalService(WeAIApprovalConfig()), ApprovalService)

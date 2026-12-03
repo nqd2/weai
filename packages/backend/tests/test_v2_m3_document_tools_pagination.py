@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import time
 import uuid
 
+import openpyxl
 import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -26,9 +28,13 @@ from weai.persistence.v2.models.core import (
     WeAIDocumentRevision,
     WeAIIndexBuild,
     WeAIIngestionJob,
+    WeAIObjectRegistry,
+    WeAIStagedObject,
 )
-from weai.persistence.v2.models.revisions import WeAIEditPreview
+from weai.persistence.v2.models.revisions import WeAIDocumentApproval, WeAIEditPreview
 from weai.persistence.v2.models.workers import WeAIDocumentTask, WeAIExportJob
+from weai.persistence.v2.revision import RevisionService
+from weai.persistence.v2.storage import V2ObjectStore
 from weai.persistence.v2.tools.common import ToolError
 from weai.persistence.v2.tools.cursor import (
     CursorError,
@@ -81,12 +87,46 @@ async def seed_ready_spreadsheet_and_document(
     format_type: str = "xlsx",
     cells_data: list[tuple[int, int, str, str]] | None = None,
     paragraphs_data: list[str] | None = None,
+    store: V2ObjectStore | None = None,
 ) -> tuple[WeAIDocument, WeAIDocumentRevision, WeAIIndexBuild, WeAIWorkbookSheet]:
     doc_id = uuid.uuid4()
     rev_id = uuid.uuid4()
     build_id = uuid.uuid4()
     sheet_id = uuid.uuid4()
     section_id = uuid.uuid4()
+
+    if cells_data is None:
+        cells_data = [
+            (r, 1, f"A{r}", f"Khoản mục doanh thu số {r}: {r * 1000} VND")
+            for r in range(1, 31)
+        ]
+
+    object_key = f"v2/objects/{doc_id}/rev1.{format_type}"
+    checksum_sha256 = "a" * 64
+    byte_size = 4096
+    if store is not None and format_type == "xlsx":
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Revenue"
+        for _r_idx, _c_idx, coord, text_val in cells_data:
+            ws[coord] = text_val
+        buf = io.BytesIO()
+        wb.save(buf)
+        xlsx_bytes = buf.getvalue()
+        object_key, checksum_sha256 = store.put_immutable(xlsx_bytes)
+        byte_size = len(xlsx_bytes)
+        if await session.get(WeAIObjectRegistry, checksum_sha256) is None:
+            session.add(
+                WeAIObjectRegistry(
+                    checksum_sha256=checksum_sha256,
+                    canonical_object_key=object_key,
+                    byte_size=byte_size,
+                    storage_tier="HOT",
+                    ref_count=1,
+                    gc_status="ACTIVE",
+                    gc_generation=1,
+                )
+            )
 
     doc = WeAIDocument(
         id=doc_id,
@@ -102,9 +142,9 @@ async def seed_ready_spreadsheet_and_document(
         id=rev_id,
         document_id=doc_id,
         revision_no=1,
-        object_key=f"v2/objects/{doc_id}/rev1.{format_type}",
-        checksum_sha256="a" * 64,
-        byte_size=4096,
+        object_key=object_key,
+        checksum_sha256=checksum_sha256,
+        byte_size=byte_size,
         source_metadata={"sheets": ["Revenue", "Summary"]},
         commit_status="COMMITTED",
         committed_by=owner_id,
@@ -113,7 +153,7 @@ async def seed_ready_spreadsheet_and_document(
         id=build_id,
         document_id=doc_id,
         revision_id=rev_id,
-        source_checksum_sha256="a" * 64,
+        source_checksum_sha256=checksum_sha256,
         parser_version="v2.0",
         chunker_version="v2.0",
         schema_version="v2.0",
@@ -145,11 +185,6 @@ async def seed_ready_spreadsheet_and_document(
     )
     session.add_all([doc, rev, build, active, sheet, section])
 
-    if cells_data is None:
-        cells_data = [
-            (r, 1, f"A{r}", f"Khoản mục doanh thu số {r}: {r * 1000} VND")
-            for r in range(1, 31)
-        ]
     for r_idx, c_idx, coord, text_val in cells_data:
         session.add(
             WeAIWorkbookCell(
@@ -199,9 +234,10 @@ async def seed_ready_spreadsheet_and_document(
 @pytest.mark.asyncio
 async def test_all_9_canonical_document_tools_end_to_end(tmp_path):
     engine, factory = await make_v2_db(tmp_path)
+    store = V2ObjectStore(base_dir=tmp_path / "v2_store", prefix="v2/")
     try:
         async with factory() as session:
-            doc, rev, build, _ = await seed_ready_spreadsheet_and_document(session)
+            doc, rev, build, _ = await seed_ready_spreadsheet_and_document(session, store=store)
 
             # 1. inspect_document
             info = await inspect_document(
@@ -319,7 +355,7 @@ async def test_all_9_canonical_document_tools_end_to_end(tmp_path):
             assert export_job_row is not None
             assert export_job_row.target_format == "pdf"
 
-            # 9. propose_document_edit (creates preview, never commits revision directly)
+            # 9. propose_document_edit (routes via RevisionService.create_preview, never commits directly)
             edit_res = await propose_document_edit(
                 str(doc.id),
                 base_revision=1,
@@ -335,12 +371,26 @@ async def test_all_9_canonical_document_tools_end_to_end(tmp_path):
                 session=session,
                 principal_id="user-owner",
                 tenant_id="tenant-alpha",
+                store=store,
             )
             assert edit_res["status"] == "ready"
             assert len(edit_res["data"]["patch_hash"]) == 64
+            assert len(edit_res["data"]["artifact_sha256"]) == 64
             preview_row = await session.get(WeAIEditPreview, uuid.UUID(edit_res["data"]["preview_id"]))
             assert preview_row is not None
             assert preview_row.canonical_patch_hash == edit_res["data"]["patch_hash"]
+            staged_row = await session.get(WeAIStagedObject, uuid.UUID(edit_res["data"]["staged_object_id"]))
+            assert staged_row is not None
+            assert staged_row.checksum_sha256 == edit_res["data"]["artifact_sha256"]
+            assert staged_row.stage_status == "VERIFIED"
+            approval_row = (
+                await session.execute(
+                    select(WeAIDocumentApproval).where(WeAIDocumentApproval.preview_id == preview_row.id)
+                )
+            ).scalar_one_or_none()
+            assert approval_row is not None
+            assert approval_row.canonical_patch_hash == preview_row.canonical_patch_hash
+            assert approval_row.approver_user_id == "user-owner"
             # Verify document revision was NOT mutated
             await session.refresh(doc)
             assert doc.current_revision_no == 1
@@ -681,5 +731,101 @@ async def test_cursor_hmac_security_key_rotation_and_permission_reverification_o
                     now=now_epoch + 10,
                 )
             assert rev_exc.value.code == "CURSOR_INVALID"
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_propose_document_edit_routes_through_revision_service_and_commits(tmp_path):
+    engine, factory = await make_v2_db(tmp_path)
+    store = V2ObjectStore(base_dir=tmp_path / "v2_store_edit", prefix="v2/")
+    try:
+        async with factory() as session:
+            doc, _, _, _ = await seed_ready_spreadsheet_and_document(session, store=store)
+            ops = [
+                {
+                    "op": "set_cell_value",
+                    "sheet_name": "Revenue",
+                    "coordinate": "A1",
+                    "value": "Updated Revenue Header",
+                }
+            ]
+            res = await propose_document_edit(
+                str(doc.id),
+                base_revision=1,
+                operations=ops,
+                idempotency_key="idem-propose-commit-1",
+                session=session,
+                principal_id="user-owner",
+                tenant_id="tenant-alpha",
+                store=store,
+            )
+            assert res["status"] == "ready"
+            staged = await session.get(WeAIStagedObject, uuid.UUID(res["data"]["staged_object_id"]))
+            assert staged is not None
+            assert staged.stage_status == "VERIFIED"
+            assert staged.checksum_sha256 == res["data"]["artifact_sha256"]
+            assert len(staged.checksum_sha256 or "") == 64
+
+            # Idempotent replay returns same preview & patch_hash; conflicting reuse raises CONFLICT
+            replay = await propose_document_edit(
+                str(doc.id),
+                base_revision=1,
+                operations=ops,
+                idempotency_key="idem-propose-commit-1",
+                session=session,
+                principal_id="user-owner",
+                tenant_id="tenant-alpha",
+                store=store,
+            )
+            assert replay["data"]["preview_id"] == res["data"]["preview_id"]
+            assert replay["data"]["patch_hash"] == res["data"]["patch_hash"]
+
+            with pytest.raises(ToolError) as conflict_exc:
+                await propose_document_edit(
+                    str(doc.id),
+                    base_revision=1,
+                    operations=[{"op": "set_cell_value", "sheet_name": "Revenue", "coordinate": "A1", "value": "Other"}],
+                    idempotency_key="idem-propose-commit-1",
+                    session=session,
+                    principal_id="user-owner",
+                    tenant_id="tenant-alpha",
+                    store=store,
+                )
+            assert conflict_exc.value.code == "CONFLICT"
+
+            # Commit through RevisionService using exact approval binding from propose_document_edit
+            committed = await RevisionService.commit_preview(
+                session=session,
+                store=store,
+                principal_id="user-owner",
+                preview_id=res["data"]["preview_id"],
+                base_revision=res["data"]["base_revision"],
+                patch_hash=res["data"]["patch_hash"],
+                base_sha256=res["data"]["base_sha256"],
+                artifact_sha256=res["data"]["artifact_sha256"],
+                idempotency_key="idem-commit-after-propose-1",
+            )
+            assert committed["revision_no"] == 2
+
+            # Verify PDF documents are rejected as read-only via RevisionService
+            pdf_doc, _, _, _ = await seed_ready_spreadsheet_and_document(
+                session,
+                format_type="pdf",
+                store=store,
+            )
+            with pytest.raises(ToolError) as pdf_exc:
+                await propose_document_edit(
+                    str(pdf_doc.id),
+                    base_revision=1,
+                    operations=[{"op": "replace_text", "find": "a", "replace": "b"}],
+                    idempotency_key="idem-pdf-1",
+                    session=session,
+                    principal_id="user-owner",
+                    tenant_id="tenant-alpha",
+                    store=store,
+                )
+            assert pdf_exc.value.status_code == 422
+            assert pdf_exc.value.code == "UNSUPPORTED_EDIT_OPERATION"
     finally:
         await engine.dispose()

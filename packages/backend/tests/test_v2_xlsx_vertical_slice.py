@@ -8,6 +8,7 @@ import socket
 import sys
 import tempfile
 import uuid
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,10 +34,16 @@ from weai.persistence.v2.routers.documents import (
     ReadSpreadsheetRangeRequest,
     inspect_document_endpoint,
     read_spreadsheet_range_endpoint,
+)
+from weai.persistence.v2.storage import V2ObjectStore
+from weai.persistence.v2.tools.cursor import (
+    CursorBuildRetiredError,
+    CursorExpiredError,
+    CursorInvalidError,
+    CursorScopeMismatchError,
     sign_cursor,
     verify_cursor,
 )
-from weai.persistence.v2.storage import V2ObjectStore
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "v2"
 
@@ -98,105 +105,174 @@ async def disposable_pg_schema():
 def test_cursor_signing_and_verification_cycle():
     """Cursor is signed with HMAC-SHA256 and successfully verified."""
     doc_id = str(uuid.uuid4())
-    rev_id = str(uuid.uuid4())
     build_id = str(uuid.uuid4())
-    scope = "scope_sha256_hash"
-    now_ts = int(datetime.now(timezone.utc).timestamp())
+    scope = "a" * 64
+    source_sha = "b" * 64
+    now_ts = int(time.time())
 
     token = sign_cursor(
-        {
-            "doc": doc_id,
-            "rev": rev_id,
-            "build": build_id,
-            "scope": scope,
-            "offset": 42,
-            "exp": now_ts + 900,
-        }
+        principal_id="user-1",
+        tenant_id="default",
+        operation="read_spreadsheet_range",
+        document_id=doc_id,
+        revision=1,
+        source_sha256=source_sha,
+        build_id=build_id,
+        scope_sha256=scope,
+        item_ordinal=42,
+        now=now_ts,
     )
 
-    payload = verify_cursor(token, expected_scope=scope, expected_build_id=build_id)
-    assert payload["offset"] == 42
-    assert payload["doc"] == doc_id
+    payload = verify_cursor(
+        token,
+        expected_principal_id="user-1",
+        expected_tenant_id="default",
+        expected_operation="read_spreadsheet_range",
+        expected_document_id=doc_id,
+        expected_revision=1,
+        expected_source_sha256=source_sha,
+        expected_build_id=build_id,
+        expected_scope_sha256=scope,
+        now=now_ts + 1,
+    )
+    assert payload["position"]["item_ordinal"] == 42
+    assert payload["document_id"] == doc_id
 
 
 def test_cursor_tampering_rejected():
-    """Tampered token tag fails HMAC-SHA256 verification with HTTP 400 CURSOR_INVALID."""
+    """Tampered token tag fails HMAC-SHA256 verification with CURSOR_INVALID."""
+    now_ts = int(time.time())
+    scope = "a" * 64
+    source_sha = "b" * 64
     token = sign_cursor(
-        {
-            "doc": "d1",
-            "rev": "r1",
-            "build": "b1",
-            "scope": "s1",
-            "offset": 10,
-            "exp": int(datetime.now(timezone.utc).timestamp()) + 900,
-        }
+        principal_id="user-1",
+        tenant_id="default",
+        operation="read_spreadsheet_range",
+        document_id="d1",
+        revision=1,
+        source_sha256=source_sha,
+        build_id="b1",
+        scope_sha256=scope,
+        item_ordinal=10,
+        now=now_ts,
     )
     tampered = token[:-4] + "ffff"
 
-    with pytest.raises(HTTPException) as exc_info:
-        verify_cursor(tampered, expected_scope="s1", expected_build_id="b1")
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail["code"] == "CURSOR_INVALID"
+    with pytest.raises(CursorInvalidError) as exc_info:
+        verify_cursor(
+            tampered,
+            expected_principal_id="user-1",
+            expected_tenant_id="default",
+            expected_operation="read_spreadsheet_range",
+            expected_document_id="d1",
+            expected_revision=1,
+            expected_source_sha256=source_sha,
+            expected_build_id="b1",
+            expected_scope_sha256=scope,
+            now=now_ts + 1,
+        )
+    assert exc_info.value.code == "CURSOR_INVALID"
 
 
 def test_cursor_expiration_rejected():
-    """Expired cursor token fails verification with HTTP 410 CURSOR_EXPIRED."""
-    past_ts = int(datetime.now(timezone.utc).timestamp()) - 10
+    """Expired cursor token fails verification with CURSOR_EXPIRED."""
+    now_ts = int(time.time())
+    scope = "a" * 64
+    source_sha = "b" * 64
     token = sign_cursor(
-        {
-            "doc": "d1",
-            "rev": "r1",
-            "build": "b1",
-            "scope": "s1",
-            "offset": 10,
-            "exp": past_ts,
-        }
+        principal_id="user-1",
+        tenant_id="default",
+        operation="read_spreadsheet_range",
+        document_id="d1",
+        revision=1,
+        source_sha256=source_sha,
+        build_id="b1",
+        scope_sha256=scope,
+        item_ordinal=10,
+        now=now_ts,
     )
 
-    with pytest.raises(HTTPException) as exc_info:
-        verify_cursor(token, expected_scope="s1", expected_build_id="b1")
-    assert exc_info.value.status_code == 410
-    assert exc_info.value.detail["code"] == "CURSOR_EXPIRED"
+    with pytest.raises(CursorExpiredError) as exc_info:
+        verify_cursor(
+            token,
+            expected_principal_id="user-1",
+            expected_tenant_id="default",
+            expected_operation="read_spreadsheet_range",
+            expected_document_id="d1",
+            expected_revision=1,
+            expected_source_sha256=source_sha,
+            expected_build_id="b1",
+            expected_scope_sha256=scope,
+            now=now_ts + 901,
+        )
+    assert exc_info.value.code == "CURSOR_EXPIRED"
 
 
 def test_cursor_scope_mismatch_rejected():
-    """Cursor used on different sheet or range raises HTTP 400 CURSOR_SCOPE_MISMATCH."""
-    now_ts = int(datetime.now(timezone.utc).timestamp()) + 900
+    """Cursor used on different sheet or range raises CURSOR_SCOPE_MISMATCH."""
+    now_ts = int(time.time())
+    source_sha = "b" * 64
     token = sign_cursor(
-        {
-            "doc": "d1",
-            "rev": "r1",
-            "build": "b1",
-            "scope": "correct_scope",
-            "offset": 10,
-            "exp": now_ts,
-        }
+        principal_id="user-1",
+        tenant_id="default",
+        operation="read_spreadsheet_range",
+        document_id="d1",
+        revision=1,
+        source_sha256=source_sha,
+        build_id="b1",
+        scope_sha256="a" * 64,
+        item_ordinal=10,
+        now=now_ts,
     )
 
-    with pytest.raises(HTTPException) as exc_info:
-        verify_cursor(token, expected_scope="different_scope", expected_build_id="b1")
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail["code"] == "CURSOR_SCOPE_MISMATCH"
+    with pytest.raises(CursorScopeMismatchError) as exc_info:
+        verify_cursor(
+            token,
+            expected_principal_id="user-1",
+            expected_tenant_id="default",
+            expected_operation="read_spreadsheet_range",
+            expected_document_id="d1",
+            expected_revision=1,
+            expected_source_sha256=source_sha,
+            expected_build_id="b1",
+            expected_scope_sha256="c" * 64,
+            now=now_ts + 1,
+        )
+    assert exc_info.value.code == "CURSOR_SCOPE_MISMATCH"
 
 
 def test_cursor_retired_build_rejected():
-    """Cursor pinned to a retired build ID raises HTTP 400 CURSOR_BUILD_RETIRED."""
-    now_ts = int(datetime.now(timezone.utc).timestamp()) + 900
+    """Cursor pinned to a retired build ID raises CURSOR_BUILD_RETIRED."""
+    now_ts = int(time.time())
+    scope = "a" * 64
+    source_sha = "b" * 64
     token = sign_cursor(
-        {
-            "doc": "d1",
-            "rev": "r1",
-            "build": "old_build_id",
-            "scope": "scope1",
-            "offset": 10,
-            "exp": now_ts,
-        }
+        principal_id="user-1",
+        tenant_id="default",
+        operation="read_spreadsheet_range",
+        document_id="d1",
+        revision=1,
+        source_sha256=source_sha,
+        build_id="old_build_id",
+        scope_sha256=scope,
+        item_ordinal=10,
+        now=now_ts,
     )
 
-    with pytest.raises(HTTPException) as exc_info:
-        verify_cursor(token, expected_scope="scope1", expected_build_id="active_build_id")
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail["code"] == "CURSOR_BUILD_RETIRED"
+    with pytest.raises(CursorBuildRetiredError) as exc_info:
+        verify_cursor(
+            token,
+            expected_principal_id="user-1",
+            expected_tenant_id="default",
+            expected_operation="read_spreadsheet_range",
+            expected_document_id="d1",
+            expected_revision=1,
+            expected_source_sha256=source_sha,
+            expected_build_id="active_build_id",
+            expected_scope_sha256=scope,
+            now=now_ts + 1,
+        )
+    assert exc_info.value.code == "CURSOR_BUILD_RETIRED"
 
 
 # --- Integration Tests: Vertical Slice Execution ---
@@ -211,10 +287,8 @@ async def test_xlsx_vertical_slice_e2e_path(disposable_pg_schema, monkeypatch):
     engine = create_async_engine(schema_url)
     session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
     import weai.persistence.v2.routers.deps as v2_deps
-    import weai.persistence.v2.routers.documents as v2_documents
 
     monkeypatch.setattr(v2_deps, "get_v2_session_factory", lambda: session_factory)
-    monkeypatch.setattr(v2_documents, "get_v2_session_factory", lambda: session_factory)
 
     with tempfile.TemporaryDirectory() as td:
         store = V2ObjectStore(base_dir=td, prefix="v2/")
@@ -274,8 +348,8 @@ async def test_xlsx_vertical_slice_e2e_path(disposable_pg_schema, monkeypatch):
             # Assert wire JSON pagination budget: len <= 5952
             wire_json = json.dumps(page1, ensure_ascii=False)
             assert len(wire_json) <= 5952
-            assert page1["data"]["total_in_page"] > 0
-            assert page1["status"] == "complete"
+            assert len(page1["data"]["cells"]) > 0
+            assert page1["status"] in ("partial", "complete")
 
             # 5. Cursor continuation loop (lossless verification)
             all_collected_cells = list(page1["data"]["cells"])
@@ -298,7 +372,7 @@ async def test_xlsx_vertical_slice_e2e_path(disposable_pg_schema, monkeypatch):
                     principal="test_principal",
                 )
                 assert len(json.dumps(next_page, ensure_ascii=False)) <= 5952
-                assert next_page["data"]["total_in_page"] > 0
+                assert len(next_page["data"]["cells"]) > 0
                 all_collected_cells.extend(next_page["data"]["cells"])
                 curr_cursor = next_page["next_cursor"]
 

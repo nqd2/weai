@@ -141,6 +141,24 @@ class RunsStorageMixin:
             metadata=meta,
         )
 
+    async def list_sessions(
+        self,
+        owner_id: str,
+        *,
+        limit: int = 100,
+    ) -> tuple[SessionRecord, ...]:
+        """List persisted sessions owned by owner_id, most recently updated first."""
+        if limit < 1:
+            raise ValueError('limit must be >= 1')
+        async with self.repository._session_factory() as db:
+            rows = await db.scalars(
+                select(AgentSession)
+                .where(AgentSession.owner_id == owner_id)
+                .order_by(AgentSession.updated_at.desc(), AgentSession.created_at.desc())
+                .limit(limit)
+            )
+            return tuple(self._session_to_record(row) for row in rows)
+
     async def create_or_get_run(
         self,
         run_id: str,

@@ -17,6 +17,7 @@ from harness.seams.tools import TOOL_SERVICE, ToolExecutionContext
 from harness.seams.types import (
     ChatMessage,
     Checkpoint,
+    MemoryEntry,
     Principal,
     RunBinding,
 )
@@ -44,9 +45,12 @@ from weai.agent_runtime.harness_adapter.storage.errors import (
     BindingMismatchError,
     IdempotencyConflictError,
     QuarantinedInvocationError,
+    RunNotFoundError,
     StaleFenceError,
+    StorageAccessError,
 )
 from weai.agent_runtime.harness_adapter.storage.plugin import WeAIPostgresStoragePlugin
+from weai.agent_runtime.harness_adapter.storage.store import WeAIPostgresStorageStore
 from weai.agent_runtime.models import AgentEvent, Base
 from weai.agent_runtime.repository import AgentRepository
 from weai.agent_runtime.runtime import AgentRuntime
@@ -679,4 +683,120 @@ async def test_sandbox_google_workspace_and_approval_plugins(tmp_path, monkeypat
             assert paused_calls == ['run-g1']
     finally:
         await mock_client.aclose()
+        await db_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_storage_memory_persists_across_store_reconstruction(tmp_path) -> None:
+    db_engine, repo_a = await _make_repo(tmp_path)
+    try:
+        store_a = WeAIPostgresStorageStore(repo_a)
+
+        saved = await store_a.save_memory(
+            MemoryEntry(
+                memory_id='mem-1',
+                owner_id='user-a',
+                namespace='prefs',
+                key='output_format',
+                content='Always cite section numbers for financial tables.',
+                tags=('finance', 'citations'),
+                metadata={'source': 'user_instruction'},
+            )
+        )
+        assert saved.memory_id == 'mem-1'
+        assert saved.tags == ('finance', 'citations')
+
+        # Cross-owner overwrite with the same memory_id must be denied
+        with pytest.raises(StorageAccessError):
+            await store_a.save_memory(
+                MemoryEntry(
+                    memory_id='mem-1',
+                    owner_id='user-b',
+                    namespace='prefs',
+                    key='output_format',
+                    content='hijack',
+                )
+            )
+
+        # Reconstruct a fresh store instance (simulating process restart / new worker)
+        repo_b = AgentRepository(repo_a._session_factory)
+        store_b = WeAIPostgresStorageStore(repo_b)
+
+        found = await store_b.search_memory(
+            'user-a',
+            namespace='prefs',
+            query='financial',
+            tags=('citations',),
+        )
+        assert len(found) == 1
+        assert found[0].memory_id == 'mem-1'
+        assert found[0].key == 'output_format'
+        assert found[0].metadata == {'source': 'user_instruction'}
+
+        # Cross-owner search and delete isolation
+        assert await store_b.search_memory('user-b', namespace='prefs') == ()
+        assert await store_b.delete_memory('mem-1', owner_id='user-b') is False
+        assert await store_b.delete_memory('mem-1', owner_id='user-a') is True
+        assert await store_b.search_memory('user-a', namespace='prefs') == ()
+    finally:
+        await db_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_storage_list_sessions_and_quarantined_invocations(tmp_path) -> None:
+    db_engine, repo = await _make_repo(tmp_path)
+    try:
+        store = WeAIPostgresStorageStore(repo)
+        binding = HarnessConversationEngineBinding(HARNESS_ENGINE_TYPE, HARNESS_ENGINE_VERSION)
+        await store.create_or_get_session('sess-u1-a', owner_id='u1', binding=binding)
+        await store.create_or_get_session('sess-u1-b', owner_id='u1', binding=binding)
+        await store.create_or_get_session('sess-u2-a', owner_id='u2', binding=binding)
+
+        u1_sessions = await store.list_sessions('u1', limit=10)
+        assert {s.session_id for s in u1_sessions} == {'sess-u1-a', 'sess-u1-b'}
+        assert len(await store.list_sessions('u1', limit=1)) == 1
+        assert [s.session_id for s in await store.list_sessions('u2')] == ['sess-u2-a']
+
+        run_binding = RunBinding(
+            HARNESS_ENGINE_TYPE,
+            HARNESS_ENGINE_VERSION,
+            'run-q1',
+            'sess-u1-a',
+            'tools-v1',
+            'skills-v1',
+        )
+        await store.create_or_get_run(
+            'run-q1',
+            session_id='sess-u1-a',
+            owner_id='u1',
+            binding=run_binding,
+            idempotency_key='idem-q1',
+            request_hash='rh-q1',
+        )
+        inv = await store.claim_tool_invocation(
+            'run-q1',
+            call_id='call-q1',
+            tool_name='external_write',
+            arguments_hash='args-q1',
+        )
+        await store.fail_tool_invocation(inv.invocation_key, error='timeout', uncertain=True)
+
+        quarantined = await store.list_quarantined_invocations('run-q1', owner_id='u1')
+        assert len(quarantined) == 1
+        assert quarantined[0].invocation_key == 'run-q1:call-q1'
+        assert quarantined[0].status == 'outcome_unknown'
+
+        with pytest.raises(StorageAccessError):
+            await store.list_quarantined_invocations('run-q1', owner_id='u2')
+        with pytest.raises(RunNotFoundError):
+            await store.list_quarantined_invocations('missing-run', owner_id='u1')
+
+        await store.reconcile_tool_invocation(
+            inv.invocation_key,
+            resolution='completed',
+            result={'ok': True},
+            reconciled_by='u1',
+        )
+        assert await store.list_quarantined_invocations('run-q1', owner_id='u1') == ()
+    finally:
         await db_engine.dispose()

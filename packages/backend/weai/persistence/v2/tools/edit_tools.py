@@ -2,47 +2,18 @@
 
 from __future__ import annotations
 
-import datetime
-import hashlib
-import json
 import uuid
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from weai.persistence.v2.models.core import WeAIStagedObject
-from weai.persistence.v2.models.revisions import WeAIEditPreview, WeAIIdempotencyRecord
+from weai.persistence.v2.revision import RevisionError, RevisionService
+from weai.persistence.v2.storage import V2ObjectStore
 from weai.persistence.v2.tools.common import (
     ToolError,
     _resolve_document_and_revision,
     make_envelope,
 )
-
-ALLOWED_EDIT_OPERATIONS: dict[str, set[str]] = {
-    "xlsx": {
-        "set_cell_value",
-        "set_cell_formula",
-        "insert_rows",
-        "delete_rows",
-        "insert_columns",
-        "delete_columns",
-        "rename_sheet",
-        "update_range",
-    },
-    "docx": {
-        "replace_paragraph_text",
-        "insert_paragraph",
-        "delete_paragraph",
-        "update_header_footer",
-        "replace_text",
-    },
-    "pptx": {
-        "replace_shape_text",
-        "update_slide_title",
-        "update_speaker_notes",
-    },
-}
 
 
 async def propose_document_edit(
@@ -55,8 +26,9 @@ async def propose_document_edit(
     principal_id: str,
     tenant_id: str = "default",
     request_id: str | None = None,
+    store: V2ObjectStore | None = None,
 ) -> dict[str, Any]:
-    """Proposes a staged document edit preview with 15-minute TTL. NEVER COMMITS."""
+    """Proposes a staged document edit preview via RevisionService with 15-minute TTL. NEVER COMMITS."""
     req_id = request_id or str(uuid.uuid4())
     doc, rev, build = await _resolve_document_and_revision(
         session,
@@ -68,141 +40,57 @@ async def propose_document_edit(
     )
     assert build is not None
 
-    # Invariant: PDF is strictly read-only
-    if doc.format_type == "pdf":
-        raise ToolError(
-            "UNSUPPORTED_EDIT_OPERATION",
-            "PDF documents are strictly read-only and cannot be edited",
-            status_code=422,
-        )
-
-    # Invariant: base_revision must match current revision
-    if doc.current_revision_no != int(base_revision):
-        raise ToolError(
-            "REVISION_CONFLICT",
-            f"base_revision {base_revision} does not match current committed revision {doc.current_revision_no}",
-            status_code=409,
-        )
-
     if not operations or not isinstance(operations, list):
         raise ToolError("INVALID_ARGUMENT", "Operations must be a non-empty list", status_code=400)
 
-    allowed_ops = ALLOWED_EDIT_OPERATIONS.get(doc.format_type, set())
-    for op_item in operations:
-        if not isinstance(op_item, dict) or not op_item.get("op"):
-            raise ToolError("INVALID_ARGUMENT", "Each operation must be an object with an 'op' field", status_code=400)
-        if allowed_ops and op_item["op"] not in allowed_ops:
-            raise ToolError(
-                "UNSUPPORTED_EDIT_OPERATION",
-                f"Operation '{op_item['op']}' is not allowed for format '{doc.format_type}'",
-                status_code=422,
-            )
+    active_store = store or V2ObjectStore()
+    try:
+        preview_res = await RevisionService.create_preview(
+            session=session,
+            store=active_store,
+            principal_id=principal_id,
+            document_id=str(doc.id),
+            operations=operations,
+            base_revision=int(base_revision),
+            idempotency_key=idempotency_key,
+        )
+    except RevisionError as exc:
+        mapped_code = exc.code
+        if mapped_code == "format_edit_unsupported":
+            mapped_code = "UNSUPPORTED_EDIT_OPERATION"
+        elif mapped_code == "IDEMPOTENCY_CONFLICT":
+            mapped_code = "CONFLICT"
+        raise ToolError(
+            mapped_code,
+            exc.message,
+            status_code=exc.status_code,
+            details=exc.details,
+            retryable=exc.retryable,
+        ) from exc
 
-    # Canonical patch hash computation (D03b profile)
-    simulated_artifact_bytes = json.dumps(
-        {"base_sha256": rev.checksum_sha256, "operations": operations},
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
-    simulated_artifact_sha256 = hashlib.sha256(simulated_artifact_bytes).hexdigest()
-
-    patch_payload = {
-        "artifact_sha256": simulated_artifact_sha256.lower(),
-        "base_revision": int(base_revision),
-        "base_sha256": rev.checksum_sha256.lower(),
-        "document_id": str(doc.id),
-        "operations": operations,
-    }
-    canonical_patch_bytes = json.dumps(
-        patch_payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    canonical_patch_hash = hashlib.sha256(b"mhv2:patch:v1\n" + canonical_patch_bytes).hexdigest()
-
-    stmt_idem = select(WeAIIdempotencyRecord).where(
-        WeAIIdempotencyRecord.principal_id == principal_id,
-        WeAIIdempotencyRecord.operation_kind == "propose_document_edit",
-        WeAIIdempotencyRecord.idempotency_key == idempotency_key,
-    )
-    res_idem = await session.execute(stmt_idem)
-    existing_idem = res_idem.scalar_one_or_none()
-    if existing_idem:
-        if existing_idem.request_fingerprint != canonical_patch_hash:
-            raise ToolError("CONFLICT", "Idempotency key reused with different edit operations", status_code=409)
-        return existing_idem.cached_response_json
-
-    now = datetime.datetime.now(datetime.timezone.utc)
-    expires_at = now + datetime.timedelta(seconds=900)
-
-    staged = WeAIStagedObject(
-        checksum_sha256=None,
-        staged_object_key=f"v2/staged/{doc.id}/{canonical_patch_hash}",
-        document_id=doc.id,
-        principal_id=principal_id,
-        byte_size=len(simulated_artifact_bytes),
-        stage_status="STAGED",
-        verified_at=now,
-        expires_at=expires_at,
-    )
-    session.add(staged)
-    await session.flush()
-
-    diff_summary = f"Proposed {len(operations)} edit operation(s) on revision {base_revision}"
-
-    preview = WeAIEditPreview(
-        document_id=doc.id,
-        base_revision_id=rev.id,
-        base_revision_no=rev.revision_no,
-        base_sha256=rev.checksum_sha256,
-        artifact_sha256=simulated_artifact_sha256,
-        staged_object_id=staged.id,
-        canonical_patch_hash=canonical_patch_hash,
-        operations_json=operations,
-        diff_summary=diff_summary,
-        status="ready",
-        expires_at=expires_at,
-    )
-    session.add(preview)
-    await session.flush()
-
-    result_env = make_envelope(
+    return make_envelope(
         request_id=req_id,
         document_id=str(doc.id),
         revision_id=str(rev.id),
         index_build_id=str(build.id),
-        status="ready",
+        status=preview_res.get("status", "ready"),
         data={
-            "preview_id": str(preview.id),
-            "staged_object_id": str(staged.id),
-            "base_revision": int(base_revision),
-            "patch_hash": canonical_patch_hash,
-            "expires_at": expires_at.isoformat(),
-            "diff_summary": diff_summary,
-            "operations_count": len(operations),
-            "status": "ready",
+            "preview_id": preview_res["preview_id"],
+            "staged_object_id": preview_res["staged_object_id"],
+            "base_revision": preview_res["base_revision"],
+            "base_sha256": preview_res["base_sha256"],
+            "artifact_sha256": preview_res["artifact_sha256"],
+            "patch_hash": preview_res["patch_hash"],
+            "expires_at": preview_res["expires_at"],
+            "diff_summary": preview_res["diff_summary"],
+            "operations_count": len(preview_res.get("operations") or operations),
+            "status": preview_res.get("status", "ready"),
         },
         evidence=[
             {
-                "evidence_id": f"ev-preview-{preview.id}",
-                "locator": f"preview://{preview.id}",
+                "evidence_id": f"ev-preview-{preview_res['preview_id']}",
+                "locator": f"preview://{preview_res['preview_id']}",
                 "revision": rev.revision_no,
             }
         ],
     )
-
-    idem_rec = WeAIIdempotencyRecord(
-        principal_id=principal_id,
-        operation_kind="propose_document_edit",
-        idempotency_key=idempotency_key,
-        request_fingerprint=canonical_patch_hash,
-        response_status_code=200,
-        cached_response_json=result_env,
-        expires_at=expires_at,
-    )
-    session.add(idem_rec)
-    await session.commit()
-
-    return result_env

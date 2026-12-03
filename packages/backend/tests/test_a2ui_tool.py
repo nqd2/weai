@@ -381,3 +381,99 @@ async def test_third_party_mutating_mcp_tool_sets_requires_approval_in_socket_an
     assert output[0]['status'] == 'pending'
     assert output[1]['status'] == 'queued'
     assert output[1]['requires_approval'] is True
+
+
+@pytest.mark.asyncio
+async def test_weai_a2ui_config_injection_enforces_catalog_extensions_and_forbidden_actions(tmp_path) -> None:
+    from weai.utils.a2ui import FORBIDDEN_ACTION_NAMES, WEAI_CATALOG_ID, WEAI_EXTENSION_COMPONENTS
+
+    db_engine, repo = await _make_repo(tmp_path)
+    engine = WeAIHarnessEngine(
+        repository=repo,
+        provider_config={'stream_fn': AsyncMock()},
+    )
+    try:
+        async with engine:
+            storage = engine.app.ctx.get(STORAGE_SERVICE)
+            await storage.create_or_get_session(
+                's-a2ui-cfg',
+                owner_id='u1',
+                binding=HarnessConversationEngineBinding(HARNESS_ENGINE_TYPE, HARNESS_ENGINE_VERSION),
+            )
+            await storage.create_or_get_run(
+                'r-a2ui-cfg',
+                session_id='s-a2ui-cfg',
+                owner_id='u1',
+                binding=RunBinding(HARNESS_ENGINE_TYPE, HARNESS_ENGINE_VERSION, 'r-a2ui-cfg', 's-a2ui-cfg', 't1', 's1'),
+                idempotency_key='idem-a2ui-cfg',
+                request_hash='rh-a2ui-cfg',
+            )
+            tools = engine.app.ctx.get(TOOL_SERVICE)
+            exec_ctx = ToolExecutionContext(
+                run_id='r-a2ui-cfg',
+                session_id='s-a2ui-cfg',
+                call_id='c-a2ui-ok',
+                principal=Principal(user_id='u1'),
+            )
+
+            # Extension components (Metric, Badge) and alias (Stat -> Metric) + WEAI_CATALOG_ID work via WeAIA2UIPlugin
+            assert {'Metric', 'Table', 'Chart', 'Badge'} <= WEAI_EXTENSION_COMPONENTS
+            res_ok = await tools.invoke(
+                'render_a2ui',
+                {
+                    'surface_id': 'ext_surface',
+                    'components': [
+                        {'id': 'root', 'component': 'Column', 'children': ['stat1', 'b1']},
+                        {'id': 'stat1', 'component': 'Stat', 'label': 'ARR', 'value': '$1M'},
+                        {'id': 'b1', 'component': 'Badge', 'text': 'Live'},
+                    ],
+                },
+                exec_ctx,
+            )
+            assert res_ok.is_error is False
+            payload_ok = json.loads(str(res_ok.content))
+            assert payload_ok['status'] == 'rendered'
+
+            page = await storage.list_events('r-a2ui-cfg', owner_id='u1')
+            surface_ev = next(ev for ev in page.events if ev.kind == 'ui/a2ui_surface')
+            assert surface_ev.payload['messages'][0]['createSurface']['catalogId'] == WEAI_CATALOG_ID
+
+            # Forbidden revision action names from WEAI_A2UI_CONFIG are rejected
+            assert 'commit_preview' in FORBIDDEN_ACTION_NAMES
+            res_bad = await tools.invoke(
+                'render_a2ui',
+                {
+                    'surface_id': 'bad_action_surface',
+                    'components': [
+                        {
+                            'id': 'root',
+                            'component': 'Button',
+                            'label': 'Approve',
+                            'action': {'name': 'commit_preview'},
+                        }
+                    ],
+                },
+                ToolExecutionContext(
+                    run_id='r-a2ui-cfg',
+                    session_id='s-a2ui-cfg',
+                    call_id='c-a2ui-bad',
+                    principal=Principal(user_id='u1'),
+                ),
+            )
+            payload_bad = json.loads(str(res_bad.content))
+            assert payload_bad['status'] == 'validation_error'
+            assert any('disallowed revision action' in err for err in payload_bad['errors'])
+
+            # Builtin render_a2ui also enforces WEAI_CATALOG_ID and FORBIDDEN_ACTION_NAMES via weai.utils.a2ui
+            builtin_ok = await builtin.render_a2ui(
+                surface_id='builtin_ext',
+                components=[{'id': 'root', 'component': 'Metric', 'label': 'MRR', 'value': '100'}],
+            )
+            assert builtin_ok['__weai_a2ui_embed__']['messages'][0]['createSurface']['catalogId'] == WEAI_CATALOG_ID
+            builtin_bad = await builtin.render_a2ui(
+                surface_id='builtin_bad',
+                components=[{'id': 'root', 'component': 'Button', 'label': 'Commit', 'action': {'name': 'rollback_document'}}],
+            )
+            assert builtin_bad['status'] == 'validation_error'
+    finally:
+        await db_engine.dispose()

@@ -8,8 +8,14 @@ from typing import Any, Literal
 from harness.seams.types import ToolInvocationRecord
 from sqlalchemy import select
 
-from ...models import AgentToolInvocation, AgentTurn, utcnow
-from .errors import IdempotencyConflictError, QuarantinedInvocationError, RunNotFoundError
+from ...models import AgentSession, AgentToolInvocation, AgentTurn, utcnow
+from .errors import (
+    IdempotencyConflictError,
+    QuarantinedInvocationError,
+    RunNotFoundError,
+    SessionNotFoundError,
+    StorageAccessError,
+)
 from .mappers import _invocation_to_record, _json_safe
 
 
@@ -197,3 +203,29 @@ class ToolLedgerStorageMixin:
                         turn.updated_at = now
             await db.refresh(inv)
             return _invocation_to_record(inv)
+
+    async def list_quarantined_invocations(
+        self,
+        run_id: str,
+        *,
+        owner_id: str | None = None,
+    ) -> tuple[ToolInvocationRecord, ...]:
+        """List quarantined outcome_unknown tool invocations for run_id."""
+        async with self.repository._session_factory() as db:
+            turn = await db.get(AgentTurn, run_id)
+            if turn is None:
+                raise RunNotFoundError(f'Run {run_id!r} not found')
+            session = await db.get(AgentSession, turn.session_id)
+            if session is None:
+                raise SessionNotFoundError(f'Session {turn.session_id!r} not found')
+            if owner_id is not None and session.owner_id != owner_id:
+                raise StorageAccessError(f'Run {run_id!r} is owned by another principal')
+            rows = await db.scalars(
+                select(AgentToolInvocation)
+                .where(
+                    AgentToolInvocation.turn_id == run_id,
+                    AgentToolInvocation.status == 'outcome_unknown',
+                )
+                .order_by(AgentToolInvocation.created_at.asc())
+            )
+            return tuple(_invocation_to_record(row) for row in rows)
