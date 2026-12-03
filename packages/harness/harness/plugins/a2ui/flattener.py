@@ -6,11 +6,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from harness.plugins.a2ui.catalog import (
-    _COMPONENT_ALIASES,
-    ALLOWED_COMPONENTS,
-    FORBIDDEN_ACTION_NAMES,
-    WEAI_CATALOG_ID,
-    WEAI_EXTENSION_COMPONENTS,
+    STANDARD_COMPONENTS,
+    A2UIConfig,
 )
 from harness.plugins.a2ui.validators import (
     is_safe_url,
@@ -23,8 +20,14 @@ from harness.plugins.a2ui.validators import (
 class ComponentFlattener:
     """Flatten ergonomic nested components & normalize v0.8/v0.9 aliases to canonical v1.0."""
 
-    def __init__(self, errors: list[str]) -> None:
+    def __init__(self, errors: list[str], *, config: A2UIConfig | None = None) -> None:
         self.errors = errors
+        self.config = config or A2UIConfig()
+        self.extension_components = frozenset(self.config.extension_components)
+        self.allowed_components = STANDARD_COMPONENTS | self.extension_components
+        self.aliases = dict(self.config.component_aliases)
+        self.forbidden_actions = frozenset(a.lower() for a in self.config.forbidden_action_names)
+        self.extension_catalog_id = self.config.extension_catalog_id or self.config.catalog_id
         self.seen_ids: set[str] = set()
         self.flat: list[dict[str, Any]] = []
         self.actions: list[str] = []
@@ -53,7 +56,7 @@ class ComponentFlattener:
         raw_type = comp.get('component')
         if not raw_type and isinstance(comp.get('type'), str) and comp['type'].strip():
             candidate_type = comp['type'].strip()
-            if _COMPONENT_ALIASES.get(candidate_type, candidate_type) in ALLOWED_COMPONENTS:
+            if self.aliases.get(candidate_type, candidate_type) in self.allowed_components:
                 raw_type = comp.pop('type')
         # Handle v0.8 wrapped format: {"Text": {"text": ...}}
         if isinstance(raw_type, Mapping) and len(raw_type) == 1:
@@ -68,8 +71,8 @@ class ComponentFlattener:
             return None
 
         raw_type = raw_type.strip()
-        canonical_type = _COMPONENT_ALIASES.get(raw_type, raw_type)
-        if canonical_type not in ALLOWED_COMPONENTS:
+        canonical_type = self.aliases.get(raw_type, raw_type)
+        if canonical_type not in self.allowed_components:
             self.errors.append(f'Component {comp_id!r} uses unsupported type {raw_type!r}')
             return None
 
@@ -92,10 +95,15 @@ class ComponentFlattener:
             if '@checks' not in comp:
                 comp['@checks'] = existing_checks
         if '@checks' in comp:
-            comp['@checks'] = normalize_checks(comp['@checks'], self.errors, context=f'{comp_id}.@checks')
+            comp['@checks'] = normalize_checks(
+                comp['@checks'],
+                self.errors,
+                context=f'{comp_id}.@checks',
+                max_regex_len=self.config.max_regex_len,
+            )
 
-        if canonical_type in WEAI_EXTENSION_COMPONENTS and '@catalogId' not in comp:
-            comp['@catalogId'] = WEAI_CATALOG_ID
+        if canonical_type in self.extension_components and '@catalogId' not in comp:
+            comp['@catalogId'] = self.extension_catalog_id
 
         # Desugar Button.label -> synthesized Text child
         if canonical_type == 'Button' and 'child' not in comp and 'label' in comp:
@@ -188,8 +196,10 @@ class ComponentFlattener:
             name = str(ev.get('name') or '').strip()
             if not name:
                 self.errors.append(f'{comp_id}.action.event.name must be non-empty')
-            elif name.lower() in FORBIDDEN_ACTION_NAMES:
-                self.errors.append(f'{comp_id}.action.event.name {name!r} is forbidden (Revision Service boundary)')
+            elif name.lower() in self.forbidden_actions:
+                self.errors.append(
+                    f'{comp_id}.action.event.name {name!r} is forbidden ({self.config.forbidden_action_reason})'
+                )
             else:
                 self.actions.append(name)
             if isinstance(ev.get('context'), Mapping):
@@ -202,8 +212,10 @@ class ComponentFlattener:
             name = norm['name'].strip()
             if not name:
                 self.errors.append(f'{comp_id}.action.name must be non-empty')
-            elif name.lower() in FORBIDDEN_ACTION_NAMES:
-                self.errors.append(f'{comp_id}.action.name {name!r} is forbidden (Revision Service boundary)')
+            elif name.lower() in self.forbidden_actions:
+                self.errors.append(
+                    f'{comp_id}.action.name {name!r} is forbidden ({self.config.forbidden_action_reason})'
+                )
             else:
                 self.actions.append(name)
             ctx_val = norm.get('context')
@@ -214,8 +226,10 @@ class ComponentFlattener:
         elif 'functionCall' in norm and isinstance(norm['functionCall'], Mapping):
             fc = dict(norm['functionCall'])
             call_name = str(fc.get('call') or '').strip()
-            if call_name.lower() in FORBIDDEN_ACTION_NAMES:
-                self.errors.append(f'{comp_id}.action.functionCall.call {call_name!r} is forbidden')
+            if call_name.lower() in self.forbidden_actions:
+                self.errors.append(
+                    f'{comp_id}.action.functionCall.call {call_name!r} is forbidden ({self.config.forbidden_action_reason})'
+                )
             if call_name == 'openUrl' and isinstance(fc.get('args'), Mapping):
                 url = fc['args'].get('url')
                 if isinstance(url, str) and not is_safe_url(url):

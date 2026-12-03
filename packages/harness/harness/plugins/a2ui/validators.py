@@ -94,7 +94,13 @@ def normalize_dynamic_value(value: Any, errors: list[str], *, context: str) -> A
     return value
 
 
-def validate_check_condition(cond: Any, errors: list[str], *, context: str) -> None:
+def validate_check_condition(
+    cond: Any,
+    errors: list[str],
+    *,
+    context: str,
+    max_regex_len: int = MAX_REGEX_LEN,
+) -> None:
     """Validate check rule conditions including regex ReDoS complexity guards."""
     if not isinstance(cond, Mapping):
         return
@@ -102,8 +108,8 @@ def validate_check_condition(cond: Any, errors: list[str], *, context: str) -> N
     args = cond.get('args') if isinstance(cond.get('args'), Mapping) else {}
     if call_name == 'regex':
         pattern = args.get('pattern')
-        if not isinstance(pattern, str) or len(pattern) > MAX_REGEX_LEN:
-            errors.append(f'{context}: regex pattern must be a string <= {MAX_REGEX_LEN} chars')
+        if not isinstance(pattern, str) or len(pattern) > max_regex_len:
+            errors.append(f'{context}: regex pattern must be a string <= {max_regex_len} chars')
             return
         if _NESTED_QUANTIFIER_RE.search(pattern):
             errors.append(f'{context}: regex pattern rejected due to nested quantifier complexity')
@@ -114,14 +120,20 @@ def validate_check_condition(cond: Any, errors: list[str], *, context: str) -> N
             errors.append(f'{context}: invalid regex pattern ({exc})')
     for value in args.values():
         if isinstance(value, Mapping):
-            validate_check_condition(value, errors, context=context)
+            validate_check_condition(value, errors, context=context, max_regex_len=max_regex_len)
         elif isinstance(value, list):
             for item in value:
                 if isinstance(item, Mapping):
-                    validate_check_condition(item, errors, context=context)
+                    validate_check_condition(item, errors, context=context, max_regex_len=max_regex_len)
 
 
-def normalize_checks(checks: Any, errors: list[str], *, context: str) -> list[dict[str, Any]]:
+def normalize_checks(
+    checks: Any,
+    errors: list[str],
+    *,
+    context: str,
+    max_regex_len: int = MAX_REGEX_LEN,
+) -> list[dict[str, Any]]:
     """Normalize and validate @checks rules on a component."""
     if not isinstance(checks, list):
         errors.append(f'{context}: @checks must be a list')
@@ -135,7 +147,12 @@ def normalize_checks(checks: Any, errors: list[str], *, context: str) -> list[di
         cond = norm_rule.get('condition')
         if cond is not None:
             norm_rule['condition'] = normalize_dynamic_value(cond, errors, context=f'{context}[{idx}].condition')
-            validate_check_condition(norm_rule['condition'], errors, context=f'{context}[{idx}]')
+            validate_check_condition(
+                norm_rule['condition'],
+                errors,
+                context=f'{context}[{idx}]',
+                max_regex_len=max_regex_len,
+            )
         out.append(norm_rule)
     return out
 
@@ -183,10 +200,17 @@ def collect_child_refs(comp: Mapping[str, Any]) -> list[str]:
     return refs
 
 
-def validate_component_graph(components: Sequence[Mapping[str, Any]], errors: list[str], *, require_root: bool) -> None:
+def validate_component_graph(
+    components: Sequence[Mapping[str, Any]],
+    errors: list[str],
+    *,
+    require_root: bool,
+    max_components: int = MAX_COMPONENTS,
+    max_depth: int = MAX_DEPTH,
+) -> None:
     """Validate component count, root presence, dangling references, depth, and cycles."""
-    if len(components) > MAX_COMPONENTS:
-        errors.append(f'Component count {len(components)} exceeds max {MAX_COMPONENTS}')
+    if len(components) > max_components:
+        errors.append(f'Component count {len(components)} exceeds max {max_components}')
         return
     by_id = {str(c['id']): c for c in components if 'id' in c}
     if require_root and 'root' not in by_id:
@@ -205,8 +229,8 @@ def validate_component_graph(components: Sequence[Mapping[str, Any]], errors: li
     visited: set[str] = set()
 
     def _dfs(node_id: str, depth: int) -> None:
-        if depth > MAX_DEPTH:
-            errors.append(f'Component tree exceeds max depth {MAX_DEPTH} at {node_id!r}')
+        if depth > max_depth:
+            errors.append(f'Component tree exceeds max depth {max_depth} at {node_id!r}')
             return
         if node_id in visiting:
             errors.append(f'Cycle detected involving component {node_id!r}')

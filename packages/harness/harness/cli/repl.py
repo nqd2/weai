@@ -296,35 +296,6 @@ def _supports_ansi(out: IO[str]) -> bool:
     return bool(callable(isatty) and isatty())
 
 
-async def _fetch_sessions(storage: StorageService, owner_id: str) -> list[SessionRecord]:
-    if hasattr(storage, 'list_sessions'):
-        return list(await storage.list_sessions(owner_id=owner_id))
-    if hasattr(storage, '_ensure_conn') and hasattr(storage, '_fetchall'):
-        conn = await storage._ensure_conn()
-        rows = await storage._fetchall(
-            conn,
-            'SELECT * FROM sessions WHERE owner_id = ? ORDER BY created_at DESC',
-            (owner_id,),
-        )
-        import datetime as dt
-        import json
-
-        return [
-            SessionRecord(
-                session_id=row['session_id'],
-                owner_id=row['owner_id'],
-                binding=ConversationEngineBinding(
-                    engine_type=row['engine_type'],
-                    engine_version=row['engine_version'],
-                ),
-                created_at=dt.datetime.fromisoformat(row['created_at']),
-                metadata=json.loads(row['metadata_json'] or '{}'),
-            )
-            for row in rows
-        ]
-    return []
-
-
 class ReplSession:
     """Interactive streaming terminal session over HarnessApp and AgentLoopService."""
 
@@ -474,7 +445,7 @@ class ReplSession:
         target = arg.strip()
         storage = self._storage()
         if not target:
-            sessions = await _fetch_sessions(storage, self.owner_id)
+            sessions = list(await storage.list_sessions(owner_id=self.owner_id))
             if not sessions:
                 self._write('No persisted sessions found.\n')
                 return

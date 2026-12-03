@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from harness.plugins.a2ui.catalog import A2UI_PROMPT_GUIDANCE
+from harness.plugins.a2ui.catalog import resolve_a2ui_config
 from harness.plugins.a2ui.compiler import compile_and_validate_a2ui
 from harness.plugins.a2ui.validators import A2UIValidationError
 from harness.seams.prompt import PROMPT_SERVICE, PromptSection
@@ -69,6 +69,7 @@ class A2UIToolPlugin:
 
     async def apply(self, ctx: Context, config: Any = None) -> None:
         """Register render_a2ui tool and optional A2UI prompt guidance section."""
+        resolved = resolve_a2ui_config(config)
         tools = ctx.get(TOOL_SERVICE)
         prompt = ctx.try_get(PROMPT_SERVICE)
 
@@ -83,6 +84,7 @@ class A2UIToolPlugin:
                     operation=str(arguments.get('operation') or 'create_or_update'),
                     send_data_model=bool(arguments.get('send_data_model', False)),
                     messages=arguments.get('messages'),
+                    config=resolved,
                 )
             except A2UIValidationError as exc:
                 return json.dumps(
@@ -123,7 +125,7 @@ class A2UIToolPlugin:
                 PromptSection(
                     section_id='harness.a2ui',
                     title='Interactive A2UI Rendering',
-                    content=A2UI_PROMPT_GUIDANCE,
+                    content=resolved.prompt_guidance,
                     priority=65,
                     required=False,
                 )

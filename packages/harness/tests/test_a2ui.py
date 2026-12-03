@@ -10,10 +10,12 @@ import pytest
 from harness.bootstrap import build_default_registry
 from harness.kernel import Context
 from harness.plugins.a2ui.catalog import (
+    BASIC_CATALOG_ID,
     MAX_COMPONENTS,
     MAX_DEPTH,
     MAX_INLINE_BYTES,
-    WEAI_CATALOG_ID,
+    STANDARD_COMPONENT_ALIASES,
+    A2UIConfig,
 )
 from harness.plugins.a2ui.compiler import compile_and_validate_a2ui
 from harness.plugins.a2ui.plugin import A2UIToolPlugin
@@ -28,6 +30,14 @@ from harness.seams.tools import TOOL_SERVICE, ToolExecutionContext
 from harness.seams.types import ConversationEngineBinding, Principal, RunBinding
 
 _PRINCIPAL = Principal(user_id='user-a2ui')
+_TEST_CATALOG_ID = 'https://example.test/a2ui/ext/v1/catalog.json'
+_TEST_EXT_CONFIG = A2UIConfig(
+    catalog_id=_TEST_CATALOG_ID,
+    extension_components=frozenset({'Metric', 'Table', 'Chart', 'Badge'}),
+    component_aliases={**STANDARD_COMPONENT_ALIASES, 'Stat': 'Metric'},
+    forbidden_action_names=frozenset({'commit_document', 'approve_preview'}),
+    forbidden_action_reason='protected action',
+)
 
 
 def test_compile_ergonomic_shorthand_and_desugaring() -> None:
@@ -52,6 +62,7 @@ def test_compile_ergonomic_shorthand_and_desugaring() -> None:
             }
         ],
         data_model={'revenue': '$120K', 'region': 'APAC'},
+        config=_TEST_EXT_CONFIG,
     )
 
     assert compiled.surface_id == 'sales_dashboard'
@@ -66,13 +77,13 @@ def test_compile_ergonomic_shorthand_and_desugaring() -> None:
         'actions': ['refresh_sales'],
     }
     msg = compiled.messages[0]['createSurface']
-    assert msg['catalogId'] == WEAI_CATALOG_ID
+    assert msg['catalogId'] == _TEST_CATALOG_ID
     assert msg['sendDataModel'] is True
     assert msg['@metadata'] == {'title': 'Q4 Sales'}
     by_id = {c['id']: c for c in msg['components']}
     assert by_id['kpi']['component'] == 'Metric'
     assert by_id['kpi']['value'] == {'@path': '/revenue'}
-    assert by_id['kpi']['@catalogId'] == WEAI_CATALOG_ID
+    assert by_id['kpi']['@catalogId'] == _TEST_CATALOG_ID
     assert by_id['submit_btn']['child'] == 'submit_btn__label'
     assert by_id['submit_btn__label'] == {'id': 'submit_btn__label', 'component': 'Text', 'text': 'Refresh'}
     assert by_id['submit_btn']['action'] == {
@@ -159,6 +170,7 @@ def test_rejects_disallowed_component_url_pointer_action_and_redos() -> None:
                     'action': {'event': {'name': 'commit_document'}},
                 }
             ],
+            config=_TEST_EXT_CONFIG,
         )
 
     with pytest.raises(A2UIValidationError, match='nested quantifier'):
@@ -226,7 +238,7 @@ async def test_a2ui_tool_plugin_emits_durable_event_and_compact_result(app_ctx: 
     await app_ctx.plugin(LocalArtifactPlugin(), tmp_path / 'artifacts')
     await app_ctx.plugin(PromptAssemblerPlugin())
     await app_ctx.plugin(ToolGuardLedgerPlugin(), ToolGuardConfig(mode='ask'))
-    await app_ctx.plugin(A2UIToolPlugin())
+    await app_ctx.plugin(A2UIToolPlugin(), _TEST_EXT_CONFIG)
 
     storage = app_ctx.get(STORAGE_SERVICE)
     await storage.create_or_get_session(
@@ -303,6 +315,7 @@ def test_compile_promotes_ergonomic_type_to_component() -> None:
                 ],
             }
         ],
+        config=_TEST_EXT_CONFIG,
     )
     comps = compiled.messages[0]['createSurface']['components']
     by_id = {c['id']: c for c in comps}
@@ -310,3 +323,54 @@ def test_compile_promotes_ergonomic_type_to_component() -> None:
     assert by_id['chart1']['component'] == 'Chart'
     assert 'type' not in by_id['root']
     assert 'type' not in by_id['chart1']
+
+
+def test_default_a2ui_config_is_generic_and_custom_config_enforces_extensions() -> None:
+    generic = compile_and_validate_a2ui(
+        surface_id='generic_surface',
+        components=[
+            {
+                'id': 'root',
+                'component': 'Button',
+                'label': 'Commit',
+                'action': {'event': {'name': 'commit_document'}},
+            }
+        ],
+    )
+    assert generic.messages[0]['createSurface']['catalogId'] == BASIC_CATALOG_ID
+    assert generic.actions == ['commit_document']
+
+    with pytest.raises(A2UIValidationError, match='unsupported type'):
+        compile_and_validate_a2ui(
+            surface_id='ext_rejected_by_default',
+            components=[{'id': 'root', 'component': 'Metric', 'label': 'Users', 'value': '10'}],
+        )
+
+    custom_cfg = A2UIConfig(
+        catalog_id=BASIC_CATALOG_ID,
+        extension_catalog_id='https://custom.example/ext.json',
+        extension_components=frozenset({'Sparkline'}),
+        forbidden_action_names=frozenset({'danger_op'}),
+        forbidden_action_reason='blocked by policy',
+    )
+    ext_ok = compile_and_validate_a2ui(
+        surface_id='custom_ext',
+        components=[{'id': 'root', 'component': 'Sparkline', 'values': [1, 2, 3]}],
+        config=custom_cfg,
+    )
+    assert ext_ok.messages[0]['createSurface']['catalogId'] == BASIC_CATALOG_ID
+    assert ext_ok.messages[0]['createSurface']['components'][0]['@catalogId'] == 'https://custom.example/ext.json'
+
+    with pytest.raises(A2UIValidationError, match='blocked by policy'):
+        compile_and_validate_a2ui(
+            surface_id='custom_forbidden',
+            components=[
+                {
+                    'id': 'root',
+                    'component': 'Button',
+                    'label': 'Danger',
+                    'action': {'event': {'name': 'danger_op'}},
+                }
+            ],
+            config=custom_cfg,
+        )

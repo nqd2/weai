@@ -10,8 +10,8 @@ from typing import Any
 from harness.plugins.a2ui.catalog import (
     _SURFACE_ID_RE,
     A2UI_PROTOCOL_VERSION,
-    MAX_INLINE_BYTES,
-    WEAI_CATALOG_ID,
+    A2UIConfig,
+    resolve_a2ui_config,
 )
 from harness.plugins.a2ui.flattener import ComponentFlattener, rewrite_root_id
 from harness.plugins.a2ui.validators import (
@@ -42,8 +42,10 @@ def normalize_raw_messages(
     *,
     default_surface_id: str | None,
     errors: list[str],
+    config: A2UIConfig | None = None,
 ) -> tuple[str, list[dict[str, Any]], int, list[str], str | None]:
     """Normalize raw A2UI v0.8/v0.9/v1.0 envelope messages into canonical v1.0 messages."""
+    cfg = config or A2UIConfig()
     normalized: list[dict[str, Any]] = []
     resolved_surface_id = default_surface_id or ''
     resolved_title: str | None = None
@@ -66,12 +68,12 @@ def normalize_raw_messages(
             else:
                 resolved_surface_id = resolved_surface_id or sid
                 body['surfaceId'] = sid
-            body.setdefault('catalogId', WEAI_CATALOG_ID)
+            body.setdefault('catalogId', cfg.catalog_id)
             root_hint = body.pop('root', None)
             if isinstance(root_hint, str) and root_hint.strip():
                 pending_root_hint = root_hint.strip()
             if isinstance(body.get('components'), list):
-                flattener = ComponentFlattener(errors)
+                flattener = ComponentFlattener(errors, config=cfg)
                 raw_comps = rewrite_root_id(list(body['components']), pending_root_hint)
                 for raw_comp in raw_comps:
                     flattener.add_component(raw_comp)
@@ -96,7 +98,7 @@ def normalize_raw_messages(
             if not isinstance(raw_list, list):
                 errors.append(f'messages[{idx}].updateComponents.components must be a list')
             else:
-                flattener = ComponentFlattener(errors)
+                flattener = ComponentFlattener(errors, config=cfg)
                 raw_comps = rewrite_root_id(list(raw_list), pending_root_hint)
                 for raw_comp in raw_comps:
                     flattener.add_component(raw_comp)
@@ -138,7 +140,13 @@ def normalize_raw_messages(
         normalized.append(envelope)
 
     if all_components:
-        validate_component_graph(all_components, errors, require_root=has_create)
+        validate_component_graph(
+            all_components,
+            errors,
+            require_root=has_create,
+            max_components=cfg.max_components,
+            max_depth=cfg.max_depth,
+        )
 
     return resolved_surface_id, normalized, len(all_components), actions, resolved_title
 
@@ -153,13 +161,15 @@ def compile_and_validate_a2ui(
     operation: str = 'create_or_update',
     send_data_model: bool = False,
     messages: Sequence[Mapping[str, Any]] | None = None,
+    config: A2UIConfig | Mapping[str, Any] | None = None,
 ) -> CompiledA2UISurface:
     """Compile ergonomic or raw A2UI v0.9/v1.0 inputs into canonical validated A2UI v1.0."""
+    cfg = resolve_a2ui_config(config)
     errors: list[str] = []
 
     if messages is not None:
         resolved_sid, canonical_messages, comp_count, actions, msg_title = normalize_raw_messages(
-            messages, default_surface_id=surface_id, errors=errors
+            messages, default_surface_id=surface_id, errors=errors, config=cfg
         )
         final_title = title or msg_title
         op_name = operation
@@ -199,7 +209,7 @@ def compile_and_validate_a2ui(
                 errors.append(f'{op_name} requires a non-empty components list')
                 flat_components: list[dict[str, Any]] = []
             else:
-                flattener = ComponentFlattener(errors)
+                flattener = ComponentFlattener(errors, config=cfg)
                 rewritten = rewrite_root_id(list(components), root_id)
                 for raw_comp in rewritten:
                     flattener.add_component(raw_comp)
@@ -210,12 +220,14 @@ def compile_and_validate_a2ui(
                     flat_components,
                     errors,
                     require_root=(op_name == 'create_or_update'),
+                    max_components=cfg.max_components,
+                    max_depth=cfg.max_depth,
                 )
 
             if op_name == 'create_or_update':
                 create_body: dict[str, Any] = {
                     'surfaceId': resolved_sid,
-                    'catalogId': WEAI_CATALOG_ID,
+                    'catalogId': cfg.catalog_id,
                     'components': flat_components,
                 }
                 if send_data_model:
@@ -256,8 +268,8 @@ def compile_and_validate_a2ui(
         embed_payload['title'] = final_title
 
     encoded_bytes = len(json.dumps(embed_payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
-    if encoded_bytes > MAX_INLINE_BYTES:
-        errors.append(f'Serialized A2UI payload size {encoded_bytes} bytes exceeds limit {MAX_INLINE_BYTES}')
+    if encoded_bytes > cfg.max_inline_bytes:
+        errors.append(f'Serialized A2UI payload size {encoded_bytes} bytes exceeds limit {cfg.max_inline_bytes}')
 
     if errors:
         raise A2UIValidationError(errors)

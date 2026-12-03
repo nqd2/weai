@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -12,7 +11,6 @@ from harness.plugins.creator_mode.service import CREATOR_MODE_SERVICE
 from harness.seams.types import (
     ChatMessage,
     Checkpoint,
-    ConversationEngineBinding,
     RunBinding,
     RunStatus,
     SessionRecord,
@@ -224,29 +222,7 @@ def describe_mounted_plugins(harness_app: HarnessApp, owner_id: str) -> list[dic
 
 
 async def list_persisted_sessions(state: ServerState, owner_id: str) -> list[SessionRecord]:
-    """List owner-scoped sessions from StorageService or in-memory server state."""
+    """List owner-scoped sessions through the StorageService seam."""
     storage = get_storage(state)
-    if hasattr(storage, 'list_sessions'):
-        records = await storage.list_sessions(owner_id=owner_id)
-        return list(records)
-    if hasattr(storage, '_ensure_conn') and hasattr(storage, '_fetchall'):
-        conn = await storage._ensure_conn()
-        rows = await storage._fetchall(
-            conn,
-            'SELECT * FROM sessions WHERE owner_id = ? ORDER BY created_at DESC',
-            (owner_id,),
-        )
-        return [
-            SessionRecord(
-                session_id=row['session_id'],
-                owner_id=row['owner_id'],
-                binding=ConversationEngineBinding(
-                    engine_type=row['engine_type'],
-                    engine_version=row['engine_version'],
-                ),
-                created_at=dt.datetime.fromisoformat(row['created_at']),
-                metadata=json.loads(row['metadata_json'] or '{}'),
-            )
-            for row in rows
-        ]
-    return [rec for rec in state.sessions.values() if rec.owner_id == owner_id]
+    records = await storage.list_sessions(owner_id=owner_id)
+    return list(records)

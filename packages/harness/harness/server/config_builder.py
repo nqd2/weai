@@ -12,6 +12,25 @@ from harness.config.loader import resolve_4_layers, resolve_config
 from harness.config.registry import ConfigRegistry
 from harness.config.schema import PatchLayer, PluginEntry, ProfileSpec, ResolvedConfig
 from harness.plugins.models import assert_not_ollama
+from harness.seams.model import MODEL_SERVICE
+
+
+def is_model_provider_entry(entry: PluginEntry, registry: ConfigRegistry | None = None) -> bool:
+    """Detect whether an enabled PluginEntry provides model/provider capability by role or metadata."""
+    if not entry.enabled:
+        return False
+    if entry.entry_id in ('model', 'provider_gateway'):
+        return True
+    if entry.plugin.startswith('harness.model_'):
+        return True
+    if entry.config.get('capability') == 'model' or entry.config.get('role') in ('model', 'provider_gateway'):
+        return True
+    if registry is not None and registry.has(entry.plugin):
+        plugin, _ = registry.instantiate(entry.plugin)
+        provides = getattr(plugin, 'provides', ())
+        if MODEL_SERVICE in provides:
+            return True
+    return False
 
 
 def choose_model_entry(model: str | None) -> PluginEntry:
@@ -97,10 +116,7 @@ def build_configured_harness_app(
             cfg['default_model'] = model
             overrides.append(PluginEntry(entry_id='agent_loop', plugin=loop_entry.plugin, enabled=True, config=cfg))
 
-    has_model_plugin = any(
-        entry.enabled and (entry.plugin.startswith('harness.model_') or entry.plugin == 'weai.provider_gateway')
-        for entry in base.plugins
-    )
+    has_model_plugin = any(is_model_provider_entry(entry, registry) for entry in base.plugins)
     if not has_model_plugin:
         overrides.append(choose_model_entry(model))
 

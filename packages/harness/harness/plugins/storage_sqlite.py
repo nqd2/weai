@@ -513,6 +513,23 @@ class SqliteStorageStore:
 
         return await self._run_write(_tx)
 
+    async def list_sessions(
+        self,
+        owner_id: str,
+        *,
+        limit: int = 100,
+    ) -> tuple[SessionRecord, ...]:
+        """List persisted sessions owned by ``owner_id`` ordered newest first."""
+        if limit < 1:
+            raise ValueError('limit must be >= 1')
+        conn = await self._ensure_conn()
+        rows = await self._fetchall(
+            conn,
+            'SELECT * FROM sessions WHERE owner_id = ? ORDER BY created_at DESC LIMIT ?',
+            (owner_id, limit),
+        )
+        return tuple(_row_to_session(row) for row in rows)
+
     async def create_or_get_run(
         self,
         run_id: str,
@@ -1008,6 +1025,26 @@ class SqliteStorageStore:
             return _row_to_tool_invocation(updated)
 
         return await self._run_write(_tx)
+
+    async def list_quarantined_invocations(
+        self,
+        run_id: str,
+        *,
+        owner_id: str | None = None,
+    ) -> tuple[ToolInvocationRecord, ...]:
+        """List quarantined ``outcome_unknown`` tool invocations for ``run_id``."""
+        conn = await self._ensure_conn()
+        run_row = await self._fetchone(conn, 'SELECT * FROM runs WHERE run_id = ?', (run_id,))
+        if run_row is None:
+            raise RunNotFoundError(f'Run {run_id!r} not found')
+        if owner_id is not None and run_row['owner_id'] != owner_id:
+            raise StorageAccessError(f'Run {run_id!r} is owned by another principal')
+        rows = await self._fetchall(
+            conn,
+            "SELECT * FROM tool_invocations WHERE run_id = ? AND status = 'outcome_unknown' ORDER BY created_at ASC",
+            (run_id,),
+        )
+        return tuple(_row_to_tool_invocation(row) for row in rows)
 
     async def project_surface(
         self,

@@ -47,6 +47,15 @@ class StorageService(Protocol):
         """Create a session or return the existing one, rejecting binding mismatches."""
         ...
 
+    async def list_sessions(
+        self,
+        owner_id: str,
+        *,
+        limit: int = 100,
+    ) -> tuple[SessionRecord, ...]:
+        """List persisted sessions owned by ``owner_id`` ordered newest first."""
+        ...
+
     async def create_or_get_run(
         self,
         run_id: str,
@@ -139,6 +148,15 @@ class StorageService(Protocol):
         reconciled_by: str,
     ) -> ToolInvocationRecord:
         """Explicitly reconcile a quarantined ``outcome_unknown`` invocation."""
+        ...
+
+    async def list_quarantined_invocations(
+        self,
+        run_id: str,
+        *,
+        owner_id: str | None = None,
+    ) -> tuple[ToolInvocationRecord, ...]:
+        """List quarantined ``outcome_unknown`` tool invocations for ``run_id``."""
         ...
 
     async def project_surface(

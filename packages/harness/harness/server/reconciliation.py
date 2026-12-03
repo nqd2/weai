@@ -64,17 +64,15 @@ def build_resolution_dict(body: ResumeRunRequest, owner_id: str) -> dict[str, An
     return res
 
 
-async def find_quarantined_invocation_keys(storage: StorageService, run_id: str) -> list[str]:
-    """Locate outcome_unknown invocation keys for run_id when storage exposes SQLite inspection."""
-    if hasattr(storage, '_ensure_conn') and hasattr(storage, '_fetchall'):
-        conn = await storage._ensure_conn()
-        rows = await storage._fetchall(
-            conn,
-            "SELECT invocation_key FROM tool_invocations WHERE run_id = ? AND status = 'outcome_unknown'",
-            (run_id,),
-        )
-        return [str(row['invocation_key']) for row in rows]
-    return []
+async def find_quarantined_invocation_keys(
+    storage: StorageService,
+    run_id: str,
+    *,
+    owner_id: str | None = None,
+) -> list[str]:
+    """Locate outcome_unknown invocation keys for run_id through StorageService."""
+    records = await storage.list_quarantined_invocations(run_id, owner_id=owner_id)
+    return [rec.invocation_key for rec in records]
 
 
 async def handle_reconciliations(
@@ -95,7 +93,7 @@ async def handle_reconciliations(
         if not inv_key and item.call_id:
             inv_key = f'{run_id}:{item.call_id}'
         if not inv_key:
-            quarantined = await find_quarantined_invocation_keys(storage, run_id)
+            quarantined = await find_quarantined_invocation_keys(storage, run_id, owner_id=owner_id)
             if len(quarantined) == 1:
                 inv_key = quarantined[0]
             else:
