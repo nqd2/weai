@@ -25,7 +25,10 @@
 		getConnectionsConfig,
 		setConnectionsConfig,
 		getToolServerConnections,
-		setToolServerConnections
+		setToolServerConnections,
+		getGoogleWorkspaceCliConfig,
+		setGoogleWorkspaceCliConfig,
+		type GoogleWorkspaceCliConfigForm
 	} from '$lib/apis/configs';
 
 	// svelte-ignore export_let_unused
@@ -35,7 +38,30 @@
 
 	let servers: ToolServerConnection[] | null = null;
 	let connectionsConfig: any = null;
+	let googleWorkspaceCliConfig: GoogleWorkspaceCliConfigForm | null = null;
 	let showConnectionModal = false;
+
+	const cliServiceLabels: Record<string, string> = {
+		gdrive: 'Google Drive (gdrive)',
+		gsheets: 'Google Sheets (gsheets)',
+		gdocs: 'Google Docs (gdocs)',
+		gslides: 'Google Slides (gslides)',
+		gmail: 'Gmail (gmail)'
+	};
+
+	const updateGoogleWorkspaceCli = async () => {
+		if (!googleWorkspaceCliConfig) return;
+		const res = await setGoogleWorkspaceCliConfig(localStorage.token, googleWorkspaceCliConfig).catch((error) => {
+			toast.error(`${error}`);
+			return null;
+		});
+
+		if (res) {
+			googleWorkspaceCliConfig = res;
+			toast.success($i18n.t('Google Workspace CLI settings updated'));
+			await config.set(await getBackendConfig());
+		}
+	};
 
 	const updateDirectIntegrations = async () => {
 		const res = await setConnectionsConfig(localStorage.token, connectionsConfig).catch((error) => {
@@ -67,9 +93,23 @@
 	};
 
 	onMount(async () => {
-		connectionsConfig = await getConnectionsConfig(localStorage.token);
-		const res = await getToolServerConnections(localStorage.token);
-		servers = res.TOOL_SERVER_CONNECTIONS as ToolServerConnection[];
+		const [connRes, toolServersRes, gwsCliRes] = await Promise.all([
+			getConnectionsConfig(localStorage.token).catch((err) => {
+				console.error(err);
+				return {};
+			}),
+			getToolServerConnections(localStorage.token).catch((err) => {
+				console.error(err);
+				return { TOOL_SERVER_CONNECTIONS: [] };
+			}),
+			getGoogleWorkspaceCliConfig(localStorage.token).catch((err) => {
+				console.error(err);
+				return null;
+			})
+		]);
+		connectionsConfig = connRes ?? {};
+		servers = (toolServersRes?.TOOL_SERVER_CONNECTIONS ?? []) as ToolServerConnection[];
+		googleWorkspaceCliConfig = gwsCliRes;
 	});
 </script>
 
@@ -162,6 +202,59 @@
 					/>
 				</AdminSettingRow>
 			</AdminSettingSection>
+
+			{#if googleWorkspaceCliConfig !== null}
+				<AdminSettingSection title={$i18n.t('Google Workspace CLI')}>
+					<AdminSettingRow
+						label={$i18n.t('Enable Google Workspace CLI')}
+						description={$i18n.t('Use sandboxed gdrive, gsheets, gdocs, gslides, and gmail CLIs instead of legacy Google MCP servers.')}
+						let:labelId
+					>
+						<Switch
+							bind:state={googleWorkspaceCliConfig.ENABLE_GOOGLE_WORKSPACE_CLI}
+							on:change={updateGoogleWorkspaceCli}
+							ariaLabelledbyId={labelId}
+						/>
+					</AdminSettingRow>
+
+					{#if googleWorkspaceCliConfig.ENABLE_GOOGLE_WORKSPACE_CLI}
+						<AdminSettingRow
+							label={$i18n.t('OAuth Scope Profile')}
+							description={$i18n.t('Full grants Drive, Sheets, Docs, Slides, and Gmail scopes; drive_file restricts access to Picker-selected files.')}
+							let:labelId
+						>
+							<select
+								id={labelId}
+								class="rounded-lg border border-gray-200/80 bg-white px-2.5 py-1.5 text-xs text-gray-800 dark:border-white/[0.08] dark:bg-gray-900 dark:text-gray-100"
+								bind:value={googleWorkspaceCliConfig.GOOGLE_WORKSPACE_SCOPE_PROFILE}
+								on:change={updateGoogleWorkspaceCli}
+							>
+								<option value="full">{$i18n.t('full (Recommended)')}</option>
+								<option value="drive_file">{$i18n.t('drive_file (Picker only)')}</option>
+							</select>
+						</AdminSettingRow>
+
+						<div class="mt-2 rounded-lg border border-gray-200/80 p-3 dark:border-white/[0.08]">
+							<div class="mb-2 text-xs font-medium text-gray-700 dark:text-gray-300">
+								{$i18n.t('Enabled CLI Services')}
+							</div>
+							<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+								{#each Object.entries(googleWorkspaceCliConfig.SERVICES ?? {}) as [cliKey, entry]}
+									<div class="flex items-center justify-between rounded-md border border-gray-200/80 px-2.5 py-1.5 text-xs dark:border-white/[0.08]">
+										<span class="text-gray-700 dark:text-gray-200">
+											{cliServiceLabels[cliKey] ?? cliKey}
+										</span>
+										<Switch
+											bind:state={entry.enable}
+											on:change={updateGoogleWorkspaceCli}
+										/>
+									</div>
+								{/each}
+							</div>
+						</div>
+					{/if}
+				</AdminSettingSection>
+			{/if}
 		{:else}
 			<div class="flex h-full justify-center">
 				<div class="my-auto">

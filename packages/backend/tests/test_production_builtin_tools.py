@@ -23,6 +23,7 @@ async def test_retired_builtin_categories_stay_unavailable_with_stale_flags(monk
     model = {"id": "test-model", "info": {"meta": {"builtinTools": {
         "time": False,
         "user_input": False,
+        "a2ui": False,
         "files": False,
         "knowledge": False,
         "chats": False,

@@ -155,7 +155,8 @@ async def get_tools(
         )
 
     # Google Workspace CLI Integrations (gdrive, gdocs, gsheets, gslides, gmail)
-    if await Config.get('google_workspace.cli.enable', False):
+    gworkspace_cli_enabled = bool(await Config.get('google_workspace.cli.enable', False))
+    if gworkspace_cli_enabled:
         from weai.integrations.google_workspace import (
             CLI_SERVICE_NAMES,
             configured_cli_service,
@@ -187,9 +188,18 @@ async def get_tools(
                 )
             )
 
-    # MCP Tool Servers
+    # MCP Tool Servers (suppress legacy official Google Workspace MCP when CLI mode is active)
+    official_google_urls: frozenset[str] = frozenset()
+    if gworkspace_cli_enabled:
+        from weai.integrations.google_workspace import OFFICIAL_ENDPOINTS
+
+        official_google_urls = frozenset(OFFICIAL_ENDPOINTS)
+
     for server in (await Config.get('tool_server.connections', [])) if ENABLE_TOOL_SERVERS else []:
         if server.get('type', 'openapi') == 'mcp' and (server.get('config') or {}).get('enable'):
+            server_url = str(server.get('url') or '').strip().rstrip('/')
+            if official_google_urls and server_url in official_google_urls:
+                continue
             info = server.get('info') or {}
             server_id = info.get('id')
             auth_type = server.get('auth_type', 'none')

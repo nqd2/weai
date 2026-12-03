@@ -231,13 +231,13 @@ async def register_oauth_client(
 
 class ToolServerConnection(BaseModel):
     url: str
-    path: str
+    path: str | None = ''
     type: str | None = 'openapi'  # openapi, mcp
-    auth_type: str | None
+    auth_type: str | None = None
     forward_cookies: bool = False
     headers: dict | str | None = None
-    key: str | None
-    config: dict | None
+    key: str | None = None
+    config: dict | None = None
     info: dict | None = None
 
     model_config = ConfigDict(extra='allow')
@@ -249,7 +249,7 @@ class ToolServersConfigForm(BaseModel):
 
 @router.get('/tool_servers', response_model=ToolServersConfigForm)
 async def get_tool_servers_config(request: Request, user=Depends(get_admin_user)):
-    return {'TOOL_SERVER_CONNECTIONS': await Config.get('tool_server.connections')}
+    return {'TOOL_SERVER_CONNECTIONS': await Config.get('tool_server.connections', []) or []}
 
 
 @router.post('/tool_servers', response_model=ToolServersConfigForm)
@@ -777,7 +777,7 @@ async def verify_tool_servers_config(request: Request, form_data: ToolServerConn
                 custom_headers = await get_custom_headers(form_data.headers, user)
                 headers.update(custom_headers)
 
-            url = get_tool_server_url(form_data.url, form_data.path)
+            url = get_tool_server_url(form_data.url, form_data.path or '')
             return await get_tool_server_data(url, headers=headers)
     except HTTPException as e:
         raise e

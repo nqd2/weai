@@ -1594,6 +1594,62 @@ async def view_knowledge_file(
         return JSONCodec.dumps({'error': str(e)})
 
 
+async def render_a2ui(
+    surface_id: str,
+    components: list[dict] | None = None,
+    data_model: dict | None = None,
+    title: str | None = None,
+    root_id: str | None = None,
+    operation: str = 'create_or_update',
+    send_data_model: bool = False,
+    messages: list[dict] | None = None,
+    __request__: Request = None,
+    __user__: dict = None,
+) -> dict:
+    """
+    Render an interactive A2UI v1.0 surface (dashboards, KPIs, charts, sortable tables, or forms) inside the chat response.
+
+    :param surface_id: Stable identifier for this UI surface (reuse across turns to update in-place)
+    :param components: List of A2UI component objects; must include id="root" for create_or_update
+    :param data_model: Optional initial or updated JSON data model bound via {"@path": "/..."} pointers
+    :param title: Optional short title displayed in the surface card header
+    :param root_id: Optional component id to alias as "root" when not literally named "root"
+    :param operation: Surface operation: create_or_update, update_components, update_data_model, or delete
+    :param send_data_model: Include current data_model snapshot in outbound user action dispatches
+    :param messages: Optional raw A2UI v0.9/v1.0 envelope messages instead of single-surface fields
+    :return: Compact summary of the rendered surface
+    """
+    from weai.utils.a2ui import (
+        A2UI_EMBED_KEY,
+        A2UI_SUMMARY_KEY,
+        A2UIValidationError,
+        compile_and_validate_a2ui,
+    )
+
+    try:
+        compiled = compile_and_validate_a2ui(
+            surface_id=surface_id,
+            components=components,
+            data_model=data_model,
+            title=title,
+            root_id=root_id,
+            operation=operation,
+            send_data_model=send_data_model,
+            messages=messages,
+        )
+    except A2UIValidationError as exc:
+        return {
+            'status': 'validation_error',
+            'message': str(exc),
+            'errors': exc.errors,
+        }
+
+    return {
+        A2UI_SUMMARY_KEY: compiled.model_summary,
+        A2UI_EMBED_KEY: compiled.embed_payload,
+    }
+
+
 async def display_file(
     path: str,
     page: int | None = None,

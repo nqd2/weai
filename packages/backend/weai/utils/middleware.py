@@ -2408,9 +2408,14 @@ async def streaming_chat_response_handler(response, ctx):
                         and call.get('approved') is not True
                         for call in response_tool_calls
                     )
+                    all_a2ui_only = bool(response_tool_calls) and all(
+                        call.get('function', {}).get('name') == 'render_a2ui'
+                        and tools_map.get('render_a2ui', {}).get('type') == 'builtin'
+                        for call in response_tool_calls
+                    )
                     if (
                         response_tool_calls
-                        and (tool_approval_mode == 'ask' or mcp_requires_approval)
+                        and ((tool_approval_mode == 'ask' and not all_a2ui_only) or mcp_requires_approval)
                         and is_saved_chat_id(metadata.get('chat_id'))
                         and metadata.get('message_id')
                     ):

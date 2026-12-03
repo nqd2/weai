@@ -1413,9 +1413,18 @@ export const resolveChatMessageToolCall = async (
 	messageId: string,
 	callId: string,
 	action: 'approve' | 'reject' | 'answer',
-	options: { answers?: unknown; timed_out?: boolean } = {}
+	options: { answers?: unknown; timed_out?: boolean; reason?: string } = {},
+	reason?: string
 ) => {
 	let error = null;
+
+	const resolvedReason =
+		typeof reason === 'string' && reason.trim().length > 0
+			? reason.trim()
+			: typeof options?.reason === 'string' && options.reason.trim().length > 0
+				? options.reason.trim()
+				: undefined;
+	const { reason: _ignoredReason, ...restOptions } = options ?? {};
 
 	const res = await fetch(`${WEAI_API_BASE_URL}/chats/${id}/messages/${messageId}/resolve`, {
 		method: 'POST',
@@ -1427,7 +1436,8 @@ export const resolveChatMessageToolCall = async (
 		body: JSON.stringify({
 			call_id: callId,
 			action,
-			...options
+			...restOptions,
+			...(resolvedReason ? { reason: resolvedReason } : {})
 		})
 	})
 		.then(async (res) => {

@@ -76,6 +76,42 @@ describe('chat tool interaction event handler', () => {
 		expect(callback).toHaveBeenCalledWith(true);
 	});
 
+	it('does NOT auto-approve mandatory-confirm tool calls in temporary chat even in full mode', () => {
+		const { queue, handle } = createHarness({ approvalMode: 'full', currentChatId: 'temp-1' });
+		const cbRequiresApproval = vi.fn();
+		const cbBatchPreview = vi.fn();
+
+		handle(
+			makeEvent(
+				'confirmation',
+				{
+					interaction_id: 'tool-mcp-1',
+					tool_call: { name: 'github_delete_issue', requires_approval: true }
+				},
+				'temp-1'
+			),
+			cbRequiresApproval
+		);
+		handle(
+			makeEvent(
+				'confirmation',
+				{
+					interaction_id: 'tool-ws-1',
+					tool_call: {
+						name: 'write_file',
+						workspace_batch_preview: { risk_level: 'high', destructive: true }
+					}
+				},
+				'temp-1'
+			),
+			cbBatchPreview
+		);
+
+		expect(cbRequiresApproval).not.toHaveBeenCalled();
+		expect(cbBatchPreview).not.toHaveBeenCalled();
+		expect(queue.interactions.map((item) => item.id)).toEqual(['tool-mcp-1', 'tool-ws-1']);
+	});
+
 	it('removes completed interaction without resolving its callback', () => {
 		const { queue, handle, onInteractionDone } = createHarness();
 		const callback = vi.fn();

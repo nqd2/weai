@@ -39,7 +39,16 @@
 	import { createChatInteractionQueue, type ChatInteraction } from './chatInteractionQueue';
 	import { handleChatToolInteractionEvent } from './chatInteractionEventHandler';
 	import { findPendingAskUser, messageHasPendingAskUser } from './chatPendingInteraction';
-	import { findPendingToolApproval } from './chatToolApproval';
+	import {
+		findPendingToolApproval,
+		findPendingToolApprovalDetails
+	} from './chatToolApproval';
+	import {
+		formatHitlToolName,
+		isMandatoryConfirmToolCall,
+		summarizeToolArguments,
+		type HITLConfirmationItem
+	} from './hitlDock';
 	import { createToolApprovalModeHandler } from './chatToolApprovalMode';
 	import { createChatTaskLifecycle } from './chatTaskLifecycle';
 	import { createChatDraftController, prepareChatInputDraft, prepareOAuthChatInputDraft } from './chatDraftController';
@@ -174,6 +183,18 @@
 	import XMark from '../icons/XMark.svelte';
 	import EmbeddedChatHistoryDropdown from './EmbeddedChatHistoryDropdown.svelte';
 	import InputVariablesModal from './MessageInput/InputVariablesModal.svelte';
+	import A2UISurface from './A2UI/A2UISurface.svelte';
+	import { createA2UISurfaceRegistry, expandedA2UISurface } from './A2UI/surfaceStore';
+	import {
+		formatA2UIActionMessage,
+		isForbiddenA2UIAction,
+		parseA2UIPayload
+	} from './A2UI/parser';
+	import {
+		A2UI_CONTEXT_KEY,
+		type A2UIContextValue,
+		type A2UIUserActionEvent
+	} from './A2UI/types';
 
 	export let chatIdProp = '';
 	export let embedded = false;
@@ -208,17 +229,72 @@
 
 	let navbarElement;
 
-	let showEventConfirmation = false;
 	let pendingUrlActions: { urls: string[] } | null = null;
-	let eventConfirmationTitle = '';
-	let eventConfirmationMessage = '';
-	let eventConfirmationInput = false;
-	let eventConfirmationInputPlaceholder = '';
-	let eventConfirmationInputValue = '';
-	let eventConfirmationInputType = '';
-	let eventConfirmationInputOptions: ({ label?: string; value: string } | string)[] = [];
-	let eventCallback: (value: any) => void = () => {};
-	let eventInteractionId: string | null = null;
+	type GenericConfirmEntry = {
+		id: string;
+		interactionId: string | null;
+		kind: 'confirmation' | 'input';
+		title: string;
+		message: string;
+		placeholder?: string;
+		value?: string;
+		inputType?: string;
+		options?: Array<{ label: string; value: string }>;
+		callback: (value: any) => void;
+	};
+	let genericConfirmQueue: GenericConfirmEntry[] = [];
+
+	const normalizeGenericInputOptions = (
+		rawOptions: unknown
+	): Array<{ label: string; value: string }> | undefined => {
+		if (!Array.isArray(rawOptions) || rawOptions.length === 0) return undefined;
+		const normalized = rawOptions
+			.map((opt) => {
+				if (typeof opt === 'string') return { label: opt, value: opt };
+				if (opt && typeof opt === 'object' && 'value' in opt) {
+					const val = String((opt as any).value ?? '');
+					return { label: String((opt as any).label ?? val), value: val };
+				}
+				return null;
+			})
+			.filter((opt): opt is { label: string; value: string } => opt !== null);
+		return normalized.length > 0 ? normalized : undefined;
+	};
+
+	const enqueueGenericConfirm = (entry: Omit<GenericConfirmEntry, 'id'>) => {
+		if (
+			entry.interactionId &&
+			genericConfirmQueue.some((item) => item.interactionId === entry.interactionId)
+		) {
+			return;
+		}
+		genericConfirmQueue = [
+			...genericConfirmQueue,
+			{ ...entry, id: entry.interactionId ?? uuidv4() }
+		];
+	};
+
+	const resolveGenericConfirm = (entry: GenericConfirmEntry, value: any) => {
+		if (!genericConfirmQueue.includes(entry)) return;
+		genericConfirmQueue = genericConfirmQueue.filter((item) => item !== entry);
+		entry.callback?.(value);
+	};
+
+	const removeGenericConfirmByInteractionId = (interactionId: unknown) => {
+		if (typeof interactionId !== 'string' || !interactionId) return;
+		genericConfirmQueue = genericConfirmQueue.filter(
+			(item) => item.interactionId !== interactionId
+		);
+	};
+
+	const cancelGenericConfirmations = () => {
+		const pending = genericConfirmQueue;
+		genericConfirmQueue = [];
+		for (const entry of pending) {
+			entry.callback?.(false);
+		}
+	};
+
 	type BrowserInteraction = ChatInteraction;
 	let browserInteractions: BrowserInteraction[] = [];
 	const browserInteractionQueue = createChatInteractionQueue<BrowserInteraction>((interactions) => {
@@ -234,6 +310,7 @@
 	const cancelBrowserInteractions = () => {
 		browserApprovalMode = null;
 		browserInteractionQueue.resolveAll({ status: 'cancelled', answers: {} });
+		cancelGenericConfirmations();
 	};
 
 	let selectedModels = [''];
@@ -433,6 +510,141 @@
 		compactionChatId = $chatId;
 	}
 
+	const a2uiRegistry = createA2UISurfaceRegistry();
+	let showA2UIModal = false;
+	let expandedEmbeddedA2UI: { surfaceId: string; title?: string } | null = null;
+	let a2uiChatId = '';
+	let lastA2UIEmbedSignature = '';
+
+	const resetA2UISurfaces = () => {
+		a2uiRegistry.reset();
+		lastA2UIEmbedSignature = '';
+		showA2UIModal = false;
+		expandedEmbeddedA2UI = null;
+	};
+
+	const clearExpandedA2UIForChat = (targetChatId: string | null | undefined) => {
+		const current = get(expandedA2UISurface);
+		if (current && (current.chatId ?? '') === (targetChatId ?? '')) {
+			expandedA2UISurface.set(null);
+		}
+	};
+
+	$: if (a2uiChatId !== $chatId) {
+		const previousChatId = a2uiChatId;
+		a2uiChatId = $chatId;
+		if (previousChatId && previousChatId !== $chatId) {
+			resetA2UISurfaces();
+			clearExpandedA2UIForChat(previousChatId);
+		}
+	}
+
+	const extractChronologicalA2UIPayloads = (
+		chatHistory: { currentId: string | null; messages: Record<string, any> } | null | undefined
+	): Array<{ surfaceId?: string; messages: unknown[] }> => {
+		if (!chatHistory?.messages || !chatHistory.currentId) return [];
+		const branchMessages = createMessagesList(chatHistory, chatHistory.currentId);
+		const payloads: Array<{ surfaceId?: string; messages: unknown[] }> = [];
+		for (const msg of branchMessages) {
+			const output = Array.isArray(msg?.output) ? msg.output : [];
+			for (const item of output) {
+				const rawEmbeds = item?.embeds;
+				if (!rawEmbeds) continue;
+				const embedList = Array.isArray(rawEmbeds) ? rawEmbeds : [rawEmbeds];
+				for (const embed of embedList) {
+					if (embed && typeof embed === 'object' && embed.type === 'a2ui') {
+						const embedMessages = Array.isArray(embed.messages)
+							? embed.messages
+							: embed.messages
+								? [embed.messages]
+								: [];
+						if (embedMessages.length > 0) {
+							payloads.push({
+								surfaceId:
+									typeof embed.surfaceId === 'string'
+										? embed.surfaceId
+										: typeof embed.surface_id === 'string'
+											? embed.surface_id
+											: undefined,
+								messages: embedMessages
+							});
+						}
+					}
+				}
+			}
+		}
+		return payloads;
+	};
+
+	const handleA2UIAction = async (event: A2UIUserActionEvent) => {
+		if (isShared && chat?.chat?.share_mode !== 'continue') return;
+		if (isForbiddenA2UIAction(event.name)) {
+			toast.error($i18n.t('This action cannot be triggered from an interactive card.'));
+			return;
+		}
+		const formattedText = formatA2UIActionMessage(event).trim();
+		if (!formattedText) return;
+
+		const _selectedModels = selectedModels.map((modelId) =>
+			$models.map((m) => m.id).includes(modelId) ? modelId : ''
+		);
+		if (!equal(selectedModels, _selectedModels)) {
+			selectedModels = _selectedModels;
+		}
+		if (selectedModels.length === 0 || selectedModels.includes('')) {
+			toast.error($i18n.t('Model not selected'));
+			return;
+		}
+
+		const lastMessage = history.currentId ? history.messages[history.currentId] : null;
+		const assistantGenerating = Boolean(
+			lastMessage && lastMessage.role === 'assistant' && !lastMessage.done
+		);
+		const messageQueueEnabled = $settings?.enableMessageQueue ?? true;
+
+		if (assistantGenerating && messageQueueEnabled && $chatId) {
+			chatRequestQueues.update((q) => ({
+				...q,
+				[$chatId]: [
+					...(q[$chatId] ?? []),
+					{ id: uuidv4(), prompt: formattedText, files: [] }
+				]
+			}));
+			return;
+		}
+
+		if (assistantGenerating) {
+			await stopResponse();
+			await tick();
+		}
+
+		await submitPrompt(formattedText, []);
+	};
+
+	setContext<A2UIContextValue>(A2UI_CONTEXT_KEY, {
+		get chatId() {
+			return $chatId;
+		},
+		registry: a2uiRegistry,
+		get readOnly() {
+			return Boolean(isShared && chat?.chat?.share_mode !== 'continue');
+		},
+		onAction: handleA2UIAction,
+		expandSurface: (surfaceId: string, title?: string) => {
+			if (embedded) {
+				expandedEmbeddedA2UI = { surfaceId, title };
+				showA2UIModal = true;
+			} else {
+				expandedA2UISurface.set({
+					chatId: $chatId ?? '',
+					surfaceId,
+					title
+				});
+				showTabs.set(true);
+			}
+		}
+	});
+
 	let chat: any = null;
 	let tags = [];
 
@@ -559,8 +771,13 @@
 		onSettingsError: (err) => console.error('[tool permissions settings]', err),
 		onEnableFullMode: async () => {
 			if (isTemporaryChatId($chatId)) {
-				for (const interaction of browserInteractions) {
-					if (interaction.data?.tool_call) resolveBrowserInteraction(interaction, true);
+				for (const interaction of [...browserInteractions]) {
+					if (
+						interaction.data?.tool_call &&
+						!isMandatoryConfirmToolCall(interaction.data.tool_call)
+					) {
+						resolveBrowserInteraction(interaction, true);
+					}
 				}
 				return;
 			}
@@ -673,6 +890,204 @@
 				answers: {}
 			})
 	}))(browserInteraction);
+
+	$: {
+		const payloads = extractChronologicalA2UIPayloads(history);
+		let signature = '';
+		if (payloads.length > 0) {
+			try {
+				signature = JSON.stringify(payloads);
+			} catch {
+				signature = String(payloads.length);
+			}
+		}
+		if (signature !== lastA2UIEmbedSignature) {
+			lastA2UIEmbedSignature = signature;
+			a2uiRegistry.reconcileFromMessagePayloads(payloads);
+		}
+	}
+
+	let resolvingSavedToolCallId: string | null = null;
+
+	const resolveSavedToolApproval = async (
+		messageId: string,
+		callId: string,
+		action: 'approve' | 'reject',
+		reason?: string
+	) => {
+		if (!$chatId || !messageId || !callId) return;
+		resolvingSavedToolCallId = callId;
+		try {
+			const res = await resolveChatMessageToolCall(
+				localStorage.token,
+				$chatId,
+				messageId,
+				callId,
+				action,
+				{},
+				reason
+			).catch(async (error) => {
+				toast.error(`${error}`);
+				await loadChat();
+				return null;
+			});
+			if (res) {
+				onToolCallResolved(res);
+			}
+		} finally {
+			if (resolvingSavedToolCallId === callId) {
+				resolvingSavedToolCallId = null;
+			}
+		}
+	};
+
+	const approveAlwaysInThisChat = async (
+		target:
+			| { source: 'saved'; messageId: string; callId: string }
+			| { source: 'socket'; interaction: BrowserInteraction }
+	) => {
+		browserApprovalMode = 'full';
+		params = {
+			...params,
+			tool_approval_mode: 'full'
+		};
+		// Persist ONLY to the current chat — never call updateUserSettings here.
+		if (!isShared && $chatId && !$temporaryChatEnabled && !isTemporaryChatId($chatId)) {
+			await saveParam('tool_approval_mode', 'full');
+		}
+
+		if (target.source === 'saved') {
+			await resolveSavedToolApproval(target.messageId, target.callId, 'approve');
+		} else {
+			resolveBrowserInteraction(target.interaction, true);
+		}
+
+		for (const interaction of [...browserInteractions]) {
+			const tc = interaction.data?.tool_call;
+			if (tc && !isMandatoryConfirmToolCall(tc)) {
+				resolveBrowserInteraction(interaction, true);
+			}
+		}
+	};
+
+	$: orderedMessagesNewestFirst = history?.messages
+		? (history.currentId
+				? createMessagesList(history, history.currentId)
+				: Object.values(history.messages)
+			).slice().reverse()
+		: [];
+
+	$: pendingSavedToolApprovalDetails =
+		$chatId && !isTemporaryChatId($chatId)
+			? findPendingToolApprovalDetails(orderedMessagesNewestFirst, $user?.id, chat?.user_id)
+			: null;
+
+	$: activeHitlConfirmation = ((): HITLConfirmationItem | null => {
+		// Priority 1: Persisted saved-chat pending tool call
+		if (pendingSavedToolApprovalDetails) {
+			const details = pendingSavedToolApprovalDetails;
+			const toolName = String(details.item?.name ?? 'tool');
+			const rawArgs = details.item?.arguments;
+			return {
+				id: `saved:${details.message.id}:${details.callId}`,
+				kind: 'tool_approval',
+				source: 'saved',
+				callId: details.callId,
+				messageId: details.message.id,
+				toolName,
+				displayName: formatHitlToolName(toolName),
+				rawArguments: rawArgs,
+				argSummaryRows: summarizeToolArguments(toolName, rawArgs),
+				workspaceBatchPreview: details.item?.workspace_batch_preview ?? null,
+				allowChatWideApproval:
+					!details.mandatoryConfirm && Boolean($config?.features?.enable_tool_permissions),
+				queueIndex: 0,
+				queueTotal: details.queueTotal,
+				resolving: resolvingSavedToolCallId === details.callId,
+				onAllowOnce: () => resolveSavedToolApproval(details.message.id, details.callId, 'approve'),
+				onAllowAlwaysInChat: () =>
+					approveAlwaysInThisChat({
+						source: 'saved',
+						messageId: details.message.id,
+						callId: details.callId
+					}),
+				onDeny: (reason?: string) =>
+					resolveSavedToolApproval(details.message.id, details.callId, 'reject', reason)
+			};
+		}
+
+		// Priority 2: Socket browserInteraction tool_call
+		if (browserInteraction?.data?.tool_call) {
+			const interaction = browserInteraction;
+			const tc = interaction.data.tool_call;
+			const toolName = String(tc?.name ?? 'tool');
+			const isMandatory = isMandatoryConfirmToolCall(tc);
+			const socketQueueTotal = Math.max(
+				1,
+				browserInteractions.filter((item) => Boolean(item?.data?.tool_call)).length
+			);
+			return {
+				id: `socket:${interaction.id}`,
+				kind: 'tool_approval',
+				source: 'socket',
+				callId: String(tc?.call_id ?? tc?.id ?? interaction.id),
+				messageId: interaction.messageId,
+				toolName,
+				displayName: formatHitlToolName(toolName),
+				rawArguments: tc?.arguments,
+				argSummaryRows: summarizeToolArguments(toolName, tc?.arguments),
+				workspaceBatchPreview: tc?.workspace_batch_preview ?? null,
+				allowChatWideApproval:
+					!isMandatory && Boolean($config?.features?.enable_tool_permissions),
+				queueIndex: 0,
+				queueTotal: socketQueueTotal,
+				onAllowOnce: () => resolveBrowserInteraction(interaction, true),
+				onAllowAlwaysInChat: () =>
+					approveAlwaysInThisChat({
+						source: 'socket',
+						interaction
+					}),
+				onDeny: (reason?: string) =>
+					resolveBrowserInteraction(
+						interaction,
+						reason ? { approved: false, reason } : false
+					)
+			};
+		}
+
+		// Priority 3: Head of genericConfirmQueue (confirmation / input)
+		const head = genericConfirmQueue[0];
+		if (head) {
+			if (head.kind === 'confirmation') {
+				return {
+					id: `confirm:${head.id}`,
+					kind: 'confirmation',
+					title: head.title || $i18n.t('Confirm'),
+					message: head.message ?? '',
+					queueIndex: 0,
+					queueTotal: genericConfirmQueue.length,
+					onConfirm: () => resolveGenericConfirm(head, true),
+					onCancel: () => resolveGenericConfirm(head, false)
+				};
+			}
+			return {
+				id: `input:${head.id}`,
+				kind: 'input',
+				title: head.title || $i18n.t('Input'),
+				message: head.message ?? '',
+				placeholder: head.placeholder ?? '',
+				value: head.value ?? '',
+				inputType: head.inputType ?? '',
+				options: head.options,
+				queueIndex: 0,
+				queueTotal: genericConfirmQueue.length,
+				onConfirm: (value: string) => resolveGenericConfirm(head, value),
+				onCancel: () => resolveGenericConfirm(head, false)
+			};
+		}
+
+		return null;
+	})();
 
 	const mergeChatVariableSchemas = (modelIds = [], availableModels = []) => {
 		const byKey: Record<string, any> = {};
@@ -850,6 +1265,8 @@
 		const signal = startChatLoad();
 		modelDefaults = null;
 		cancelBrowserInteractions();
+		resetA2UISurfaces();
+		clearExpandedA2UIForChat($chatId);
 		noteChatDebug('navigateHandler start');
 		// Mark the outgoing chat as read before loading the new one.
 		// $chatId still holds the previous chat here — loadChat() updates it.
@@ -884,6 +1301,9 @@
 	const initEmbeddedDraft = async () => {
 		startChatLoad();
 		modelDefaults = null;
+		cancelBrowserInteractions();
+		resetA2UISurfaces();
+		clearExpandedA2UIForChat($chatId);
 		clearTimeout(saveControlsTimer);
 		await saveControls();
 
@@ -1326,10 +1746,7 @@
 				queue: browserInteractionQueue,
 				createId: uuidv4,
 				onInteractionDone: (interactionId) => {
-					if (eventInteractionId && eventInteractionId === interactionId) {
-						showEventConfirmation = false;
-						eventInteractionId = null;
-					}
+					removeGenericConfirmByInteractionId(interactionId);
 				}
 			})
 		) {
@@ -1376,6 +1793,23 @@
 				return;
 			}
 			if (type === 'chat:list') {
+				return;
+			}
+			if (type === 'ui/a2ui_surface') {
+				const payload = event?.data?.data ?? event?.data;
+				if (payload) {
+					const parsed = parseA2UIPayload(
+						payload.surfaceId || payload.surface_id
+							? {
+									surfaceId: payload.surfaceId ?? payload.surface_id,
+									messages: Array.isArray(payload.messages) ? payload.messages : [payload]
+								}
+							: (payload.messages ?? payload)
+					);
+					if (parsed.messages.length > 0) {
+						a2uiRegistry.ingestMessages(parsed.messages);
+					}
+				}
 				return;
 			}
 			let message = history.messages[event.message_id];
@@ -1513,25 +1947,28 @@
 				} else if (type === 'confirmation' || type === 'execute' || type === 'input') {
 					const dialogResult = handleChatInteractionDialogEvent(type, data, cb, {
 						showConfirmation: (callback, payload) => {
-							eventCallback = callback;
-							eventInteractionId = payload?.interaction_id ?? null;
-							eventConfirmationInput = false;
-							showEventConfirmation = true;
-							eventConfirmationInputOptions = [];
-							eventConfirmationTitle = payload?.title;
-							eventConfirmationMessage = payload?.message;
+							enqueueGenericConfirm({
+								interactionId: payload?.interaction_id ?? null,
+								kind: 'confirmation',
+								title: payload?.title ?? $i18n.t('Confirm'),
+								message: payload?.message ?? '',
+								callback: callback ?? (() => {})
+							});
 						},
 						showInput: (callback, payload) => {
-							eventCallback = callback;
-							eventInteractionId = payload?.interaction_id ?? null;
-							eventConfirmationInput = true;
-							showEventConfirmation = true;
-							eventConfirmationTitle = payload?.title;
-							eventConfirmationMessage = payload?.message;
-							eventConfirmationInputPlaceholder = payload?.placeholder;
-							eventConfirmationInputValue = payload?.value ?? '';
-							eventConfirmationInputType = payload?.input?.type ?? payload?.type ?? '';
-							eventConfirmationInputOptions = payload?.input?.options ?? payload?.options ?? [];
+							enqueueGenericConfirm({
+								interactionId: payload?.interaction_id ?? null,
+								kind: 'input',
+								title: payload?.title ?? $i18n.t('Input'),
+								message: payload?.message ?? '',
+								placeholder: payload?.placeholder ?? '',
+								value: payload?.value ?? '',
+								inputType: payload?.input?.type ?? payload?.type ?? '',
+								options: normalizeGenericInputOptions(
+									payload?.input?.options ?? payload?.options
+								),
+								callback: callback ?? (() => {})
+							});
 						},
 						executeCode: async (code) => {
 							// Use Function constructor to evaluate code in a safer way.
@@ -1591,17 +2028,19 @@
 					await tick();
 					submitHandler(prompt);
 				} else {
-					eventConfirmationInput = false;
-					eventConfirmationTitle = $i18n.t('Confirm Prompt from Embed');
-					eventConfirmationMessage = prompt;
-					eventInteractionId = null;
-					eventCallback = async (confirmed: boolean) => {
-						if (confirmed) {
-							await tick();
-							submitHandler(prompt);
+					const embedPrompt = prompt;
+					enqueueGenericConfirm({
+						interactionId: null,
+						kind: 'confirmation',
+						title: $i18n.t('Confirm Prompt from Embed'),
+						message: embedPrompt,
+						callback: async (confirmed: boolean) => {
+							if (confirmed) {
+								await tick();
+								submitHandler(embedPrompt);
+							}
 						}
-					};
-					showEventConfirmation = true;
+					});
 				}
 			}
 		}
@@ -1625,17 +2064,19 @@
 					await tick();
 					submitHandler(event.data.text);
 				} else {
-					eventConfirmationInput = false;
-					eventConfirmationTitle = $i18n.t('Confirm Prompt from Embed');
-					eventConfirmationMessage = event.data.text;
-					eventInteractionId = null;
-					eventCallback = async (confirmed: boolean) => {
-						if (confirmed) {
-							await tick();
-							submitHandler(event.data.text);
+					const embedText = event.data.text ?? '';
+					enqueueGenericConfirm({
+						interactionId: null,
+						kind: 'confirmation',
+						title: $i18n.t('Confirm Prompt from Embed'),
+						message: embedText,
+						callback: async (confirmed: boolean) => {
+							if (confirmed) {
+								await tick();
+								submitHandler(embedText);
+							}
 						}
-					};
-					showEventConfirmation = true;
+					});
 				}
 			}
 		}
@@ -2023,6 +2464,8 @@
 		await saveControls();
 		if (signal.aborted) return;
 		cancelBrowserInteractions();
+		resetA2UISurfaces();
+		clearExpandedA2UIForChat($chatId);
 		console.log('initNewChat');
 		resetWebSearchConfirmation();
 
@@ -3393,8 +3836,6 @@
 			})
 		);
 
-		if (filesystemAttachment && (!res || res.error))
-			throw new Error('File request failed. Retry from the message or queue.');
 		const responseOutcome = await handleChatCompletionResponse({
 			response: res,
 			responseMessageId,
@@ -3976,29 +4417,6 @@
 	</div>
 </DeleteConfirmDialog>
 
-<EventConfirmDialog
-	bind:show={showEventConfirmation}
-	title={eventConfirmationTitle}
-	message={eventConfirmationMessage}
-	input={eventConfirmationInput}
-	inputPlaceholder={eventConfirmationInputPlaceholder}
-	inputValue={eventConfirmationInputValue}
-	inputType={eventConfirmationInputType}
-	inputOptions={eventConfirmationInputOptions}
-	on:confirm={(e) => {
-		if (eventConfirmationInput) {
-			eventCallback(e.detail);
-		} else if (e.detail) {
-			eventCallback(e.detail);
-		} else {
-			eventCallback(true);
-		}
-	}}
-	on:cancel={() => {
-		eventCallback(false);
-	}}
-/>
-
 {#if browserInteraction?.type === 'request:elicitation'}
 	{#key browserInteraction.id}
 		{@const interaction = browserInteraction}
@@ -4009,29 +4427,42 @@
 	{/key}
 {/if}
 
-{#if browserInteraction?.data?.tool_call}
-	{#key browserInteraction.id}
-		{@const interaction = browserInteraction}
-		<EventConfirmDialog
-			show={true}
-			title={$i18n.t('Tool Permissions')}
-			confirmLabel={$i18n.t('Allow')}
-			cancelLabel={$i18n.t('Deny')}
-			on:confirm={() => resolveBrowserInteraction(interaction, true)}
-			on:cancel={() => resolveBrowserInteraction(interaction, false)}
-		>
-			<div class="text-sm text-gray-500">
-				<div class="font-medium break-all">
-					{interaction.data.tool_call.name}
-				</div>
-				<pre class="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(
-						interaction.data.tool_call.arguments,
-						null,
-						2
-					)}</pre>
+{#if embedded}
+	<Modal
+		bind:show={showA2UIModal}
+		size="2xl"
+		ariaLabel={expandedEmbeddedA2UI?.title || $i18n.t('Interactive View')}
+		className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden"
+	>
+		<div class="flex max-h-[85dvh] flex-col">
+			<div
+				class="flex items-center justify-between border-b border-gray-200/80 px-4 py-3 shrink-0 dark:border-white/[0.08]"
+			>
+				<h2 class="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+					{expandedEmbeddedA2UI?.title || $i18n.t('Interactive View')}
+				</h2>
+				<button
+					type="button"
+					class="rounded-lg p-1 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+					aria-label={$i18n.t('Close')}
+					on:click={() => {
+						showA2UIModal = false;
+					}}
+				>
+					<XMark className="size-4" />
+				</button>
 			</div>
-		</EventConfirmDialog>
-	{/key}
+			{#if expandedEmbeddedA2UI}
+				<div class="flex-1 min-h-0 overflow-y-auto p-4">
+					<A2UISurface
+						surfaceId={expandedEmbeddedA2UI.surfaceId}
+						title={expandedEmbeddedA2UI.title}
+						expanded={true}
+					/>
+				</div>
+			{/if}
+		</div>
+	</Modal>
 {/if}
 
 <div
@@ -4283,6 +4714,7 @@
 										messageQueue={$chatRequestQueues[$chatId] ?? []}
 										{chatTasks}
 										askUser={savedAskUserPrompt ?? socketAskUserPrompt}
+										hitlConfirmation={activeHitlConfirmation}
 										onQueueSendNow={sendQueuedMessageNow}
 										onQueueEdit={editQueuedMessage}
 										onQueueDelete={deleteQueuedMessage}
@@ -4379,6 +4811,7 @@
 										messageQueue={$chatRequestQueues[$chatId] ?? []}
 										{chatTasks}
 										askUser={savedAskUserPrompt ?? socketAskUserPrompt}
+										hitlConfirmation={activeHitlConfirmation}
 										onQueueSendNow={sendQueuedMessageNow}
 										onQueueEdit={editQueuedMessage}
 										onQueueDelete={deleteQueuedMessage}

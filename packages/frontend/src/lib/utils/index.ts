@@ -49,10 +49,10 @@ function escapeRegExp(string: string): string {
 	return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Replace tokens outside code blocks only
+// Replace tokens outside code blocks only (including unclosed streaming a2ui fences)
 export const replaceOutsideCode = (content: string, replacer: (str: string) => string) => {
 	return content
-		.split(/(```[\s\S]*?```|`[\s\S]*?`)/)
+		.split(/(```[\s\S]*?```|```[ \t]*a2ui(?:-jsonl)?(?=[ \t\r\n]|$)[\s\S]*$|`[\s\S]*?`)/)
 		.map((segment) => {
 			return segment.startsWith('```') || segment.startsWith('`') ? segment : replacer(segment);
 		})
@@ -114,7 +114,33 @@ function processChineseContent(content: string): string {
 	// This function is used to process the response content before the response content is rendered.
 	if (!/[\u4e00-\u9fa5]/.test(content)) return content;
 	const lines = content.split('\n');
+	let activeFenceChar: string | null = null;
+	let activeFenceLen = 0;
 	const processedLines = lines.map((line) => {
+		const trimmed = line.trimStart();
+		if (activeFenceChar === null) {
+			const openMatch = trimmed.match(/^(`{3,}|~{3,})/);
+			if (openMatch) {
+				const fence = openMatch[1];
+				const rest = trimmed.slice(fence.length);
+				if (!(fence[0] === '`' && rest.includes('`'))) {
+					activeFenceChar = fence[0];
+					activeFenceLen = fence.length;
+					return line;
+				}
+			}
+		} else {
+			const closeMatch = trimmed.match(/^(`{3,}|~{3,})[ \t]*$/);
+			if (
+				closeMatch &&
+				closeMatch[1][0] === activeFenceChar &&
+				closeMatch[1].length >= activeFenceLen
+			) {
+				activeFenceChar = null;
+				activeFenceLen = 0;
+			}
+			return line;
+		}
 		if (/[\u4e00-\u9fa5]/.test(line)) {
 			// Problems caused by Chinese parentheses
 			/* Discription:

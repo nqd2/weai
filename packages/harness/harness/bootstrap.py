@@ -13,6 +13,7 @@ from harness.config.registry import ConfigRegistry, PluginFactory
 from harness.config.schema import PatchLayer, ProfileSpec, ResolvedConfig
 from harness.kernel.context import Context
 from harness.kernel.scope import ForkScope
+from harness.plugins.a2ui import A2UIToolPlugin
 from harness.plugins.agent_loop import AgentLoopPlugin
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.budget_compaction import BudgetCompactionPlugin
@@ -148,6 +149,7 @@ def build_default_registry(
         'harness.tools_default': lambda: _DefaultToolsBundlePlugin(),
         'harness.tool_guard': lambda: ToolGuardLedgerPlugin(),
         'harness.core_tools': lambda: CoreToolsPlugin(),
+        'harness.a2ui': lambda: A2UIToolPlugin(),
         'harness.budget_compaction': lambda: BudgetCompactionPlugin(),
         'harness.agent_loop': lambda: AgentLoopPlugin(),
         # Wave 3: agentic behaviors & extensibility

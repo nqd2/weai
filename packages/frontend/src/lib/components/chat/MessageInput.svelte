@@ -16,8 +16,14 @@
 
 	import { onMount, tick, getContext, createEventDispatcher } from 'svelte';
 
-	import { pickDriveFiles, GoogleDriveConnectionError } from '$lib/utils/google-drive-picker';
+	import {
+		pickDriveFiles,
+		GoogleDriveConnectionError,
+		type PickedDriveFile
+	} from '$lib/utils/google-drive-picker';
+	import { getDrivePickerSession } from '$lib/apis/google-drive';
 	import { workspaceToolIds } from '$lib/utils/google-workspace-tools';
+	import GoogleDrivePickerModal from './GoogleDrivePickerModal.svelte';
 
 	const dispatch = createEventDispatcher();
 
@@ -117,6 +123,8 @@
 	import ValvesModal from '../workspace/common/ValvesModal.svelte';
 	import Note from '../icons/Note.svelte';
 	import AskUserCard from './AskUserCard.svelte';
+	import HITLConfirmationDock from './HITLConfirmationDock.svelte';
+	import type { HITLConfirmationItem } from './hitlDock';
 	import { goto } from '$app/navigation';
 	import InputModal from '../common/InputModal.svelte';
 	import Skeleton from './Messages/Skeleton.svelte';
@@ -157,6 +165,110 @@
 		includeFilesystem: true,
 		onUpload: (event) => onUpload(event)
 	});
+
+	let showDrivePickerModal = false;
+
+	const promptGoogleDriveConnect = () => {
+		const useWorkspaceCli =
+			Boolean($config?.features?.google_workspace_cli_enabled) ||
+			$tools.some((t) => String(t?.id ?? '').startsWith('server:gworkspace:'));
+		const targetTool = useWorkspaceCli
+			? {
+					id: 'server:gworkspace:gdrive',
+					serverId: 'gworkspace:gdrive',
+					authType: 'google-workspace-picker'
+				}
+			: {
+					id: 'server:mcp:google-drive',
+					serverId: 'google-drive',
+					authType: 'google-workspace-picker'
+				};
+		toast.info($i18n.t('Connect Google Drive before choosing a file.'), {
+			action: {
+				label: $i18n.t('Connect'),
+				onClick: () => oauthRedirectHandler(targetTool, chatInputDraft)
+			}
+		});
+	};
+
+	const attachPickedDriveFiles = (pickedFiles: PickedDriveFile[]) => {
+		if (!pickedFiles || pickedFiles.length === 0) {
+			return;
+		}
+
+		const existingDriveIds = new Set(
+			files
+				.filter((item) => item?.type === 'drive_file')
+				.map((item) => item.drive_file_id || item.id)
+		);
+		const newDriveItems = pickedFiles
+			.filter((picked) => picked.id && !existingDriveIds.has(picked.id))
+			.map((picked) => ({
+				type: 'drive_file',
+				id: picked.id,
+				drive_file_id: picked.id,
+				name: picked.name || picked.id,
+				mime_type: picked.mimeType || '',
+				url: picked.url || `https://drive.google.com/file/d/${picked.id}/view`,
+				status: 'uploaded'
+			}));
+
+		if (newDriveItems.length > 0) {
+			files = [...files, ...newDriveItems];
+		}
+		selectedToolIds = [...new Set([...selectedToolIds, ...workspaceToolIds($tools, newDriveItems)])];
+
+		const driveMcpTool = ($tools ?? []).find((tool: any) => {
+			return tool?.id === 'server:mcp:google-drive';
+		});
+
+		if (driveMcpTool) {
+			if (driveMcpTool.authenticated === false) {
+				toast.info(
+					$i18n.t(
+						'Drive file attached. Connect Google Drive MCP to let the assistant read or edit it.'
+					),
+					{
+						action: {
+							label: $i18n.t('Connect'),
+							onClick: () =>
+								oauthRedirectHandler(
+									{
+										id: driveMcpTool.id,
+										serverId: driveMcpTool.id.split(':').at(-1),
+										authType: 'mcp'
+									},
+									chatInputDraft
+								)
+						}
+					}
+				);
+			} else {
+				if (!selectedToolIds.includes(driveMcpTool.id)) {
+					selectedToolIds = [...selectedToolIds, driveMcpTool.id];
+				}
+				toast.success(
+					newDriveItems.length === 1
+						? $i18n.t('Attached "{{name}}" from Google Drive.', {
+								name: newDriveItems[0].name
+							})
+						: $i18n.t('Attached {{count}} files from Google Drive.', {
+								count: pickedFiles.length
+							})
+				);
+			}
+		} else {
+			toast.success(
+				pickedFiles.length === 1
+					? $i18n.t('Attached "{{name}}" from Google Drive.', {
+							name: pickedFiles[0].name
+						})
+					: $i18n.t('Attached {{count}} files from Google Drive.', {
+							count: pickedFiles.length
+						})
+			);
+		}
+	};
 
 	const handleTypingInput = (event: Event) => {
 		const input = event.target as HTMLElement;
@@ -208,9 +320,11 @@
 		onConfirm: (_value: any) => {},
 		onCancel: () => {}
 	};
+	export let hitlConfirmation: HITLConfirmationItem | null = null;
 
 	$: isActive =
 		!askUser?.show &&
+		!hitlConfirmation &&
 		((taskIds && taskIds.length > 0) ||
 			(history.currentId && history.messages[history.currentId]?.done != true) ||
 			generating);
@@ -1241,6 +1355,10 @@
 									/>
 								{/key}
 							</div>
+						{:else if hitlConfirmation}
+							<div class="mx-1">
+								<HITLConfirmationDock item={hitlConfirmation} />
+							</div>
 						{/if}
 
 						<!-- Task list display -->
@@ -1667,89 +1785,18 @@
 										}}
 										uploadGoogleDriveHandler={async () => {
 											try {
-												const pickedFiles = await pickDriveFiles({ multiselect: true });
-												if (!pickedFiles || pickedFiles.length === 0) {
+												const session = await getDrivePickerSession(localStorage.token);
+												if (session.scope_profile === 'drive_file') {
+													const pickedFiles = await pickDriveFiles({ multiselect: true });
+													if (pickedFiles && pickedFiles.length > 0) {
+														attachPickedDriveFiles(pickedFiles);
+													}
 													return;
 												}
-
-												const existingDriveIds = new Set(
-													files
-														.filter((item) => item?.type === 'drive_file')
-														.map((item) => item.drive_file_id || item.id)
-												);
-												const newDriveItems = pickedFiles
-													.filter((picked) => picked.id && !existingDriveIds.has(picked.id))
-													.map((picked) => ({
-														type: 'drive_file',
-														id: picked.id,
-														drive_file_id: picked.id,
-														name: picked.name || picked.id,
-														mime_type: picked.mimeType || '',
-														url:
-															picked.url || `https://drive.google.com/file/d/${picked.id}/view`,
-														status: 'uploaded'
-													}));
-
-												if (newDriveItems.length > 0) {
-													files = [...files, ...newDriveItems];
-												}
-												selectedToolIds = [...new Set([...selectedToolIds, ...workspaceToolIds($tools, newDriveItems)])];
-
-												const driveMcpTool = ($tools ?? []).find((tool: any) => {
-														return tool?.id === 'server:mcp:google-drive';
-												});
-
-												if (driveMcpTool) {
-													if (driveMcpTool.authenticated === false) {
-														toast.info(
-															$i18n.t(
-																'Drive file attached. Connect Google Drive MCP to let the assistant read or edit it.'
-															),
-															{
-																action: {
-																	label: $i18n.t('Connect'),
-																	onClick: () =>
-																		oauthRedirectHandler(
-																			{
-																				id: driveMcpTool.id,
-																				serverId: driveMcpTool.id.split(':').at(-1),
-																				authType: 'mcp'
-																			},
-																			chatInputDraft
-																		)
-																}
-															}
-														);
-													} else {
-														if (!selectedToolIds.includes(driveMcpTool.id)) {
-															selectedToolIds = [...selectedToolIds, driveMcpTool.id];
-														}
-														toast.success(
-															newDriveItems.length === 1
-																? $i18n.t('Attached "{{name}}" from Google Drive.', {
-																		name: newDriveItems[0].name
-																	})
-																: $i18n.t('Attached {{count}} files from Google Drive.', {
-																		count: pickedFiles.length
-																	})
-														);
-													}
-												} else {
-													toast.success(
-														pickedFiles.length === 1
-															? $i18n.t('Attached "{{name}}" from Google Drive.', {
-																	name: pickedFiles[0].name
-																})
-															: $i18n.t('Attached {{count}} files from Google Drive.', {
-																	count: pickedFiles.length
-																})
-													);
-												}
+												showDrivePickerModal = true;
 											} catch (error) {
 												if (error instanceof GoogleDriveConnectionError) {
-													toast.info($i18n.t('Connect Google Drive before choosing a file.'), {
-														action: { label: $i18n.t('Connect'), onClick: () => oauthRedirectHandler({ id: 'server:mcp:google-drive', serverId: 'google-drive', authType: 'google-workspace-picker' }, chatInputDraft) }
-													});
+													promptGoogleDriveConnect();
 													return;
 												}
 												console.error('Google Drive Error:', error);
@@ -2066,6 +2113,13 @@
 		</div>
 	</div>
 {/if}
+
+<GoogleDrivePickerModal
+	bind:show={showDrivePickerModal}
+	multiselect={true}
+	on:select={(e) => attachPickedDriveFiles(e.detail)}
+	on:authError={() => promptGoogleDriveConnect()}
+/>
 
 <style>
 	.call-active {

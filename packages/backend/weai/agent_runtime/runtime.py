@@ -59,6 +59,7 @@ _SAFE_BUILTINS = {
     'read_skill_file',
     'read_spreadsheet_range',
     'read_workspace_file',
+    'render_a2ui',
     'search_chats',
     'search_document',
     'search_editable_document',

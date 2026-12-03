@@ -88,7 +88,7 @@
 		}
 
 		const status = typeof result.status === 'string' ? result.status.trim().toLowerCase() : '';
-		if (status === 'error' || status === 'failed') return true;
+		if (status === 'error' || status === 'failed' || status === 'validation_error') return true;
 
 		const message = result.message;
 		return (
@@ -139,11 +139,16 @@
 				const parsed = parseJSONString(raw);
 				if (Array.isArray(parsed) && parsed.length > 0) {
 					for (const embed of parsed) {
-						result.push({
-							name: t.attributes?.name ?? '',
-							embed,
-							args: decode(t.attributes?.arguments ?? '')
-						});
+						if (
+							typeof embed === 'string' ||
+							(typeof embed === 'object' && embed !== null && embed?.type === 'mcp_app')
+						) {
+							result.push({
+								name: t.attributes?.name ?? '',
+								embed,
+								args: decode(t.attributes?.arguments ?? '')
+							});
+						}
 					}
 				}
 			} catch {}

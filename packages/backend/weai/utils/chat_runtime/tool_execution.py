@@ -188,20 +188,29 @@ async def _approval_denied(
     ask_mode = metadata.get('params', {}).get('tool_approval_mode') == 'ask'
     saved_chat = is_saved_chat_id(metadata.get('chat_id'))
 
-    if not mcp_confirmation_required and (saved_chat or not ask_mode or (name == 'ask_user' and tool_type == 'builtin')):
+    if not mcp_confirmation_required and (
+        saved_chat or not ask_mode or (name in ('ask_user', 'render_a2ui') and tool_type == 'builtin')
+    ):
         return False
     if not event_caller:
         tool_call['_agent_approval_decision'] = 'rejected'
         return True
-    approved = (
-        await event_caller(
-            {
-                'type': 'confirmation',
-                'data': {'tool_call': {'id': tool_call.get('call_id'), 'name': name, 'arguments': params}},
-            }
-        )
-        is True
+    tool_call_payload = {'id': tool_call.get('call_id'), 'name': name, 'arguments': params}
+    if mcp_confirmation_required:
+        tool_call_payload['requires_approval'] = True
+    reply = await event_caller(
+        {
+            'type': 'confirmation',
+            'data': {'tool_call': tool_call_payload},
+        }
     )
+    if isinstance(reply, dict):
+        approved = reply.get('approved') is True
+        reason = str(reply.get('reason') or '').strip()[:500]
+        if not approved and reason:
+            tool_call['_agent_rejection_reason'] = reason
+    else:
+        approved = reply is True
     tool_call['_agent_approval_decision'] = 'approved' if approved else 'rejected'
     return not approved  # Disconnection and timeout replies are error objects, not approval.
 
@@ -321,6 +330,7 @@ async def execute_tool_call(form_data, metadata, event_caller, tool_call):
     approval_denied = await _approval_denied(
         name, tool_call, params, metadata, tool_type, event_caller, tool=tool
     )
+    rejection_reason = tool_call.pop('_agent_rejection_reason', None)
     durable_retry_safe = False
     if durable_turn_id and durable_call_id:
         from weai.agent_runtime.runtime import AgentRuntime
@@ -342,7 +352,12 @@ async def execute_tool_call(form_data, metadata, event_caller, tool_call):
                 execution_attempt=metadata.get('agent_turn_attempt') or 0,
             )
     if approval_denied:
-        return params, 'Error: tool call was not approved.', tool, tool_type, direct_tool
+        err_text = (
+            f'Error: tool call rejected by user. User instruction: {rejection_reason}'
+            if rejection_reason
+            else 'Error: tool call was not approved.'
+        )
+        return params, err_text, tool, tool_type, direct_tool
 
     if durable_runtime:
         invocation, acquired = await durable_runtime.begin_tool_call(

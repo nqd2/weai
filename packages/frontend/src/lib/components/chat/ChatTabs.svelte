@@ -38,6 +38,8 @@
 	import SideChat from './ChatTabs/SideChat.svelte';
 	import PyodideFileNav from './PyodideFileNav.svelte';
 	import Overview from './Overview.svelte';
+	import A2UISurface from './A2UI/A2UISurface.svelte';
+	import { expandedA2UISurface } from './A2UI/surfaceStore';
 	import Modal from '../common/Modal.svelte';
 	import XMark from '../icons/XMark.svelte';
 
@@ -123,7 +125,8 @@
 			files: 'folder',
 			artifacts: 'code',
 			preview: 'browser',
-			side: 'chat-lines'
+			side: 'chat-lines',
+			a2ui: 'grid'
 		})[kind];
 	const domId = (id: string) => `chat-panel-${encodeURIComponent(id)}`;
 	$: activeTabId = tabs.activeId;
@@ -154,7 +157,7 @@
 			label: $i18n.t('Files')
 		});
 	};
-	const openFeature = (kind: 'artifacts' | 'preview' | 'side') => {
+	const openFeature = (kind: 'artifacts' | 'preview' | 'side' | 'a2ui') => {
 		if (!availableViews.some((view) => view.kind === kind && view.available)) return;
 		const view = availableViews.find((view) => view.kind === kind)!;
 		if (kind === 'side') {
@@ -171,6 +174,14 @@
 		}
 		const existing = tabs.tabs.find((tab) => tab.kind === kind);
 		if (existing) {
+			if (kind === 'a2ui' && existing.label !== view.label) {
+				tabs = {
+					...tabs,
+					tabs: tabs.tabs.map((tab) =>
+						tab.id === existing.id ? { ...tab, label: view.label } : tab
+					)
+				};
+			}
 			selectTab(existing.id);
 			return;
 		}
@@ -185,6 +196,13 @@
 			if (!tab) return;
 			if (tab.kind === 'artifacts') showArtifacts.set(false);
 			if (tab.kind === 'preview') showEmbeds.set(false);
+			if (
+				tab.kind === 'a2ui' &&
+				$expandedA2UISurface &&
+				($expandedA2UISurface.chatId ?? '') === (chatId ?? '')
+			) {
+				expandedA2UISurface.set(null);
+			}
 			tabs = removeTab(tabs, id);
 			if (!tabs.tabs.length) showTabs.set(false);
 			await tick();
@@ -254,6 +272,8 @@
 	$: if (!hasMessages) showOverview.set(false);
 	$: showArtifactsTab = ($artifactContents ?? []).length > 0 && $visibleControls['chat.artifacts'];
 	$: showPreviewTab = !!$embed && $embed.chatId === chatId;
+	$: showA2UITab =
+		!!$expandedA2UISurface && ($expandedA2UISurface.chatId ?? '') === (chatId ?? '');
 	$: availableViews = [
 		{ kind: 'files', label: $i18n.t('Files'), available: showFilesTab },
 		{
@@ -262,7 +282,12 @@
 			available: canSideChat && !!chatId && hasMessages
 		},
 		{ kind: 'artifacts', label: $i18n.t('Artifacts'), available: showArtifactsTab },
-		{ kind: 'preview', label: $i18n.t('Preview'), available: showPreviewTab }
+		{ kind: 'preview', label: $i18n.t('Preview'), available: showPreviewTab },
+		{
+			kind: 'a2ui',
+			label: $expandedA2UISurface?.title || $i18n.t('Interactive View'),
+			available: showA2UITab
+		}
 	];
 
 	$: showFilesMenuItem = showFilesTab && !tabs.tabs.some((tab) => tab.id === 'files');
@@ -298,7 +323,7 @@
 			.filter((view) => view.available)
 			.map((view) => () => {
 				if (view.kind === 'files') openFiles();
-				else openFeature(view.kind as 'artifacts' | 'preview' | 'side');
+				else openFeature(view.kind as 'artifacts' | 'preview' | 'side' | 'a2ui');
 			});
 		if (!hasOpenedTabs && showFilesTab) openFiles();
 		else if (options.length === 1) options[0]();
@@ -327,6 +352,13 @@
 	$: if ($showEmbeds && showPreviewTab) {
 		openFeature('preview');
 		showEmbeds.set(false);
+	}
+	let lastExpandedA2UI: typeof $expandedA2UISurface = null;
+	$: if (showA2UITab && $expandedA2UISurface && $expandedA2UISurface !== lastExpandedA2UI) {
+		lastExpandedA2UI = $expandedA2UISurface;
+		openFeature('a2ui');
+	} else if (!$expandedA2UISurface) {
+		lastExpandedA2UI = null;
 	}
 
 	onDestroy(() => {
@@ -517,7 +549,7 @@
 							{/if}
 							{#each newTabViews as view}
 								<button
-									on:click={() => openFeature(view.kind as 'artifacts' | 'preview' | 'side')}
+									on:click={() => openFeature(view.kind as 'artifacts' | 'preview' | 'side' | 'a2ui')}
 								>
 									<Icon name={tabIcon(view.kind as PanelTab['kind'])} size={14} />{view.label}
 								</button>
@@ -569,6 +601,16 @@
 					<SideChat {history} {modelId} {systemPrompt} initialPrompt={tab.initialPrompt ?? ''} />
 				{:else if tab.kind === 'files' && codeInterpreterEnabled}
 					<PyodideFileNav overlay={dragged} />
+				{:else if tab.kind === 'a2ui' && $expandedA2UISurface && ($expandedA2UISurface.chatId ?? '') === (chatId ?? '')}
+					<div
+						class="h-full w-full min-h-0 overflow-y-auto border-t border-gray-200/80 bg-white p-3 dark:border-white/[0.08] dark:bg-gray-900"
+					>
+						<A2UISurface
+							surfaceId={$expandedA2UISurface.surfaceId}
+							title={$expandedA2UISurface.title}
+							expanded={true}
+						/>
+					</div>
 				{/if}
 			</div>
 		{/each}

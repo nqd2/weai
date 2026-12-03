@@ -18,6 +18,12 @@
 			label: $i18n.t('settings.admin.models.builtinTools.userInput.label'),
 			description: $i18n.t('settings.admin.models.builtinTools.userInput.description')
 		},
+		a2ui: {
+			label: $i18n.t('Interactive UI (A2UI)'),
+			description: $i18n.t(
+				'Render interactive forms, tables, charts, and cards directly in chat responses'
+			)
+		},
 		memory: {
 			label: $i18n.t('settings.admin.models.builtinTools.memory.label'),
 			description: $i18n.t('settings.admin.models.builtinTools.memory.description'),
@@ -118,7 +124,7 @@
 	{$i18n.t('Work')}
 	-->
 	<div class="grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
-		{#each allTools.filter((key) => $visibleControls[`model_editor.tools.${key}`]) as key}
+		{#each allTools.filter((key) => ($visibleControls as Record<string, boolean | undefined>)[`model_editor.tools.${String(key)}`] !== false) as key}
 			<ModelSettingToggle
 				label={toolLabels[key].label}
 				description={toolLabels[key].description}

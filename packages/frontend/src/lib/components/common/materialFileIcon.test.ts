@@ -25,6 +25,8 @@ describe('materialFileIcon', () => {
 		expect(getMaterialIconName('Q4 Roadmap', 'application/vnd.google-apps.document')).toBe('word');
 		expect(getMaterialIconName('[BK Fintech] Nhân sự 2026', 'application/vnd.google-apps.spreadsheet')).toBe('table');
 		expect(getMaterialIconName('Pitch Deck', 'application/vnd.google-apps.presentation')).toBe('powerpoint');
+		expect(getMaterialIconName('Projects', 'application/vnd.google-apps.folder')).toBe('folder');
+		expect(getMaterialIconPath('Projects', 'application/vnd.google-apps.folder')).toBe('/material-icons/folder.svg');
 		expect(getMaterialIconPath('Q4 Roadmap', 'application/vnd.google-apps.document')).toBe('/material-icons/word.svg');
 	});
 });

@@ -448,6 +448,26 @@ class WeAIGoogleWorkspacePlugin:
         skill_handler = _wrap_weai_tool(lambda: self._load_skill_reader())
         ctx.scope.effect(tool_service.register(skill_defn, skill_handler))
 
+        from harness.seams.prompt import PROMPT_SERVICE, PromptSection
+
+        prompt_service = ctx.try_get(PROMPT_SERVICE)
+        if prompt_service is not None:
+            services_label = ', '.join(self._config.services)
+            prompt_service.register_section(
+                PromptSection(
+                    section_id='weai.google_workspace_cli',
+                    priority=65,
+                    content=(
+                        f'Google Workspace CLI tools are active for: {services_label}.\n'
+                        '- Call `read_google_workspace_skill(service=...)` before unfamiliar commands.\n'
+                        '- For structured Google Sheets: export `.xlsx` (`gdrive_readonly`) + inspect via '
+                        '`inspect_xlsx.py`, check live formulas (`--value-render-option FORMULA --json`), '
+                        'stage narrow input-only JSON (`data`, not `values`) in `work/batch.json` for '
+                        '`gsheets_mutate("batch", ...)`, and verify calculated cells & `inspect-cell` after write.'
+                    ),
+                )
+            )
+
     @staticmethod
     def _load_skill_reader() -> Callable[..., Awaitable[Any]]:
         from ..google_workspace_cli_tools import read_google_workspace_skill
@@ -546,7 +566,7 @@ class WeAIApprovalService(ApprovalService):
             )
         if action == ASK_USER_NAME:
             return ApprovalDecision(decision='ask', reason='User input requested via ask_user')
-        if action.endswith('_readonly') or action.startswith(_READONLY_PREFIXES):
+        if action == 'render_a2ui' or action.endswith('_readonly') or action.startswith(_READONLY_PREFIXES):
             return ApprovalDecision(decision='allow', reason='Read-only action allowed')
         if self._config.fail_closed:
             return ApprovalDecision(decision='ask', reason=f'Action {action!r} requires explicit principal approval')
@@ -715,6 +735,20 @@ class WeAIToolGuardPlugin:
             'provide_approval_service': existing_approval is None and bool(cfg.get('provide_approval_service', True)),
         }
         await ctx.plugin(ToolGuardLedgerPlugin(), guard_cfg, entry_id='weai:tool_guard_ledger')
+
+
+class WeAIA2UIPlugin:
+    """Profile plugin for ``weai.a2ui`` mounting A2UIToolPlugin with allow_code_plugins=false compatibility."""
+
+    name: str = 'weai-a2ui'
+    inject: Sequence[Any] = (TOOL_SERVICE,)
+    optional: Sequence[Any] = ()
+    config_schema: type[Any] | None = None
+
+    async def apply(self, ctx: Context, config: Any = None) -> None:
+        from harness.plugins.a2ui import A2UIToolPlugin
+
+        await ctx.plugin(A2UIToolPlugin(), config, entry_id='weai:a2ui_tool')
 
 
 assert isinstance(WeAIApprovalService(WeAIApprovalConfig()), ApprovalService)

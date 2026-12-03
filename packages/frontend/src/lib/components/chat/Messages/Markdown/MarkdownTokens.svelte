@@ -7,6 +7,7 @@
 	const markdown = getContext<
 		| {
 				document?: boolean;
+				allowRemoteContent?: boolean;
 				taskEnabled?: Readable<boolean>;
 				onTaskClick?: (event: {
 					item: Tokens.ListItem;
@@ -46,6 +47,28 @@
 	import HtmlToken from './HTMLToken.svelte';
 	import Clipboard from '$lib/components/icons/Clipboard.svelte';
 	import ColonFenceBlock from './ColonFenceBlock.svelte';
+	import A2UISurface from '../../A2UI/A2UISurface.svelte';
+	import { parseA2UIPayload } from '../../A2UI/parser';
+	import { A2UI_CONTEXT_KEY, type A2UIContextValue } from '../../A2UI/types';
+
+	const a2uiContext = getContext<A2UIContextValue | undefined>(A2UI_CONTEXT_KEY);
+
+	const getParsedA2UISurfaceId = (
+		messages: ReturnType<typeof parseA2UIPayload>['messages'],
+		fallback: string
+	): string => {
+		for (const msg of messages) {
+			const sid =
+				msg.createSurface?.surfaceId ??
+				msg.updateComponents?.surfaceId ??
+				msg.updateDataModel?.surfaceId ??
+				msg.deleteSurface?.surfaceId;
+			if (typeof sid === 'string' && sid.trim()) {
+				return sid.trim();
+			}
+		}
+		return fallback;
+	};
 
 	export let id: string;
 	export let chatId = '';
@@ -209,7 +232,34 @@
 			/>
 		</svelte:element>
 	{:else if token.type === 'code'}
-		{#if markdown?.document || token.codeBlockStyle !== 'indented'}
+		{@const codeLang = (token.lang ?? '').trim().toLowerCase()}
+		{@const isA2UIFence =
+			(codeLang === 'a2ui' || codeLang === 'a2ui-jsonl') &&
+			!compactPreview &&
+			!markdown?.document &&
+			markdown?.allowRemoteContent !== false &&
+			Boolean(a2uiContext)}
+		{@const parsedA2UI = isA2UIFence ? parseA2UIPayload(token.text ?? '') : null}
+		{#if isA2UIFence && parsedA2UI && parsedA2UI.messages.length > 0}
+			{@const surfaceId = getParsedA2UISurfaceId(parsedA2UI.messages, `md-a2ui-${id}-${tokenIdx}`)}
+			<div class="my-2">
+				<A2UISurface
+					{surfaceId}
+					messages={parsedA2UI.messages}
+					rawSource={token.text ?? ''}
+					streaming={!done || parsedA2UI.partial}
+				/>
+			</div>
+		{:else if isA2UIFence && !done}
+			<div
+				class="my-2 rounded-2xl border border-gray-200/80 dark:border-white/[0.08] bg-white/70 dark:bg-white/[0.02] px-4 py-3 text-xs text-gray-500 dark:text-gray-400"
+			>
+				<div class="flex items-center gap-2">
+					<span class="size-1.5 animate-pulse rounded-full bg-blue-500"></span>
+					<span>{$i18n.t('Rendering interactive view...')}</span>
+				</div>
+			</div>
+		{:else if markdown?.document || token.codeBlockStyle !== 'indented'}
 			<CodeBlock
 				id={`${id}-${tokenIdx}`}
 				className={markdown?.document ? 'document-code-block' : ''}

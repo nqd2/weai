@@ -1,4 +1,5 @@
 import type { ChatInteraction } from './chatInteractionQueue';
+import { isMandatoryConfirmToolCall } from './hitlDock';
 
 export type ChatInteractionEvent = {
 	chat_id?: string | null;
@@ -50,7 +51,12 @@ export const handleChatToolInteractionEvent = (
 		callback({ status: 'cancelled', answers: {} });
 		return true;
 	}
-	if (data?.tool_call && isTemporaryChat(event.chat_id) && approvalMode === 'full') {
+	if (
+		data?.tool_call &&
+		isTemporaryChat(event.chat_id) &&
+		approvalMode === 'full' &&
+		!isMandatoryConfirmToolCall(data.tool_call)
+	) {
 		callback(true);
 		return true;
 	}

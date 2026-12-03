@@ -39,6 +39,7 @@ from ..contracts import (
 )
 from ..repository import AgentRepository
 from .domain_plugins import (
+    WeAIA2UIPlugin,
     WeAIApprovalConfig,
     WeAIApprovalPlugin,
     WeAIDocumentPlugin,
@@ -306,6 +307,14 @@ class WeAIHarnessEngine:
                     config=self._google_workspace_config,
                 )
             )
+        plugins.append(
+            PluginEntry(
+                entry_id='a2ui',
+                plugin='weai.a2ui',
+                enabled=True,
+                config={},
+            )
+        )
         return plugins
 
     def _build_resolved_config(self) -> ResolvedConfig:
@@ -366,6 +375,7 @@ class WeAIHarnessEngine:
             'weai.approval_bridge': lambda: WeAIApprovalPlugin(approval_cfg),
             'weai.sandbox': lambda: WeAISandboxPlugin(),
             'weai.google_workspace': lambda: WeAIGoogleWorkspacePlugin(),
+            'weai.a2ui': lambda: WeAIA2UIPlugin(),
             **self._extra_plugins,
         }
         return build_default_registry(extra_plugins=plugins)

@@ -721,15 +721,247 @@ async def drive_status(user=Depends(get_verified_user), db=Depends(get_async_ses
 
 @router.get('/drive/picker-token')
 async def drive_picker_token(request: Request = None, user=Depends(get_verified_user), db=Depends(get_async_session)):
+    from weai.integrations.google_workspace.registry import active_scope_profile
     from weai.models.config import Config
     try:
         grant = await get_google_workspace_service().get_access_token(user.id)
         content = {key: grant[key] for key in ('access_token', 'expires_at', 'account_email')}
-        content.update(connected=True, app_id=await Config.get('google_drive.app_id', os.getenv('GOOGLE_DRIVE_APP_ID', '')))
+        app_id = await Config.get('google_drive.app_id') or os.getenv('GOOGLE_DRIVE_APP_ID', '')
+        scope_profile = await active_scope_profile(db=db)
+        content.update(connected=True, app_id=app_id, scope_profile=scope_profile)
         return JSONResponse(content, headers={'Cache-Control': 'no-store', 'Pragma': 'no-cache'})
     except GoogleWorkspaceConnectionError as exc:
         return JSONResponse({'connected': False, 'access_token': None, 'reason': exc.code},
                             status_code=exc.status_code, headers={'Cache-Control': 'no-store'})
+
+
+_DRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder'
+_DRIVE_FILE_TYPE_MIMES: dict[str, tuple[str, ...]] = {
+    'sheets': (
+        'application/vnd.google-apps.spreadsheet',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-excel',
+        'text/csv',
+    ),
+    'docs': (
+        'application/vnd.google-apps.document',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/msword',
+        'text/plain',
+        'text/markdown',
+    ),
+    'slides': (
+        'application/vnd.google-apps.presentation',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'application/vnd.ms-powerpoint',
+    ),
+    'pdf': ('application/pdf',),
+}
+_DRIVE_ORDER_MAP: dict[str, str] = {
+    'modified': 'modifiedTime desc',
+    'viewed': 'viewedByMeTime desc,modifiedTime desc',
+    'name': 'name',
+}
+
+
+def _escape_drive_query(value: str) -> str:
+    return value.replace('\\', '\\\\').replace("'", "\\'")
+
+
+def _build_drive_files_query(
+    *,
+    view: str = 'recent',
+    folder_id: str | None = None,
+    q: str | None = None,
+    file_type: str = 'all',
+) -> str:
+    clauses = ['trashed = false']
+    search = (q or '').strip()
+    fid = (folder_id or '').strip()
+
+    if search:
+        escaped = _escape_drive_query(search)
+        clauses.append(f"name contains '{escaped}'")
+    elif fid:
+        clauses.append(f"'{_escape_drive_query(fid)}' in parents")
+    elif view == 'my_drive':
+        clauses.append("'root' in parents")
+    elif view == 'shared':
+        clauses.append('sharedWithMe = true')
+    elif view == 'starred':
+        clauses.append('starred = true')
+    elif view == 'recent':
+        clauses.append(f"mimeType != '{_DRIVE_FOLDER_MIME}'")
+
+    mimes = _DRIVE_FILE_TYPE_MIMES.get(file_type)
+    if mimes:
+        allow_folders = not search and (bool(fid) or view in ('my_drive', 'shared', 'shared_drives'))
+        mime_list = [*mimes, _DRIVE_FOLDER_MIME] if allow_folders else list(mimes)
+        mime_expr = ' or '.join(f"mimeType = '{m}'" for m in mime_list)
+        clauses.append(f'({mime_expr})')
+
+    return ' and '.join(clauses)
+
+
+def _normalize_drive_file(item: dict) -> dict:
+    owners = item.get('owners') or []
+    owner = owners[0] if owners and isinstance(owners[0], dict) else {}
+    mime = item.get('mimeType') or ''
+    size_raw = item.get('size')
+    try:
+        size_bytes = int(size_raw) if size_raw is not None else None
+    except (TypeError, ValueError):
+        size_bytes = None
+    return {
+        'id': item.get('id') or '',
+        'name': item.get('name') or '',
+        'mime_type': mime,
+        'is_folder': mime == _DRIVE_FOLDER_MIME,
+        'is_shared_drive': False,
+        'modified_time': item.get('modifiedTime') or '',
+        'viewed_time': item.get('viewedByMeTime') or '',
+        'size': size_bytes,
+        'url': item.get('webViewLink') or '',
+        'owner': owner.get('displayName') or owner.get('emailAddress') or '',
+        'starred': bool(item.get('starred')),
+        'shared': bool(item.get('shared')),
+        'drive_id': item.get('driveId') or None,
+    }
+
+
+@router.get('/drive/files')
+async def list_drive_files(
+    view: str = 'recent',
+    folder_id: str | None = None,
+    drive_id: str | None = None,
+    q: str | None = None,
+    file_type: str = 'all',
+    order_by: str = 'modified',
+    page_token: str | None = None,
+    page_size: int = 40,
+    user=Depends(get_verified_user),
+    db=Depends(get_async_session),
+):
+    import httpx
+    from weai.integrations.google_workspace.registry import active_scope_profile
+
+    try:
+        grant = await get_google_workspace_service().get_access_token(user.id)
+    except GoogleWorkspaceConnectionError as exc:
+        return JSONResponse(
+            {'connected': False, 'reason': exc.code, 'detail': exc.message},
+            status_code=exc.status_code,
+            headers={'Cache-Control': 'no-store'},
+        )
+
+    scope_profile = await active_scope_profile(db=db)
+    headers = {'Authorization': f"Bearer {grant['access_token']}"}
+    clamped_size = max(1, min(int(page_size or 40), 100))
+    search = (q or '').strip()
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        if view == 'shared_drives' and not drive_id and not search:
+            params: dict[str, object] = {'pageSize': clamped_size}
+            if page_token:
+                params['pageToken'] = page_token
+            resp = await client.get(
+                'https://www.googleapis.com/drive/v3/drives',
+                headers=headers,
+                params=params,
+            )
+            if resp.status_code >= 400:
+                detail = resp.text[:300]
+                raise HTTPException(
+                    status_code=502 if resp.status_code >= 500 else resp.status_code,
+                    detail=f'Google Drive API error: {detail}',
+                )
+            payload = resp.json()
+            items = [
+                {
+                    'id': d.get('id') or '',
+                    'name': d.get('name') or '',
+                    'mime_type': _DRIVE_FOLDER_MIME,
+                    'is_folder': True,
+                    'is_shared_drive': True,
+                    'modified_time': '',
+                    'viewed_time': '',
+                    'size': None,
+                    'url': f"https://drive.google.com/drive/folders/{d.get('id') or ''}",
+                    'owner': 'Shared Drive',
+                    'starred': False,
+                    'shared': True,
+                    'drive_id': d.get('id') or '',
+                }
+                for d in (payload.get('drives') or [])
+                if d.get('id')
+            ]
+            return JSONResponse(
+                {
+                    'items': items,
+                    'next_page_token': payload.get('nextPageToken'),
+                    'account_email': grant.get('account_email') or '',
+                    'scope_profile': scope_profile,
+                },
+                headers={'Cache-Control': 'no-store', 'Pragma': 'no-cache'},
+            )
+
+        effective_folder = (folder_id or '').strip() or (drive_id.strip() if drive_id and not search else None)
+        query = _build_drive_files_query(
+            view=view,
+            folder_id=effective_folder,
+            q=search,
+            file_type=file_type,
+        )
+        base_order = _DRIVE_ORDER_MAP.get(order_by, 'modifiedTime desc')
+        if view == 'recent' and order_by == 'modified' and not search and not effective_folder:
+            order_clause = 'viewedByMeTime desc,modifiedTime desc'
+        elif not search and (bool(effective_folder) or view in ('my_drive', 'shared', 'shared_drives')):
+            order_clause = f'folder,{base_order}'
+        else:
+            order_clause = base_order
+
+        params = {
+            'q': query,
+            'pageSize': clamped_size,
+            'orderBy': order_clause,
+            'supportsAllDrives': 'true',
+            'includeItemsFromAllDrives': 'true',
+            'fields': (
+                'nextPageToken,'
+                'files(id,name,mimeType,modifiedTime,viewedByMeTime,size,'
+                'webViewLink,owners(displayName,emailAddress),starred,shared,driveId)'
+            ),
+        }
+        if drive_id:
+            params['corpora'] = 'drive'
+            params['driveId'] = drive_id
+        else:
+            params['corpora'] = 'allDrives'
+        if page_token:
+            params['pageToken'] = page_token
+
+        resp = await client.get(
+            'https://www.googleapis.com/drive/v3/files',
+            headers=headers,
+            params=params,
+        )
+        if resp.status_code >= 400:
+            detail = resp.text[:300]
+            raise HTTPException(
+                status_code=502 if resp.status_code >= 500 else resp.status_code,
+                detail=f'Google Drive API error: {detail}',
+            )
+        payload = resp.json()
+        items = [_normalize_drive_file(item) for item in (payload.get('files') or []) if item.get('id')]
+        return JSONResponse(
+            {
+                'items': items,
+                'next_page_token': payload.get('nextPageToken'),
+                'account_email': grant.get('account_email') or '',
+                'scope_profile': scope_profile,
+            },
+            headers={'Cache-Control': 'no-store', 'Pragma': 'no-cache'},
+        )
 
 
 @router.get('/drive/connect')

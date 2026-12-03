@@ -71,6 +71,13 @@ export type OutputDisplayItem =
 			item: Record<string, unknown>;
 	  }
 	| {
+			type: 'a2ui';
+			id: string;
+			surfaceId: string;
+			title?: string;
+			messages: unknown[];
+	  }
+	| {
 			type: 'context_compaction';
 			id: string;
 			summary: string;
@@ -204,6 +211,143 @@ function getInlineFileFromToolOutput(callItem?: OutputItem, resultItem?: OutputI
 		: result;
 }
 
+export type A2UIEmbedPayload = {
+	surfaceId?: string;
+	title?: string;
+	messages: unknown[];
+};
+
+function isA2UIEmbed(embed: unknown): embed is Record<string, unknown> {
+	return (
+		typeof embed === 'object' &&
+		embed !== null &&
+		!Array.isArray(embed) &&
+		(embed as Record<string, unknown>).type === 'a2ui'
+	);
+}
+
+function getSurfaceIdFromA2UIMessages(messages: unknown[]): string | undefined {
+	for (const msg of messages) {
+		if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+			continue;
+		}
+		const record = msg as Record<string, unknown>;
+		for (const key of [
+			'createSurface',
+			'beginRendering',
+			'updateComponents',
+			'surfaceUpdate',
+			'updateDataModel',
+			'dataModelUpdate',
+			'deleteSurface'
+		]) {
+			const body = record[key];
+			if (body && typeof body === 'object' && !Array.isArray(body)) {
+				const sid = (body as Record<string, unknown>).surfaceId;
+				if (typeof sid === 'string' && sid.trim()) {
+					return sid.trim();
+				}
+			}
+		}
+	}
+	return undefined;
+}
+
+function extractA2UIEmbeds(embeds: unknown): A2UIEmbedPayload[] {
+	if (embeds === undefined || embeds === null) {
+		return [];
+	}
+
+	const parsed = parseJSONStringValue(embeds);
+	const candidates = Array.isArray(parsed) ? parsed : [parsed];
+	const results: A2UIEmbedPayload[] = [];
+
+	for (const candidate of candidates) {
+		if (!isA2UIEmbed(candidate)) {
+			continue;
+		}
+		const messages = Array.isArray(candidate.messages) ? candidate.messages : [];
+		if (messages.length === 0) {
+			continue;
+		}
+		const rawSurfaceId =
+			typeof candidate.surfaceId === 'string'
+				? candidate.surfaceId.trim()
+				: typeof candidate.surface_id === 'string'
+					? candidate.surface_id.trim()
+					: '';
+		const surfaceId = rawSurfaceId || getSurfaceIdFromA2UIMessages(messages);
+		const title =
+			typeof candidate.title === 'string' && candidate.title.trim()
+				? candidate.title.trim()
+				: undefined;
+		results.push({
+			...(surfaceId ? { surfaceId } : {}),
+			...(title ? { title } : {}),
+			messages
+		});
+	}
+
+	return results;
+}
+
+function filterNonA2UIEmbeds(embeds: unknown): unknown {
+	if (embeds === undefined || embeds === null) {
+		return undefined;
+	}
+	const parsed = parseJSONStringValue(embeds);
+	if (Array.isArray(parsed)) {
+		const filtered = parsed.filter((embed) => !isA2UIEmbed(embed));
+		return filtered.length > 0 ? filtered : undefined;
+	}
+	if (isA2UIEmbed(parsed)) {
+		return undefined;
+	}
+	return embeds;
+}
+
+function isRenderA2UIError(callItem: OutputItem, resultItem?: OutputItem): boolean {
+	if (callItem.status === 'failed') {
+		return true;
+	}
+	if (!resultItem) {
+		return false;
+	}
+	if (resultItem.status === 'failed' || resultItem.status === 'validation_error') {
+		return true;
+	}
+	const resultText = getToolResultText(resultItem);
+	if (!resultText.trim()) {
+		return false;
+	}
+	const parsed = parseJSONStringValue(resultText);
+	if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+		const record = parsed as Record<string, unknown>;
+		const status = typeof record.status === 'string' ? record.status.trim().toLowerCase() : '';
+		if (status === 'validation_error' || status === 'error' || status === 'failed') {
+			return true;
+		}
+		if (
+			(typeof record.error === 'string' && record.error.trim().length > 0) ||
+			(typeof record.error === 'object' && record.error !== null)
+		) {
+			return true;
+		}
+	}
+	return false;
+}
+
+export function extractA2UIEmbedsFromOutput(output: OutputItem[] = []): A2UIEmbedPayload[] {
+	const results: A2UIEmbedPayload[] = [];
+	for (const item of output) {
+		if (!item || item.embeds === undefined || item.embeds === null) {
+			continue;
+		}
+		results.push(...extractA2UIEmbeds(item.embeds));
+	}
+	return results;
+}
+
 function buildToolCallToken(item: OutputItem, toolOutputByCallId: Record<string, OutputItem>) {
 	const callId = item.call_id ?? item.id ?? '';
 	const resultItem = toolOutputByCallId[callId];
@@ -244,7 +388,7 @@ function buildToolCallToken(item: OutputItem, toolOutputByCallId: Record<string,
 			// ToolCallDisplay HTML-decodes these, like legacy <details> attributes.
 			arguments: encode(stringifyAttribute(item.arguments ?? '')),
 			files: encode(stringifyAttribute(resultItem?.files)),
-			embeds: encode(stringifyAttribute(resultItem?.embeds))
+			embeds: encode(stringifyAttribute(filterNonA2UIEmbeds(resultItem?.embeds)))
 		}
 	};
 }
@@ -392,6 +536,23 @@ export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDispla
 		}
 
 		if (item.type === 'function_call_output') {
+			const a2uiEmbeds = extractA2UIEmbeds(item.embeds);
+			if (a2uiEmbeds.length > 0) {
+				flushDetails();
+				const callKey = item.call_id || item.id || String(index);
+				a2uiEmbeds.forEach((embed, embedIndex) => {
+					const surfaceId = embed.surfaceId ?? `surface-${callKey}-${embedIndex}`;
+					const baseId = `a2ui-${surfaceId}-${item.call_id || index}`;
+					displayItems.push({
+						type: 'a2ui',
+						id: a2uiEmbeds.length > 1 ? `${baseId}-${embedIndex}` : baseId,
+						surfaceId,
+						...(embed.title ? { title: embed.title } : {}),
+						messages: embed.messages
+					});
+				});
+			}
+
 			const inlineFile = getInlineFileFromToolOutput(toolCallByCallId[item.call_id ?? ''], item);
 			if (inlineFile) {
 				flushDetails();
@@ -410,6 +571,14 @@ export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDispla
 			(item.status === 'pending' || item.status === 'in_progress')
 		) {
 			return;
+		}
+
+		if (item.type === 'function_call' && item.name === 'render_a2ui') {
+			const callId = item.call_id ?? item.id ?? '';
+			const resultItem = callId ? toolOutputByCallId[callId] : undefined;
+			if (!isRenderA2UIError(item, resultItem)) {
+				return;
+			}
 		}
 
 		if (item.type && GROUPABLE_OUTPUT_TYPES.has(item.type)) {

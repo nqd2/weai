@@ -22,7 +22,10 @@ def get_agent_tools() -> list[Callable]:
         search_workspace_files, start_document_summary_task, write_workspace_file,
     )
 
+    from weai.tools.builtin import render_a2ui
+
     registry = (
+        AgentTool(render_a2ui, permission='documents.read'),
         AgentTool(list_editable_documents, permission='documents.read'),
         AgentTool(read_editable_document, permission='documents.read'),
         AgentTool(search_editable_document, permission='documents.read'),

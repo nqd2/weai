@@ -70,6 +70,7 @@ from weai.tools.builtin import (
     query_knowledge_files,
     read_memory_path,
     read_agent_artifact,
+    render_a2ui,
     replace_memory_content,
     search_chats,
     search_knowledge_bases,
@@ -776,6 +777,9 @@ async def get_builtin_tools(
 
     if is_builtin_tool_enabled('user_input', True):
         builtin_functions.append(ask_user)
+
+    if is_builtin_tool_enabled('a2ui', True) and get_model_capability('builtin_tools'):
+        builtin_functions.append(render_a2ui)
 
     metadata = extra_params.get('__metadata__') or {}
     chat_files = metadata.get(

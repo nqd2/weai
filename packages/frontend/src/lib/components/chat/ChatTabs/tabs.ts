@@ -3,11 +3,14 @@ export type PanelTabKind =
 	| 'files'
 	| 'artifacts'
 	| 'preview'
-	| 'side';
+	| 'side'
+	| 'a2ui';
+export type ChatTabKind = PanelTabKind;
 export type PanelTab = {
 	id: string;
 	kind: PanelTabKind;
 	label: string;
+	path?: string;
 	initialPrompt?: string;
 };
 export type PanelTabs = { tabs: PanelTab[]; activeId: string; history: string[] };

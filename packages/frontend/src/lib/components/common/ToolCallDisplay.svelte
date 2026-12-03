@@ -128,7 +128,7 @@
 		}
 
 		const status = typeof result.status === 'string' ? result.status.trim().toLowerCase() : '';
-		if (status === 'error' || status === 'failed') return true;
+		if (status === 'error' || status === 'failed' || status === 'validation_error') return true;
 
 		const message = result.message;
 		return (
@@ -143,7 +143,14 @@ export let workerStatus: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'int
 
 	$: result = resultContent || decode(attributes?.result ?? '');
 	$: files = parseJSONString(decode(attributes?.files ?? ''));
-	$: embeds = parseJSONString(decode(attributes?.embeds ?? ''));
+	$: rawEmbeds = parseJSONString(decode(attributes?.embeds ?? ''));
+	$: embeds = Array.isArray(rawEmbeds)
+		? rawEmbeds.filter(
+				(embed) =>
+					typeof embed === 'string' ||
+					(typeof embed === 'object' && embed !== null && embed?.type === 'mcp_app')
+			)
+		: rawEmbeds;
 	$: isAskUser = attributes?.name === 'ask_user';
 	$: needsInput = !workerStatus && isAskUser && attributes?.status === 'pending';
 	$: needsApproval = !workerStatus && !isAskUser && attributes?.status === 'pending' && resolvable;

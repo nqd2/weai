@@ -2445,6 +2445,7 @@ async def get_app_config(request: Request, response: Response):
         'ui.enable_message_rating',
         'users.enable_status',
         'google_drive.enable',
+        'google_workspace.cli.enable',
         'oauth.google.client_id',
         'google_drive.app_id',
         'google_drive.api_key',
@@ -2540,6 +2541,7 @@ async def get_app_config(request: Request, response: Response):
                     'enable_admin_chat_access': ENABLE_ADMIN_CHAT_ACCESS,
                     'enable_admin_analytics': ENABLE_ADMIN_ANALYTICS,
                     'enable_google_drive_integration': config.get('google_drive.enable'),
+                    'google_workspace_cli_enabled': bool(config.get('google_workspace.cli.enable', False)),
                     'enable_memories': config.get('memories.enable'),
                 }
                 if user is not None
