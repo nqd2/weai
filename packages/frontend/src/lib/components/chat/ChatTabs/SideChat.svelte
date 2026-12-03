@@ -8,8 +8,7 @@
 		models,
 		settings,
 		config,
-		toolServers,
-		type Model
+		toolServers
 	} from '$lib/stores';
 	import { createTemporaryChatId } from '$lib/utils/chatId';
 	import { generateOpenAIChatCompletion, getErrorMessage } from '$lib/apis/openai';
@@ -39,17 +38,31 @@
 		type HITLConfirmationItem
 	} from '../hitlDock';
 	import { isRasterImageContentType } from '$lib/utils';
+	import { ChatSessionState, setChatSessionContext } from '../chatSessionState.svelte';
 
-	export let initialPrompt = '';
-	export let history;
-	export let modelId: string;
-	export let systemPrompt = '';
+	interface SideChatProps {
+		initialPrompt?: string;
+		history: any;
+		modelId: string;
+		systemPrompt?: string;
+	}
+
+	let {
+		initialPrompt = '',
+		history,
+		modelId,
+		systemPrompt = ''
+	}: SideChatProps = $props();
+
 	const i18n = getContext<any>('i18n');
-	$: sideChatAllowed =
-		$user?.role === 'admin' ||
-		($user?.role === 'user' &&
-			($user.permissions?.chat?.temporary ?? true) &&
-			($user.permissions?.chat?.side_chat ?? false));
+
+	const session = setChatSessionContext(
+		new ChatSessionState({
+			selectedModels: [modelId],
+			params: { ...($settings?.params ?? {}) }
+		})
+	);
+
 	// Snapshot the active branch once; later parent edits and streaming stay in the parent.
 	const context = (() => {
 		const branch: any[] = [];
@@ -72,28 +85,53 @@
 			}))
 		);
 	})();
-	let selectedModels = [modelId];
-	let atSelectedModel: Model | undefined = undefined;
-	$: sideModelId = atSelectedModel?.id ?? selectedModels[0];
-	let files: any[] = [];
-	let params: Record<string, any> = { ...$settings.params };
-	let selectedToolIds: string[] = [];
-	let selectedSkillIds: string[] = [];
-	let webSearchEnabled = false;
-	let codeInterpreterEnabled = false;
-	$: toolApprovalMode =
-		(params.tool_approval_mode ?? $settings.params?.tool_approval_mode) === 'ask' ? 'ask' : 'full';
-	let interactions: { id: string; type: string; data: any; callback: (value: any) => void }[] = [];
-	$: interaction = interactions[0];
+
+	const system = systemPrompt;
+	const inputId = `side-chat-input-${uuidv4()}`;
+	const messagesContainerId = `${inputId}-messages`;
+
+	let id = $state('');
+	let messages = $state<any[]>([]);
+	let error = $state('');
+	let busy = $state(false);
+	let disposed = false;
+	let request: Promise<any> | null = null;
+	let scroller = $state<HTMLDivElement | null>(null);
+	let interactions = $state<
+		{ id: string; type: string; data: any; callback: (value: any) => void }[]
+	>([]);
+	let showA2UIModal = $state(false);
+	let expandedA2UI = $state<{ surfaceId: string; title?: string } | null>(null);
+
+	const a2uiRegistry = createA2UISurfaceRegistry();
+	let lastSideA2UISignature = '';
+
+	const sideChatAllowed = $derived(
+		$user?.role === 'admin' ||
+			($user?.role === 'user' &&
+				($user.permissions?.chat?.temporary ?? true) &&
+				($user.permissions?.chat?.side_chat ?? false))
+	);
+	const sideModelId = $derived(session.atSelectedModel?.id ?? session.selectedModels[0]);
+	const toolApprovalMode = $derived(
+		(session.params.tool_approval_mode ?? $settings.params?.tool_approval_mode) === 'ask'
+			? 'ask'
+			: 'full'
+	);
+	const interaction = $derived(interactions[0]);
+
 	const resolveInteraction = (pending: typeof interaction, value: any) => {
-		if (!interactions.includes(pending)) return;
+		if (!pending || !interactions.includes(pending)) return;
 		interactions = interactions.filter((item) => item !== pending);
 		pending.callback(value);
 	};
+
 	const cancelInteractions = () => {
-		for (const pending of interactions)
+		for (const pending of interactions) {
 			resolveInteraction(pending, { status: 'cancelled', answers: {} });
+		}
 	};
+
 	const normalizeSideInputOptions = (
 		rawOptions: unknown
 	): Array<{ label: string; value: string }> | undefined => {
@@ -110,8 +148,9 @@
 			.filter((opt): opt is { label: string; value: string } => opt !== null);
 		return normalized.length > 0 ? normalized : undefined;
 	};
+
 	const approveAlwaysInSideChat = (pending: (typeof interactions)[number]) => {
-		params = { ...params, tool_approval_mode: 'full' };
+		session.params = { ...session.params, tool_approval_mode: 'full' };
 		resolveInteraction(pending, true);
 		for (const item of [...interactions]) {
 			const tc = item.data?.tool_call;
@@ -120,7 +159,8 @@
 			}
 		}
 	};
-	$: askUser = {
+
+	const askUser = $derived({
 		id: interaction?.id,
 		show: interaction?.type === 'request:user_input',
 		questions: interaction?.data?.questions ?? [],
@@ -128,8 +168,9 @@
 		timeoutMs: interaction?.data?.timeout_ms ?? null,
 		onConfirm: (value: any) => resolveInteraction(interaction, value),
 		onCancel: () => resolveInteraction(interaction, { status: 'cancelled', answers: {} })
-	};
-	$: sideHitlConfirmation = ((): HITLConfirmationItem | null => {
+	});
+
+	const sideHitlConfirmation = $derived.by((): HITLConfirmationItem | null => {
 		const pending = interaction;
 		if (!pending || (pending.type !== 'confirmation' && pending.type !== 'input')) {
 			return null;
@@ -188,22 +229,7 @@
 			onConfirm: (value: string) => resolveInteraction(pending, value),
 			onCancel: () => resolveInteraction(pending, false)
 		};
-	})();
-	const system = systemPrompt;
-	let id = '';
-	let messages: any[] = [];
-	let draft = '';
-	let error = '';
-	let busy = false;
-	let disposed = false;
-	let request: Promise<any> | null = null;
-	let scroller: HTMLDivElement;
-	let autoScroll = true;
-	let input: MessageInput;
-	const a2uiRegistry = createA2UISurfaceRegistry();
-	let showA2UIModal = false;
-	let expandedA2UI: { surfaceId: string; title?: string } | null = null;
-	let lastSideA2UISignature = '';
+	});
 
 	const extractSideA2UIPayloads = (
 		list: any[]
@@ -240,7 +266,7 @@
 		return payloads;
 	};
 
-	$: {
+	$effect(() => {
 		const payloads = extractSideA2UIPayloads([...context, ...messages]);
 		let signature = '';
 		if (payloads.length > 0) {
@@ -254,7 +280,14 @@
 			lastSideA2UISignature = signature;
 			a2uiRegistry.reconcileFromMessagePayloads(payloads);
 		}
-	}
+	});
+
+	$effect(() => {
+		session.history = {
+			currentId: messages.at(-1)?.id ?? null,
+			messages: Object.fromEntries(messages.map((message) => [message.id, message]))
+		};
+	});
 
 	setContext<A2UIContextValue>(A2UI_CONTEXT_KEY, {
 		get chatId() {
@@ -279,15 +312,10 @@
 			showA2UIModal = true;
 		}
 	});
-	const inputId = `side-chat-input-${uuidv4()}`;
-	const messagesContainerId = `${inputId}-messages`;
-	$: sideHistory = {
-		currentId: messages.at(-1)?.id ?? null,
-		messages: Object.fromEntries(messages.map((message) => [message.id, message]))
-	};
+
 	const scroll = async () => {
 		await tick();
-		if (autoScroll) scroller?.scrollTo({ top: scroller.scrollHeight });
+		if (session.autoScroll) scroller?.scrollTo({ top: scroller.scrollHeight });
 	};
 
 	const receive = (event: any, callback?: (value: any) => void) => {
@@ -341,9 +369,9 @@
 		}
 		const message = messages.find((m) => m.id === event.message_id);
 		if (!message) return;
-		if (type === 'response:completion')
+		if (type === 'response:completion') {
 			message.output = applyResponseStreamEvent(message.output, data);
-		else if (type === 'chat:completion') {
+		} else if (type === 'chat:completion') {
 			if (data.output) message.output = data.output;
 			else if (data.content !== undefined) message.content = data.content;
 			if (data.done) {
@@ -370,7 +398,7 @@
 			message.done = true;
 			busy = false;
 		}
-		messages = messages;
+		messages = [...messages];
 		void scroll();
 	};
 
@@ -391,7 +419,7 @@
 					m.done = true;
 				});
 			}
-			messages = messages;
+			messages = [...messages];
 		} catch (err) {
 			error = getErrorMessage(err);
 			busy = false;
@@ -402,16 +430,16 @@
 	const send = async (overridePrompt?: string) => {
 		if (!sideChatAllowed) return;
 		const isActionSubmission = overridePrompt !== undefined;
-		const question = (isActionSubmission ? overridePrompt : draft).trim();
-		const submittedFiles = isActionSubmission ? [] : [...files];
+		const question = (isActionSubmission ? overridePrompt : session.prompt).trim();
+		const submittedFiles = isActionSubmission ? [] : [...session.files];
 		if ((!question && !submittedFiles.length) || busy) return;
-		if (!atSelectedModel && selectedModels.length !== 1) {
+		if (!session.atSelectedModel && session.selectedModels.length !== 1) {
 			error = $i18n.t('Select only one model');
 			return;
 		}
 		if (
 			!isActionSubmission &&
-			files.some((file) => file.status === 'uploading' || file.status === 'error')
+			session.files.some((file) => file.status === 'uploading' || file.status === 'error')
 		) {
 			error = $i18n.t('Please wait for files to finish uploading.');
 			return;
@@ -428,18 +456,20 @@
 		await tick();
 		if (!sideChatAllowed) return;
 		if (
-			(!isActionSubmission && !(await input?.uploadPendingFiles(id))) ||
+			(!isActionSubmission && !(await session.composer.uploadPendingFiles(id))) ||
 			busy ||
 			!sideChatAllowed
-		)
+		) {
 			return;
+		}
+
 		const userMessage = {
 			id: uuidv4(),
 			parentId: messages.at(-1)?.id ?? null,
 			childrenIds: [] as string[],
 			role: 'user',
 			content: question,
-			files: isActionSubmission ? [] : [...files],
+			files: isActionSubmission ? [] : [...session.files],
 			done: true,
 			timestamp: Math.floor(Date.now() / 1000),
 			models: [sideModelId]
@@ -457,14 +487,16 @@
 		};
 		userMessage.childrenIds.push(answer.id);
 		if (messages.length) messages.at(-1).childrenIds.push(userMessage.id);
+
 		const conversation = [...context, ...messages, userMessage].map((message) => {
-			if (message.role === 'assistant' && message.output?.length)
+			if (message.role === 'assistant' && message.output?.length) {
 				return {
 					id: message.id,
 					role: message.role,
 					output: message.output,
 					contextSummary: message.contextSummary
 				};
+			}
 			const images = (message.files ?? []).filter(
 				(file: any) => file.type === 'image' || isRasterImageContentType(file.content_type)
 			);
@@ -483,18 +515,20 @@
 		const requestFiles = [...context, ...messages, userMessage].flatMap(
 			(message) => message.files ?? []
 		);
-		const directServers = selectedToolIds
-			.filter((id) => id.startsWith('direct_server:'))
-			.map((id) => id.slice('direct_server:'.length));
+		const directServers = session.selectedToolIds
+			.filter((toolId) => toolId.startsWith('direct_server:'))
+			.map((toolId) => toolId.slice('direct_server:'.length));
+
 		messages = [...messages, userMessage, answer];
 		if (!isActionSubmission) {
-			draft = '';
-			files = [];
-			input?.setText('');
+			session.prompt = '';
+			session.files = [];
+			session.composer.setText('');
 		}
-		autoScroll = true;
+		session.autoScroll = true;
 		busy = true;
 		void scroll();
+
 		request = generateOpenAIChatCompletion(localStorage.token, {
 			model: sideModelId,
 			model_item: $models.find((model) => model.id === sideModelId),
@@ -503,10 +537,10 @@
 			session_id: $socket.id,
 			id: answer.id,
 			user_message: userMessage,
-			params: { ...params, tool_approval_mode: toolApprovalMode },
+			params: { ...session.params, tool_approval_mode: toolApprovalMode },
 			files: requestFiles,
-			tool_ids: selectedToolIds.filter((id) => !id.startsWith('direct_server:')),
-			skill_ids: selectedSkillIds,
+			tool_ids: session.selectedToolIds.filter((toolId) => !toolId.startsWith('direct_server:')),
+			skill_ids: session.selectedSkillIds,
 			tool_servers: $config?.features?.enable_tool_servers
 				? [
 						...($toolServers ?? []).filter(
@@ -516,8 +550,8 @@
 					]
 				: [],
 			features: {
-				web_search: webSearchEnabled,
-				code_interpreter: codeInterpreterEnabled,
+				web_search: session.webSearchEnabled,
+				code_interpreter: session.codeInterpreterEnabled,
 				memory: $settings.memory ?? $config?.features?.enable_memories ?? false
 			},
 			messages: [
@@ -537,7 +571,7 @@
 			error = getErrorMessage(err);
 			answer.done = true;
 			busy = false;
-			messages = messages;
+			messages = [...messages];
 		} finally {
 			request = null;
 		}
@@ -553,16 +587,18 @@
 			messages.forEach((m) => {
 				m.done = true;
 			});
-			messages = messages;
+			messages = [...messages];
 		} catch (err) {
 			if (!disposed) error = getErrorMessage(err);
 		}
 	};
 
-	$: if (!sideChatAllowed) {
-		cancelInteractions();
-		if (busy) void stop();
-	}
+	$effect(() => {
+		if (!sideChatAllowed) {
+			cancelInteractions();
+			if (busy) void stop();
+		}
+	});
 
 	onMount(() => {
 		const connection = $socket;
@@ -572,11 +608,11 @@
 		void tick().then(() => {
 			if (disposed) return;
 			if (sideChatAllowed && initialPrompt) {
-				draft = initialPrompt;
-				input?.setText(draft);
+				session.prompt = initialPrompt;
+				session.composer.setText(initialPrompt);
 				void send();
 			}
-			input?.focus();
+			session.composer.focus();
 		});
 		return () => {
 			disposed = true;
@@ -604,17 +640,18 @@
 		id={messagesContainerId}
 		bind:this={scroller}
 		class="flex-1 min-h-0 overflow-y-auto pb-2.5 scrollbar-hidden"
-		on:scroll={() => {
-			autoScroll = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 50;
+		onscroll={() => {
+			if (!scroller) return;
+			session.autoScroll = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 50;
 		}}
 	>
 		{#if messages.length}
 			<Messages
 				className="flex pt-4"
 				chatId={id}
-				history={sideHistory}
+				history={session.history}
 				selectedModels={[sideModelId]}
-				prompt={draft}
+				prompt={session.prompt}
 				atSelectedModel={undefined}
 				readOnly
 				forkHandler={null}
@@ -625,7 +662,7 @@
 				mergeResponses={() => {}}
 				allowDelete={false}
 				editCodeBlock={false}
-				{autoScroll}
+				autoScroll={session.autoScroll}
 				{messagesContainerId}
 			/>
 		{:else}
@@ -647,23 +684,11 @@
 			</p>{/if}
 		{#if sideChatAllowed}
 			<MessageInput
-				bind:this={input}
-				bind:prompt={draft}
-				bind:autoScroll
 				chatId={id}
-				history={sideHistory}
-				bind:selectedModels
 				multipleModels={false}
-				bind:atSelectedModel
-				bind:files
-				bind:params
-				bind:selectedToolIds
-				bind:selectedSkillIds
-				bind:webSearchEnabled
-				bind:codeInterpreterEnabled
 				{toolApprovalMode}
 				onToolApprovalModeChange={(mode: string) => {
-					params = { ...params, tool_approval_mode: mode };
+					session.params = { ...session.params, tool_approval_mode: mode };
 				}}
 				{askUser}
 				hitlConfirmation={sideHitlConfirmation}
@@ -675,7 +700,7 @@
 				generating={busy}
 				stopResponse={stop}
 				createMessagePair={() => {}}
-				on:submit={() => void send()}
+				onSubmit={() => void send()}
 			/>
 		{:else}
 			<p role="status" class="px-4 py-2 text-xs text-gray-500">
@@ -712,7 +737,7 @@
 				type="button"
 				class="rounded-lg p-1 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
 				aria-label={$i18n.t('Close')}
-				on:click={() => {
+				onclick={() => {
 					showA2UIModal = false;
 				}}
 			>

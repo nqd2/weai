@@ -1,31 +1,25 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
 	import { marked } from 'marked';
 	import DOMPurify from 'dompurify';
-
-	import { onMount, getContext, tick, createEventDispatcher } from 'svelte';
-	import { blur, fade } from 'svelte/transition';
-
-	const dispatch = createEventDispatcher();
-
-	import { updateFolderById } from '$lib/apis/folders';
+	import { getContext } from 'svelte';
+	import { fade } from 'svelte/transition';
 
 	import {
 		config,
 		user,
 		models as _models,
 		temporaryChatEnabled,
-		selectedFolder
+		selectedFolder,
+		type Model
 	} from '$lib/stores';
 	import { refreshChatList, refreshFolderChatLists } from '$lib/stores/chatList';
-	import { sanitizeResponseContent, extractCurlyBraceWords } from '$lib/utils';
+	import { sanitizeResponseContent } from '$lib/utils';
 	import {
 		resolveLocalizedModelDescription,
 		resolveLocalizedModelName,
 		resolveLocalizedModelPromptSuggestions,
 		resolveLocalizedPromptSuggestions
 	} from '$lib/utils/localizedContent';
-	import { WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';
 
 	import Suggestions from './Suggestions.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
@@ -34,88 +28,108 @@
 	import FolderPlaceholder from './Placeholder/FolderPlaceholder.svelte';
 	import FolderTitle from './Placeholder/FolderTitle.svelte';
 	import { pickRandomGreeting } from './greetings';
+	import { getChatSessionContext } from './chatSessionState.svelte';
+	import type { AskUserPrompt } from './MessageInput/ComposerDock.svelte';
 
-	const i18n: any = getContext('i18n');
+	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	const session = getChatSessionContext();
 	const greetingSeed = Math.random();
-	$: greetingText = pickRandomGreeting($user?.name, $i18n?.language, () => greetingSeed);
 
-	export let createMessagePair: Function;
-	export let stopResponse: Function;
+	interface PlaceholderProps {
+		chatId?: string;
+		createMessagePair?: (prompt: string) => void;
+		stopResponse?: () => void;
+		onModelSelect?: (models: string[]) => void;
+		onParamChange?: (key: string, value: unknown) => void;
+		pendingOAuthTools?: {
+			id: string;
+			name?: string;
+			serverId: string;
+			authType?: string | null;
+		}[];
+		toolApprovalMode?: string;
+		onToolApprovalModeChange?: (mode: string) => void;
+		oauthRedirectHandler?: (tool: any, draft?: any) => void;
+		onUpload?: (event: any) => void;
+		onUpdate?: (data?: { file?: any }) => void;
+		onSelect?: (e: any) => void;
+		onChange?: (e: any) => void;
+		onWebSearchToggle?: (enabled: boolean) => void;
+		messageQueue?: { id: string; prompt: string; files: any[]; error?: string }[];
+		onQueueSendNow?: (id: string) => void;
+		onQueueEdit?: (id: string) => void;
+		onQueueDelete?: (id: string) => void;
+		askUser?: AskUserPrompt;
+		onChatVariables?: () => void;
+		onSubmit?: (prompt: string) => void;
+	}
 
-	export let autoScroll = false;
+	let {
+		chatId = '',
+		createMessagePair = () => {},
+		stopResponse = () => {},
+		onModelSelect = () => {},
+		onParamChange = () => {},
+		pendingOAuthTools = [],
+		toolApprovalMode = 'full',
+		onToolApprovalModeChange = () => {},
+		oauthRedirectHandler = () => {},
+		onUpload = () => {},
+		onUpdate = () => {},
+		onSelect = () => {},
+		onChange = () => {},
+		onWebSearchToggle = () => {},
+		messageQueue = [],
+		onQueueSendNow = () => {},
+		onQueueEdit = () => {},
+		onQueueDelete = () => {},
+		askUser = {
+			show: false,
+			questions: [],
+			allowOther: true,
+			timeoutMs: null,
+			onConfirm: () => {},
+			onCancel: () => {}
+		},
+		onChatVariables = () => {},
+		onSubmit = () => {}
+	}: PlaceholderProps = $props();
 
-	export let atSelectedModel: Model | undefined;
-	export let selectedModels: [''];
-	export let onModelSelect: (models: string[]) => void = () => {};
-	export let chatFiles: any[] = [];
-	export let params: Record<string, any> = {};
-	export let onParamChange: (key: string, value: unknown) => void = () => {};
-
-	export let history;
-	export let chatId = '';
-
-	export let prompt = '';
-	export let files = [];
-	export let messageInput = null;
-
-	export let selectedToolIds = [];
-	export let selectedSkillIds = [];
-	export let pendingOAuthTools = [];
-
-	export let showCommands = false;
-
-	export let codeInterpreterEnabled = false;
-	export let webSearchEnabled = false;
-	export let toolApprovalMode = 'full';
-	export let onToolApprovalModeChange: Function = () => {};
-	export let oauthRedirectHandler: Function = () => {};
-
-	export let onUpload: Function = (e) => {};
-	export let onUpdate: (data?: { file?: any }) => void = () => {};
-	export let onSelect = (e) => {};
-	export let onChange = (e) => {};
-	export let onWebSearchToggle: Function = () => {};
-	export let messageQueue: { id: string; prompt: string; files: any[] }[] = [];
-	export let onQueueSendNow: (id: string) => void = () => {};
-	export let onQueueEdit: (id: string) => void = () => {};
-	export let onQueueDelete: (id: string) => void = () => {};
-	export let askUser = {
-		show: false,
-		questions: [],
-		allowOther: true,
-		timeoutMs: null,
-		onConfirm: (_value: any) => {},
-		onCancel: () => {}
-	};
-
-	export let dragged = false;
-
-	let models = [];
-	export let selectedModelIdx = 0;
-	let selectedModel;
-	let selectedModelName = '';
-	let selectedModelDescription = '';
-	let selectedSuggestionPrompts = [];
-
-	$: models = selectedModels.map((id) => $_models.find((m) => m.id === id));
-	$: selectedModel = atSelectedModel ?? models[selectedModelIdx];
-	$: selectedModelName = resolveLocalizedModelName(selectedModel, $i18n.language);
-	$: selectedModelDescription = resolveLocalizedModelDescription(selectedModel, $i18n.language);
-	$: selectedSuggestionPrompts =
-		resolveLocalizedModelPromptSuggestions(atSelectedModel, $i18n.language) ??
-		resolveLocalizedModelPromptSuggestions(models[selectedModelIdx], $i18n.language) ??
-		resolveLocalizedPromptSuggestions(
-			$config?.default_prompt_suggestions,
-			$config?.default_prompt_suggestions_i18n ?? {},
-			$i18n.language,
-			(key) => $i18n.t(key)
-		);
-
-	// True when viewing a shared folder the current user doesn't own AND lacks write access
-	$: folderReadOnly =
+	const greetingText = $derived(
+		pickRandomGreeting($user?.name, $i18n?.language, () => greetingSeed)
+	);
+	const selectedModelsList = $derived(
+		session.selectedModels.map((id) => $_models.find((m) => m.id === id)) as Array<
+			Model | undefined
+		>
+	);
+	const selectedModel = $derived(
+		session.atSelectedModel ?? selectedModelsList[session.selectedModelIdx]
+	);
+	const selectedModelDescription = $derived(
+		resolveLocalizedModelDescription(selectedModel, $i18n.language)
+	);
+	const selectedSuggestionPrompts = $derived(
+		resolveLocalizedModelPromptSuggestions(session.atSelectedModel, $i18n.language) ??
+			resolveLocalizedModelPromptSuggestions(
+				selectedModelsList[session.selectedModelIdx],
+				$i18n.language
+			) ??
+			resolveLocalizedPromptSuggestions(
+				$config?.default_prompt_suggestions,
+				$config?.default_prompt_suggestions_i18n ?? {},
+				$i18n.language,
+				(key) => $i18n.t(key)
+			)
+	);
+	const folderReadOnly = $derived(
 		$selectedFolder != null &&
-		$selectedFolder.user_id !== $user?.id &&
-		!$selectedFolder.write_access;
+			$selectedFolder.user_id !== $user?.id &&
+			!$selectedFolder.write_access
+	);
+	const activeModelAuthor = $derived(
+		(selectedModelsList[session.selectedModelIdx] as any)?.info?.meta?.user
+	);
 </script>
 
 <div class="m-auto w-full max-w-[58rem] px-1 md:@2xl:px-20 translate-y-6 py-24 text-center">
@@ -142,7 +156,6 @@
 					}}
 					onDelete={async () => {
 						await Promise.all([refreshChatList(localStorage.token), refreshFolderChatLists(null)]);
-
 						selectedFolder.set(null);
 					}}
 				/>
@@ -164,9 +177,7 @@
 						class=" text-2xl @sm:text-2xl line-clamp-1 flex items-center"
 						in:fade={{ duration: 100 }}
 					>
-						<span class="line-clamp-1">
-							{greetingText}
-						</span>
+						<span class="line-clamp-1">{greetingText}</span>
 					</h2>
 				</div>
 
@@ -178,7 +189,7 @@
 								content={DOMPurify.sanitize(
 									marked.parse(
 										sanitizeResponseContent(selectedModelDescription).replaceAll('\n', '<br>')
-									)
+									) as string
 								)}
 								allowHTML={true}
 								placement="top"
@@ -189,24 +200,22 @@
 									{@html DOMPurify.sanitize(
 										marked.parse(
 											sanitizeResponseContent(selectedModelDescription).replaceAll('\n', '<br>')
-										)
+										) as string
 									)}
 								</div>
 							</Tooltip>
 
-							{#if models[selectedModelIdx]?.info?.meta?.user && (!models[selectedModelIdx]?.info?.meta?.user.community || $config?.features.enable_community_sharing)}
+							{#if activeModelAuthor && (!activeModelAuthor.community || $config?.features.enable_community_sharing)}
 								<div class="mt-0.5 text-sm font-normal text-gray-400 dark:text-gray-500">
 									{$i18n.t('By')}
-									{#if models[selectedModelIdx]?.info?.meta?.user.community}
-										<a
-											href="https://openwebui.com/m/{models[selectedModelIdx]?.info?.meta?.user
-												.username}"
-											>{models[selectedModelIdx]?.info?.meta?.user.name
-												? models[selectedModelIdx]?.info?.meta?.user.name
-												: `@${models[selectedModelIdx]?.info?.meta?.user.username}`}</a
-										>
+									{#if activeModelAuthor.community}
+										<a href="https://openwebui.com/m/{activeModelAuthor.username}">
+											{activeModelAuthor.name
+												? activeModelAuthor.name
+												: `@${activeModelAuthor.username}`}
+										</a>
 									{:else}
-										{models[selectedModelIdx]?.info?.meta?.user.name}
+										{activeModelAuthor.name}
 									{/if}
 								</div>
 							{/if}
@@ -215,27 +224,16 @@
 				</div>
 			{/if}
 
-			<div class="text-base font-normal @md:max-w-3xl w-full py-3 {atSelectedModel ? 'mt-2' : ''}">
+			<div
+				class="text-base font-normal @md:max-w-3xl w-full py-3 {session.atSelectedModel
+					? 'mt-2'
+					: ''}"
+			>
 				{#if !($selectedFolder && folderReadOnly)}
 					<MessageInput
 						{chatId}
-						bind:this={messageInput}
-						{history}
-						bind:selectedModels
 						{onModelSelect}
-						bind:chatFiles
-						bind:params
 						{onParamChange}
-						bind:files
-						bind:prompt
-						bind:autoScroll
-						bind:selectedToolIds
-						bind:selectedSkillIds
-						bind:codeInterpreterEnabled
-						bind:webSearchEnabled
-						bind:atSelectedModel
-						bind:showCommands
-						bind:dragged
 						{pendingOAuthTools}
 						{oauthRedirectHandler}
 						{toolApprovalMode}
@@ -252,10 +250,8 @@
 						{onQueueDelete}
 						{askUser}
 						{onWebSearchToggle}
-						on:chatVariables
-						on:submit={(e) => {
-							dispatch('submit', e.detail);
-						}}
+						{onChatVariables}
+						{onSubmit}
 					/>
 				{/if}
 			</div>
@@ -269,7 +265,11 @@
 	{:else}
 		<div class="mx-auto max-w-2xl mt-2" in:fade={{ duration: 200, delay: 200 }}>
 			<div class="mx-5">
-				<Suggestions suggestionPrompts={selectedSuggestionPrompts} inputValue={prompt} {onSelect} />
+				<Suggestions
+					suggestionPrompts={selectedSuggestionPrompts}
+					inputValue={session.prompt}
+					onSelect={onSelect as () => void}
+				/>
 			</div>
 		</div>
 	{/if}

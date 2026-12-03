@@ -1,21 +1,21 @@
 <script lang="ts">
-	import {
-		estimateContextUsage,
-		captureUsageCheckpoint
-	} from '$lib/utils/contextUsage';
+	import { estimateContextUsage, captureUsageCheckpoint } from '$lib/utils/contextUsage';
 	import { v4 as uuidv4 } from 'uuid';
 	import { toast } from 'svelte-sonner';
+	import { getContext, setContext, onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
+	import { fade } from 'svelte/transition';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/stores';
+	import { get, writable, type Writable } from 'svelte/store';
+	import type { i18n as i18nType } from 'i18next';
+	import equal from 'fast-deep-equal';
 
-	import { getContext, setContext, onDestroy, onMount, tick } from 'svelte';
 	import { createChatRequestLifecycle } from './chatRequestLifecycle';
 	import { applyChatCompletionEvent } from './chatCompletionEventReducer';
 	import { evaluateChatSubmission } from './chatSubmissionGate';
 	import { executeChatSubmission } from './chatSubmissionExecutor';
 	import { createChatRequestQueueController } from './chatRequestQueueController';
-	import {
-		buildChatRequestFiles,
-		hasDriveFileAttachment
-	} from './chatResourceManifest';
+	import { buildChatRequestFiles, hasDriveFileAttachment } from './chatResourceManifest';
 	import { buildChatRequestMessages } from './chatRequestMessages';
 	import { workspaceToolIds, restoredOAuthToolIds } from '$lib/utils/google-workspace-tools';
 	import { buildChatRequestToolRouting } from './chatRequestToolRouting';
@@ -39,36 +39,60 @@
 	import { createChatInteractionQueue, type ChatInteraction } from './chatInteractionQueue';
 	import { handleChatToolInteractionEvent } from './chatInteractionEventHandler';
 	import { findPendingAskUser, messageHasPendingAskUser } from './chatPendingInteraction';
-	import {
-		findPendingToolApproval,
-		findPendingToolApprovalDetails
-	} from './chatToolApproval';
-	import {
-		formatHitlToolName,
-		isMandatoryConfirmToolCall,
-		summarizeToolArguments,
-		type HITLConfirmationItem
-	} from './hitlDock';
+	import { findPendingToolApproval, findPendingToolApprovalDetails } from './chatToolApproval';
+	import { isMandatoryConfirmToolCall } from './hitlDock';
 	import { createToolApprovalModeHandler } from './chatToolApprovalMode';
 	import { createChatTaskLifecycle } from './chatTaskLifecycle';
-	import { createChatDraftController, prepareChatInputDraft, prepareOAuthChatInputDraft } from './chatDraftController';
+	import {
+		createChatDraftController,
+		prepareChatInputDraft,
+		prepareOAuthChatInputDraft
+	} from './chatDraftController';
 	import { fetchAndUploadDriveFile } from './chatDriveUpload';
 	import { createManualContextCompactionController } from './chatManualCompaction';
 	import { syncChatRoom as syncChatRoomWithController } from './chatSocketRoomSynchronizer';
 	import { insertSubmittedUserMessage } from './chatMessageSubmission';
 	import { createChatCommandController } from './chatCommandController';
 	import { handleChatInteractionDialogEvent } from './chatInteractionDialogHandler';
-	import { fade } from 'svelte/transition';
-	const i18n: Writable<i18nType> = getContext('i18n');
 
-	import { goto, beforeNavigate, afterNavigate } from '$app/navigation';
-	import { page } from '$app/stores';
+	import {
+		ChatSessionState,
+		setChatSessionContext,
+		type ChatHistory
+	} from './chatSessionState.svelte';
+	import { getChatVariablesForm } from './chatVariablesHelper';
+	import {
+		createA2UIActionHandler,
+		extractChronologicalA2UIPayloads,
+		ingestA2UISurfaceEvent
+	} from './chatA2UIController';
+	import {
+		buildSavedAskUserPrompt,
+		buildSocketAskUserPrompt,
+		createGenericConfirmController,
+		normalizeGenericInputOptions,
+		selectActiveHitlConfirmation,
+		type GenericConfirmEntry
+	} from './chatHitlController';
+	import {
+		createTypingPresenceController,
+		createWindowPromptMessageHandler,
+		type TypingUser
+	} from './chatSocketController';
+	import {
+		computeModelBaseDefaults,
+		mergeTrackedFiles,
+		normalizeChatSelectedModels,
+		parseRestoredChatInput,
+		partitionPendingOAuthTools,
+		type PendingOAuthTool
+	} from './chatLoaderController';
+	import {
+		buildAssistantResponseEntries,
+		collectTrackedChatFiles
+	} from './chatSubmissionOrchestrator';
 
-	import { get, writable, type Unsubscriber, type Writable } from 'svelte/store';
-	import type { i18n as i18nType } from 'i18next';
 	import { WEAI_BASE_URL } from '$lib/constants';
-	import equal from 'fast-deep-equal';
-
 	import {
 		chatId,
 		config,
@@ -78,7 +102,6 @@
 		settings,
 		showSidebar,
 		WEAI_NAME,
-		banners,
 		user,
 		socket,
 		showTabs,
@@ -92,16 +115,11 @@
 		skills,
 		toolServers,
 		selectedFolder,
-		showEmbeds,
 		chatRequestQueues
 	} from '$lib/stores';
 	import { refreshChatList, refreshFolderChatLists } from '$lib/stores/chatList';
 	import { documentViewerOpen } from '$lib/stores/documentViewerDock';
-
-	import { WEAI_API_BASE_URL } from '$lib/constants';
-
 	import {
-		resolveDefaultModelIds,
 		convertMessagesToHistory,
 		copyToClipboard,
 		createMessagesList,
@@ -115,15 +133,9 @@
 		isRasterImageContentType
 	} from '$lib/utils';
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
-	import { resumeTemporaryChat } from '$lib/apis';
+	import { resumeTemporaryChat, stopTask, stopTasksByChatId, getTaskIdsByChatId, generateMoACompletion } from '$lib/apis';
+	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
 	import {
-		applyResponseStreamEvent,
-		getOutputText,
-		setOutputText
-	} from './Messages/structuredOutput';
-
-	import {
-		addTagById,
 		archiveChatById,
 		compactChatById,
 		createNewChat,
@@ -139,339 +151,342 @@
 		updateChatFolderIdById
 	} from '$lib/apis/chats';
 	import { generateOpenAIChatCompletion, getErrorMessage } from '$lib/apis/openai';
-	import { processUrl, processWebSearch } from '$lib/apis/retrieval';
-	import {
-		getAndUpdateUserLocation,
-		getUserInfoById,
-		getUserSettings,
-		updateUserSettings
-	} from '$lib/apis/users';
-	import {
-		generateTitle,
-		generateTags,
-		generateQueries,
-		generateMoACompletion,
-		stopTask,
-		stopTasksByChatId,
-		getTaskIdsByChatId
-	} from '$lib/apis';
+	import { processUrl } from '$lib/apis/retrieval';
+	import { getAndUpdateUserLocation, getUserInfoById, updateUserSettings } from '$lib/apis/users';
 	import { getTools } from '$lib/apis/tools';
 	import { getSkills } from '$lib/apis/skills';
 	import { uploadFile } from '$lib/apis/files';
 	import { createOpenAITextStream } from '$lib/apis/streaming';
 	import { initiateOAuthRedirect } from '$lib/apis/configs';
 
-	import Banner from '../common/Banner.svelte';
-	import MessageInput from '$lib/components/chat/MessageInput.svelte';
 	import Messages from '$lib/components/chat/Messages.svelte';
 	import DocumentChangeReview from '$lib/components/chat/DocumentChangeReview.svelte';
 	import Navbar from '$lib/components/chat/Navbar.svelte';
 	import ChatTabs from './ChatTabs.svelte';
-	import EventConfirmDialog from '../common/ConfirmDialog.svelte';
-	import ElicitationDialog from './ElicitationDialog.svelte';
-	import DeleteConfirmDialog from '../common/ConfirmDialog.svelte';
-	import WebSearchConfirmDialog from '../common/ConfirmDialog.svelte';
-	import Placeholder from './Placeholder.svelte';
 	import FilesOverlay from './MessageInput/FilesOverlay.svelte';
-	import NotificationToast from '../NotificationToast.svelte';
 	import Spinner from '../common/Spinner.svelte';
-	import Modal from '../common/Modal.svelte';
 	import { isEmbedWindow } from '../common/FullHeightIframe.svelte';
 	import Tooltip from '../common/Tooltip.svelte';
-	import Sidebar from '../icons/Sidebar.svelte';
-	import Image from '../common/Image.svelte';
 	import XMark from '../icons/XMark.svelte';
 	import EmbeddedChatHistoryDropdown from './EmbeddedChatHistoryDropdown.svelte';
-	import InputVariablesModal from './MessageInput/InputVariablesModal.svelte';
-	import A2UISurface from './A2UI/A2UISurface.svelte';
+	import ChatModals from './ChatModals.svelte';
+	import ChatComposerHost from './ChatComposerHost.svelte';
 	import { createA2UISurfaceRegistry, expandedA2UISurface } from './A2UI/surfaceStore';
-	import {
-		formatA2UIActionMessage,
-		isForbiddenA2UIAction,
-		parseA2UIPayload
-	} from './A2UI/parser';
-	import {
-		A2UI_CONTEXT_KEY,
-		type A2UIContextValue,
-		type A2UIUserActionEvent
-	} from './A2UI/types';
+	import { A2UI_CONTEXT_KEY, type A2UIContextValue } from './A2UI/types';
 
-	export let chatIdProp = '';
-	export let embedded = false;
-	export let embeddedTitle = '';
-	export let embeddedChats = [];
-	export let embeddedDraftKey = '';
-	export let suggestedPrompts = [];
-	export let selectedText = '';
-	export let notePageId = '';
-	export let noteFiles = [];
-	export let onBeforeNoteSubmit: (() => Promise<void>) | null = null;
-	export let onCloseEmbedded: (() => void) | null = null;
-	export let onNewEmbeddedChat: (() => void | Promise<void>) | null = null;
-	export let onCreateEmbeddedChat: (() => any | Promise<any>) | null = null;
-	export let onSelectEmbeddedChat: ((chatId: string) => void | Promise<void>) | null = null;
-	export let onDeleteEmbeddedChat: ((chatId: string) => void | Promise<void>) | null = null;
-	export let onEmbeddedChatTitle: ((chatId: string, title: string) => void | Promise<void>) | null =
-		null;
+	const i18n: Writable<i18nType> = getContext('i18n');
 
-	let loading = true;
-	$: chatContainerId = embedded ? 'note-chat-container' : 'chat-container';
-	$: messageInputDropzoneId = embedded ? 'note-chat-input-dropzone' : 'chat-pane';
+	interface ChatProps {
+		chatIdProp?: string;
+		embedded?: boolean;
+		embeddedTitle?: string;
+		embeddedChats?: any[];
+		embeddedDraftKey?: string;
+		suggestedPrompts?: string[];
+		selectedText?: string;
+		notePageId?: string;
+		noteFiles?: any[];
+		onBeforeNoteSubmit?: (() => Promise<void>) | null;
+		onCloseEmbedded?: (() => void) | null;
+		onNewEmbeddedChat?: (() => void | Promise<void>) | null;
+		onCreateEmbeddedChat?: (() => any | Promise<any>) | null;
+		onSelectEmbeddedChat?: ((chatId: string) => void | Promise<void>) | null;
+		onDeleteEmbeddedChat?: ((chatId: string) => void | Promise<void>) | null;
+		onEmbeddedChatTitle?: ((chatId: string, title: string) => void | Promise<void>) | null;
+	}
 
-	let messageInput: MessageInput | undefined;
-	let messagesRef: Messages | undefined;
+	let {
+		chatIdProp = '',
+		embedded = false,
+		embeddedTitle = '',
+		embeddedChats = [],
+		embeddedDraftKey = '',
+		suggestedPrompts = [],
+		selectedText = '',
+		notePageId = '',
+		noteFiles = [],
+		onBeforeNoteSubmit = null,
+		onCloseEmbedded = null,
+		onNewEmbeddedChat = null,
+		onCreateEmbeddedChat = null,
+		onSelectEmbeddedChat = null,
+		onDeleteEmbeddedChat = null,
+		onEmbeddedChatTitle = null
+	}: ChatProps = $props();
 
-	let autoScroll = true;
+	const session = setChatSessionContext(new ChatSessionState());
+
+	let loading = $state(true);
 	let lastScrollTop = 0;
-	let isNearTop = true;
-	let processing = '';
-	let messagesContainerElement: HTMLDivElement;
+	let isNearTop = $state(true);
+	let processing = $state('');
+	let messagesContainerElement = $state<HTMLDivElement | null>(null);
+	let messagesRef = $state<Messages | undefined>(undefined);
+	let navbarElement = $state<Navbar | undefined>(undefined);
 
-	let navbarElement;
+	let pendingUrlActions = $state<{ urls: string[] } | null>(null);
+	let genericConfirmQueue = $state<GenericConfirmEntry[]>([]);
+	const genericConfirmController = createGenericConfirmController((queue) => {
+		genericConfirmQueue = queue;
+	});
 
-	let pendingUrlActions: { urls: string[] } | null = null;
-	type GenericConfirmEntry = {
-		id: string;
-		interactionId: string | null;
-		kind: 'confirmation' | 'input';
-		title: string;
-		message: string;
-		placeholder?: string;
-		value?: string;
-		inputType?: string;
-		options?: Array<{ label: string; value: string }>;
-		callback: (value: any) => void;
-	};
-	let genericConfirmQueue: GenericConfirmEntry[] = [];
-
-	const normalizeGenericInputOptions = (
-		rawOptions: unknown
-	): Array<{ label: string; value: string }> | undefined => {
-		if (!Array.isArray(rawOptions) || rawOptions.length === 0) return undefined;
-		const normalized = rawOptions
-			.map((opt) => {
-				if (typeof opt === 'string') return { label: opt, value: opt };
-				if (opt && typeof opt === 'object' && 'value' in opt) {
-					const val = String((opt as any).value ?? '');
-					return { label: String((opt as any).label ?? val), value: val };
-				}
-				return null;
-			})
-			.filter((opt): opt is { label: string; value: string } => opt !== null);
-		return normalized.length > 0 ? normalized : undefined;
-	};
-
-	const enqueueGenericConfirm = (entry: Omit<GenericConfirmEntry, 'id'>) => {
-		if (
-			entry.interactionId &&
-			genericConfirmQueue.some((item) => item.interactionId === entry.interactionId)
-		) {
-			return;
-		}
-		genericConfirmQueue = [
-			...genericConfirmQueue,
-			{ ...entry, id: entry.interactionId ?? uuidv4() }
-		];
-	};
-
-	const resolveGenericConfirm = (entry: GenericConfirmEntry, value: any) => {
-		if (!genericConfirmQueue.includes(entry)) return;
-		genericConfirmQueue = genericConfirmQueue.filter((item) => item !== entry);
-		entry.callback?.(value);
-	};
-
-	const removeGenericConfirmByInteractionId = (interactionId: unknown) => {
-		if (typeof interactionId !== 'string' || !interactionId) return;
-		genericConfirmQueue = genericConfirmQueue.filter(
-			(item) => item.interactionId !== interactionId
-		);
-	};
-
-	const cancelGenericConfirmations = () => {
-		const pending = genericConfirmQueue;
-		genericConfirmQueue = [];
-		for (const entry of pending) {
-			entry.callback?.(false);
-		}
-	};
-
-	type BrowserInteraction = ChatInteraction;
-	let browserInteractions: BrowserInteraction[] = [];
-	const browserInteractionQueue = createChatInteractionQueue<BrowserInteraction>((interactions) => {
+	let browserInteractions = $state<ChatInteraction[]>([]);
+	const browserInteractionQueue = createChatInteractionQueue<ChatInteraction>((interactions) => {
 		browserInteractions = interactions;
 	});
 	let browserApprovalMode: string | null = null;
-	$: browserInteraction = browserInteractions[0];
+	const browserInteraction = $derived(browserInteractions[0]);
 
-	const resolveBrowserInteraction = (interaction: BrowserInteraction, value: any) => {
+	const resolveBrowserInteraction = (interaction: ChatInteraction, value: any) => {
 		browserInteractionQueue.resolve(interaction, value);
 	};
-
 	const cancelBrowserInteractions = () => {
 		browserApprovalMode = null;
 		browserInteractionQueue.resolveAll({ status: 'cancelled', answers: {} });
-		cancelGenericConfirmations();
+		genericConfirmController.cancelAll();
 	};
 
-	let selectedModels = [''];
-	let selectedModelIdx = 0;
-	$: selectedModelIdx = Math.max(0, selectedModels.length - 1);
-	$: backgroundImage = embedded
-		? null
-		: ($selectedFolder as { meta?: { background_image_url?: string } } | null)?.meta
-				?.background_image_url ||
-			atSelectedModel?.info?.meta?.background_image_url ||
-			$models.find((model) => model.id === selectedModels[selectedModelIdx])?.info?.meta
-				?.background_image_url ||
-			$settings?.backgroundImageUrl;
+	let serverContextUsage = $state<any>(null);
+	let pendingOAuthTools = $state<PendingOAuthTool[]>([]);
+	let webSearchConfirmed = false;
+	let pendingWebSearchPrompt: string | null = null;
+	let showWebSearchConfirm = $state(false);
+	let showDeleteConfirm = $state(false);
+	let generating = $state(false);
+	let generationController: AbortController | null = null;
+	let chat = $state<any>(null);
+	let tags = $state<any[]>([]);
+	let cloning = $state(false);
+	let chatOwner = $state<any>(null);
+	let resolvingSavedToolCallId = $state<string | null>(null);
 
-	let atSelectedModel: Model | undefined;
-	let selectedModelIds: string[] = [];
-	$: if (atSelectedModel !== undefined) {
-		selectedModelIds = [atSelectedModel.id];
-	} else {
-		selectedModelIds = selectedModels;
-	}
-	let serverContextUsage = null;
-	let contextUsage = null;
+	let liveParticipants = $state<TypingUser[]>([]);
+	let typingUsers = $state<TypingUser[]>([]);
+	let joinedChatId = '';
+	let loadedChatIdProp = '';
+	let currentDraftKey = '';
+	let autoEnabledDriveMcpForChatId = '';
+	let defaultsModelIds: string[] = [];
+	let modelDefaults: Record<string, any> | null = null;
+	let settingDefaults: Promise<void> | null = null;
+	let compactionChatId = '';
+	let a2uiChatId = '';
+	let lastA2UIEmbedSignature = '';
+	let revealedSearchMessage = '';
+	let saveControlsTimer: ReturnType<typeof setTimeout> | undefined;
+	let scrollRAF: number | null = null;
+	let contentsRAF: ReturnType<typeof setTimeout> | null = null;
+	let chatRefresh: {
+		id: string;
+		connectionId: string | undefined;
+		signal: AbortSignal;
+		promise: Promise<void>;
+	} | null = null;
 
-	const normalizeSelectedModels = (modelIds: string[] = []) => {
-		const selected = resolveDefaultModelIds(
+	let fullWidthTabs = $state(false);
+	let mainChatActive = $state(false);
+	let tabTitleEditor = $state<Snippet | undefined>(undefined);
+	let tabActions = $state<Snippet | undefined>(undefined);
+
+	const contextCompactions = writable<Record<string, 'in_progress' | { error: string }>>({});
+	setContext('contextCompactions', contextCompactions);
+
+	const chatTaskLifecycle = createChatTaskLifecycle<any>();
+	let chatTaskState = $state(chatTaskLifecycle.state);
+	const chatTasks = $derived(chatTaskState.tasks);
+	const taskIds = $derived(chatTaskState.taskIds);
+	const unsubscribeChatTaskLifecycle = chatTaskLifecycle.subscribe((state) => {
+		chatTaskState = state;
+	});
+	onDestroy(unsubscribeChatTaskLifecycle);
+
+	const a2uiRegistry = createA2UISurfaceRegistry();
+	let showA2UIModal = $state(false);
+	let expandedEmbeddedA2UI = $state<{ surfaceId: string; title?: string } | null>(null);
+
+	const resetA2UISurfaces = () => {
+		a2uiRegistry.reset();
+		lastA2UIEmbedSignature = '';
+		showA2UIModal = false;
+		expandedEmbeddedA2UI = null;
+	};
+	const clearExpandedA2UIForChat = (targetChatId: string | null | undefined) => {
+		const current = get(expandedA2UISurface);
+		if (current && (current.chatId ?? '') === (targetChatId ?? '')) {
+			expandedA2UISurface.set(null);
+		}
+	};
+
+	const chatContainerId = $derived(embedded ? 'note-chat-container' : 'chat-container');
+	const messageInputDropzoneId = $derived(embedded ? 'note-chat-input-dropzone' : 'chat-pane');
+	const embeddedHeaderTitle = $derived(embeddedTitle || $chatTitle || $i18n.t('Chat'));
+	const isShared = $derived(chat != null && chat.user_id !== $user?.id);
+	const canClone = $derived(
+		isShared && ($user?.role === 'admin' || ($user?.permissions?.chat?.import ?? true))
+	);
+	const sideChatAllowed = $derived(
+		$user?.role === 'admin' ||
+			($user?.role === 'user' &&
+				($user.permissions?.chat?.temporary ?? true) &&
+				($user.permissions?.chat?.side_chat ?? false))
+	);
+	const backgroundImage = $derived(
+		embedded
+			? null
+			: ($selectedFolder as { meta?: { background_image_url?: string } } | null)?.meta
+					?.background_image_url ||
+					session.atSelectedModel?.info?.meta?.background_image_url ||
+					$models.find((model) => model.id === session.selectedModels[session.selectedModelIdx])
+						?.info?.meta?.background_image_url ||
+					$settings?.backgroundImageUrl
+	);
+	const contextCompactionEnabled = $derived(Boolean($config?.features?.enable_context_compaction));
+	const contextThreshold = $derived.by(() => {
+		if (!contextCompactionEnabled) return null;
+		const modelId = session.atSelectedModel?.id ?? session.selectedModels.find((id) => id);
+		const model = $models.find((item) => item.id === modelId);
+		const threshold = Number(
+			(model?.info as any)?.params?.compact_token_threshold ??
+				(session.params as any)?.compact_token_threshold
+		);
+		if (Number.isFinite(threshold) && threshold > 0) return threshold;
+		return serverContextUsage?.threshold ?? null;
+	});
+	const contextUsage = $derived.by(() => {
+		if (session.history?.currentId) {
+			const messages = createMessagesList(session.history, session.history.currentId);
+			return estimateContextUsage(
+				messages,
+				($settings as any)?.system ?? '',
+				contextThreshold,
+				getUsageTokenCount
+			);
+		}
+		return contextCompactionEnabled ? serverContextUsage : null;
+	});
+	const webSearchActive = $derived.by(() => {
+		const currentModels = session.atSelectedModel?.id
+			? [session.atSelectedModel.id]
+			: session.selectedModels;
+		const allModelsSupportWebSearch =
+			currentModels.filter(
+				(modelId) =>
+					($models.find((m) => m.id === modelId)?.info?.meta?.capabilities as any)?.web_search ??
+					true
+			).length === currentModels.length;
+
+		return Boolean(
+			$config?.features?.enable_web_search &&
+				($user?.role === 'admin' || $user?.permissions?.features?.web_search) &&
+				(session.webSearchEnabled ||
+					(allModelsSupportWebSearch && ($settings?.webSearch ?? false) === 'always'))
+		);
+	});
+	const toolApprovalMode = $derived(
+		((session.params as any)?.tool_approval_mode ??
+			($settings?.params as any)?.tool_approval_mode) === 'ask'
+			? 'ask'
+			: 'full'
+	);
+	const orderedMessagesNewestFirst = $derived(
+		session.history?.messages
+			? (session.history.currentId
+					? createMessagesList(session.history, session.history.currentId)
+					: Object.values(session.history.messages)
+				)
+					.slice()
+					.reverse()
+			: []
+	);
+	const pendingAskUser = $derived(
+		findPendingAskUser(
+			session.history?.messages
+				? session.history.currentId
+					? createMessagesList(session.history, session.history.currentId)
+					: Object.values(session.history.messages)
+				: null,
+			$user?.id,
+			chat?.user_id
+		)
+	);
+	const savedAskUserPrompt = $derived(
+		buildSavedAskUserPrompt(
+			pendingAskUser,
+			(messageId, callId, answers) => void answerPendingAskUser(messageId, callId, answers, false),
+			(messageId, callId) => void rejectPendingAskUser(messageId, callId)
+		)
+	);
+	const socketAskUserPrompt = $derived(
+		buildSocketAskUserPrompt(browserInteraction, resolveBrowserInteraction)
+	);
+	const pendingSavedToolApprovalDetails = $derived(
+		$chatId && !isTemporaryChatId($chatId)
+			? findPendingToolApprovalDetails(orderedMessagesNewestFirst, $user?.id, chat?.user_id)
+			: null
+	);
+	const activeHitlConfirmation = $derived(
+		selectActiveHitlConfirmation({
+			pendingSavedToolApprovalDetails,
+			resolvingSavedToolCallId,
+			browserInteraction,
+			browserInteractions,
+			genericConfirmQueue,
+			enableToolPermissions: Boolean($config?.features?.enable_tool_permissions),
+			translate: (key) => $i18n.t(key),
+			resolveSavedToolApproval: (mId, cId, action, reason) =>
+				resolveSavedToolApproval(mId, cId, action, reason),
+			approveAlwaysInThisChat: (target) => approveAlwaysInThisChat(target),
+			resolveBrowserInteraction,
+			resolveGenericConfirm: (entry, value) => genericConfirmController.resolve(entry, value)
+		})
+	);
+	const liveStatus = $derived.by(() => {
+		if (loading || !session.history.currentId) return '';
+		if (
+			Object.values(session.history.messages).some(
+				(message) => message.role === 'assistant' && message.done === false
+			)
+		) {
+			return $i18n.t('Generating...');
+		}
+		return $i18n.t('Response complete');
+	});
+	const composerHostMode = $derived<'active' | 'embedded-empty' | 'placeholder'>(
+		($settings?.landingPageMode === 'chat' && !$selectedFolder) ||
+			createMessagesList(session.history, session.history.currentId).length > 0
+			? 'active'
+			: embedded
+				? 'embedded-empty'
+				: 'placeholder'
+	);
+
+	const normalizeSelectedModels = (modelIds: string[] = []) =>
+		normalizeChatSelectedModels(
 			$models,
 			modelIds,
 			$settings?.models,
-			$config?.default_models?.split(',')
+			$config?.default_models
 		);
-		return selected.length ? selected : [''];
-	};
 
-	$: {
-		const modelSearchParam =
-			$page.url.searchParams.get('models') || $page.url.searchParams.get('model');
-
-		if (
-			chatIdProp === '' &&
-			$models.length > 0 &&
-			!selectedModels?.some((modelId) => modelId) &&
-			!modelSearchParam
-		) {
-			const fallbackModels = normalizeSelectedModels(selectedModels);
-			if (!equal(fallbackModels, selectedModels)) {
-				selectedModels = fallbackModels;
-				if (!loading && !modelDefaults) setDefaults();
-			}
-		}
-	}
-
-	$: contextCompactionEnabled = Boolean($config?.features?.enable_context_compaction);
-
-	const getContextThreshold = (
-		modelId: string | undefined,
-		models: Model[],
-		params: { compact_token_threshold?: unknown }
-	) => {
-		const model = models.find((item) => item.id === modelId);
-		const threshold = Number(
-			model?.info?.params?.compact_token_threshold ?? params?.compact_token_threshold
-		);
-		return Number.isFinite(threshold) && threshold > 0 ? threshold : null;
-	};
-
-	const getContextUsage = (
-		chatHistory: typeof history,
-		system: string,
-		threshold: number | null
-	) => {
-		if (!chatHistory?.currentId) {
-			return null;
-		}
-
-		const messages = createMessagesList(chatHistory, chatHistory.currentId);
-		return estimateContextUsage(messages, system, threshold, getUsageTokenCount);
-	};
-
-	$: contextThreshold = contextCompactionEnabled
-		? (getContextThreshold(
-				atSelectedModel?.id ?? selectedModels.find((id) => id),
-				$models,
-				params
-			) ??
-			serverContextUsage?.threshold ??
-			null)
-		: null;
-	$: contextUsage =
-		getContextUsage(history, $settings?.system ?? '', contextThreshold) ??
-		(contextCompactionEnabled ? serverContextUsage : null);
-	$: embeddedHeaderTitle = embeddedTitle || $chatTitle || $i18n.t('Chat');
-
-	let selectedToolIds: string[] = [];
-	let autoEnabledDriveMcpForChatId = '';
 	const getChatDriveWorkspaceToolIds = (): string[] => {
-		if (!($tools?.length ?? 0) || !hasDriveFileAttachment(chatFiles, history?.messages)) {
+		if (!($tools?.length ?? 0) || !hasDriveFileAttachment(session.chatFiles, session.history?.messages)) {
 			return [];
 		}
 		return workspaceToolIds($tools, [
-			...chatFiles,
-			...Object.values(history?.messages ?? {}).flatMap((message: any) => message.files ?? [])
+			...session.chatFiles,
+			...Object.values(session.history?.messages ?? {}).flatMap(
+				(message: any) => message.files ?? []
+			)
 		]);
 	};
-	$: if (
-		!settingDefaults &&
-		$chatId &&
-		autoEnabledDriveMcpForChatId !== $chatId &&
-		($tools?.length ?? 0) > 0 &&
-		hasDriveFileAttachment(chatFiles, history?.messages)
-	) {
-		const driveMcpToolIds = getChatDriveWorkspaceToolIds();
-		if (driveMcpToolIds.length > 0) {
-			const missingDriveTools = driveMcpToolIds.filter((id) => !selectedToolIds.includes(id));
-			if (missingDriveTools.length > 0) {
-				selectedToolIds = [...selectedToolIds, ...missingDriveTools];
-			}
-			autoEnabledDriveMcpForChatId = $chatId;
-		}
-	}
-	let selectedSkillIds: string[] = [];
+
 	const restoreOAuthSelection = () => {
 		const pending = sessionStorage.getItem('pendingOAuthToolId');
 		if (!pending) return;
-		selectedToolIds = restoredOAuthToolIds(selectedToolIds, pending, $tools ?? []);
+		session.selectedToolIds = restoredOAuthToolIds(session.selectedToolIds, pending, $tools ?? []);
 		sessionStorage.removeItem('pendingOAuthToolId');
 		sessionStorage.removeItem('oauthRedirectInProgressToolId');
 	};
-	let pendingOAuthTools: {
-		id: string;
-		name: string;
-		serverId: string;
-		authType: string | null;
-	}[] = [];
-
-	let webSearchEnabled = false;
-	let codeInterpreterEnabled = false;
-	let webSearchActive = false;
-	let showWebSearchConfirm = false;
-	let pendingWebSearchPrompt: string | null = null;
-	let webSearchConfirmed = false;
-
-	// Before webSearchActive, so it sees the new defaults in the same update
-	$: if (!loading && modelDefaults && !equal(selectedModelIds, defaultsModelIds)) {
-		setDefaults(true);
-	}
-
-	$: {
-		const currentModels = atSelectedModel?.id ? [atSelectedModel.id] : selectedModels;
-		const allModelsSupportWebSearch =
-			currentModels.filter(
-				(model) => $models.find((m) => m.id === model)?.info?.meta?.capabilities?.web_search ?? true
-			).length === currentModels.length;
-
-		webSearchActive = Boolean(
-			$config?.features?.enable_web_search &&
-			($user?.role === 'admin' || $user?.permissions?.features?.web_search) &&
-			(webSearchEnabled ||
-				(allModelsSupportWebSearch && ($settings?.webSearch ?? false) === 'always'))
-		);
-	}
 
 	const openWebSearchConfirm = () => {
 		window.setTimeout(() => {
@@ -481,7 +496,7 @@
 
 	const handleWebSearchToggle = (enabled: boolean) => {
 		if (enabled && $config?.features?.enable_web_search_confirmation && !webSearchConfirmed) {
-			webSearchEnabled = false;
+			session.webSearchEnabled = false;
 			pendingWebSearchPrompt = null;
 			openWebSearchConfirm();
 		}
@@ -493,133 +508,28 @@
 		showWebSearchConfirm = false;
 	};
 
-	$: if (!webSearchActive) {
-		resetWebSearchConfirmation();
-	}
-
-	let showCommands = false;
-
-	let generating = false;
-	let dragged = false;
-	let generationController = null;
-	const contextCompactions = writable<Record<string, 'in_progress' | { error: string }>>({});
-	setContext('contextCompactions', contextCompactions);
-	let compactionChatId = '';
-	$: if (compactionChatId !== $chatId) {
-		contextCompactions.set({});
-		compactionChatId = $chatId;
-	}
-
-	const a2uiRegistry = createA2UISurfaceRegistry();
-	let showA2UIModal = false;
-	let expandedEmbeddedA2UI: { surfaceId: string; title?: string } | null = null;
-	let a2uiChatId = '';
-	let lastA2UIEmbedSignature = '';
-
-	const resetA2UISurfaces = () => {
-		a2uiRegistry.reset();
-		lastA2UIEmbedSignature = '';
-		showA2UIModal = false;
-		expandedEmbeddedA2UI = null;
-	};
-
-	const clearExpandedA2UIForChat = (targetChatId: string | null | undefined) => {
-		const current = get(expandedA2UISurface);
-		if (current && (current.chatId ?? '') === (targetChatId ?? '')) {
-			expandedA2UISurface.set(null);
-		}
-	};
-
-	$: if (a2uiChatId !== $chatId) {
-		const previousChatId = a2uiChatId;
-		a2uiChatId = $chatId;
-		if (previousChatId && previousChatId !== $chatId) {
-			resetA2UISurfaces();
-			clearExpandedA2UIForChat(previousChatId);
-		}
-	}
-
-	const extractChronologicalA2UIPayloads = (
-		chatHistory: { currentId: string | null; messages: Record<string, any> } | null | undefined
-	): Array<{ surfaceId?: string; messages: unknown[] }> => {
-		if (!chatHistory?.messages || !chatHistory.currentId) return [];
-		const branchMessages = createMessagesList(chatHistory, chatHistory.currentId);
-		const payloads: Array<{ surfaceId?: string; messages: unknown[] }> = [];
-		for (const msg of branchMessages) {
-			const output = Array.isArray(msg?.output) ? msg.output : [];
-			for (const item of output) {
-				const rawEmbeds = item?.embeds;
-				if (!rawEmbeds) continue;
-				const embedList = Array.isArray(rawEmbeds) ? rawEmbeds : [rawEmbeds];
-				for (const embed of embedList) {
-					if (embed && typeof embed === 'object' && embed.type === 'a2ui') {
-						const embedMessages = Array.isArray(embed.messages)
-							? embed.messages
-							: embed.messages
-								? [embed.messages]
-								: [];
-						if (embedMessages.length > 0) {
-							payloads.push({
-								surfaceId:
-									typeof embed.surfaceId === 'string'
-										? embed.surfaceId
-										: typeof embed.surface_id === 'string'
-											? embed.surface_id
-											: undefined,
-								messages: embedMessages
-							});
-						}
-					}
-				}
-			}
-		}
-		return payloads;
-	};
-
-	const handleA2UIAction = async (event: A2UIUserActionEvent) => {
-		if (isShared && chat?.chat?.share_mode !== 'continue') return;
-		if (isForbiddenA2UIAction(event.name)) {
-			toast.error($i18n.t('This action cannot be triggered from an interactive card.'));
-			return;
-		}
-		const formattedText = formatA2UIActionMessage(event).trim();
-		if (!formattedText) return;
-
-		const _selectedModels = selectedModels.map((modelId) =>
-			$models.map((m) => m.id).includes(modelId) ? modelId : ''
-		);
-		if (!equal(selectedModels, _selectedModels)) {
-			selectedModels = _selectedModels;
-		}
-		if (selectedModels.length === 0 || selectedModels.includes('')) {
-			toast.error($i18n.t('Model not selected'));
-			return;
-		}
-
-		const lastMessage = history.currentId ? history.messages[history.currentId] : null;
-		const assistantGenerating = Boolean(
-			lastMessage && lastMessage.role === 'assistant' && !lastMessage.done
-		);
-		const messageQueueEnabled = $settings?.enableMessageQueue ?? true;
-
-		if (assistantGenerating && messageQueueEnabled && $chatId) {
+	const handleA2UIAction = createA2UIActionHandler({
+		isReadOnly: () => Boolean(isShared && chat?.chat?.share_mode !== 'continue'),
+		getSelectedModels: () => session.selectedModels,
+		setSelectedModels: (next) => {
+			session.selectedModels = next;
+		},
+		getAvailableModelIds: () => $models.map((m) => m.id),
+		getHistory: () => session.history,
+		isMessageQueueEnabled: () => $settings?.enableMessageQueue ?? true,
+		getChatId: () => $chatId,
+		enqueueMessage: (targetChatId, text) => {
 			chatRequestQueues.update((q) => ({
 				...q,
-				[$chatId]: [
-					...(q[$chatId] ?? []),
-					{ id: uuidv4(), prompt: formattedText, files: [] }
-				]
+				[targetChatId]: [...(q[targetChatId] ?? []), { id: uuidv4(), prompt: text, files: [] }]
 			}));
-			return;
-		}
-
-		if (assistantGenerating) {
-			await stopResponse();
-			await tick();
-		}
-
-		await submitPrompt(formattedText, []);
-	};
+		},
+		stopResponse: () => stopResponse(),
+		waitForRender: tick,
+		submitPrompt: (text, submittedFiles) => submitPrompt(text, submittedFiles),
+		showError: (message) => toast.error(message),
+		translate: (key) => $i18n.t(key)
+	});
 
 	setContext<A2UIContextValue>(A2UI_CONTEXT_KEY, {
 		get chatId() {
@@ -635,28 +545,11 @@
 				expandedEmbeddedA2UI = { surfaceId, title };
 				showA2UIModal = true;
 			} else {
-				expandedA2UISurface.set({
-					chatId: $chatId ?? '',
-					surfaceId,
-					title
-				});
+				expandedA2UISurface.set({ chatId: $chatId ?? '', surfaceId, title });
 				showTabs.set(true);
 			}
 		}
 	});
-
-	let chat: any = null;
-	let tags = [];
-
-	// Non-owners may reply when the sharing mode allows it, but cannot save chat edits.
-	$: isShared = chat != null && chat.user_id !== $user?.id;
-	$: canClone = isShared && ($user?.role === 'admin' || ($user?.permissions?.chat?.import ?? true));
-	$: sideChatAllowed =
-		$user?.role === 'admin' ||
-		($user?.role === 'user' &&
-			($user.permissions?.chat?.temporary ?? true) &&
-			($user.permissions?.chat?.side_chat ?? false));
-	let cloning = false;
 
 	const cloneSharedChat = async () => {
 		if (!canClone || cloning) return;
@@ -668,7 +561,7 @@
 						...chat.chat,
 						title: $i18n.t('Clone of {{TITLE}}', { TITLE: chat.title }),
 						originalChatId: chat.id,
-						branchPointMessageId: history.currentId
+						branchPointMessageId: session.history.currentId
 					}
 				}
 			]);
@@ -676,98 +569,40 @@
 				await goto(`/c/${copy.id}`);
 				await refreshChatList(localStorage.token);
 			}
-		} catch (error) {
-			toast.error(`${error}`);
+		} catch (err) {
+			toast.error(`${err}`);
 		} finally {
 			cloning = false;
 		}
 	};
 
-	let chatOwner = null;
-
-	const resolveChatOwner = async (userId) => {
-		if (chatOwner?.id === userId) {
-			return;
-		}
-
-		chatOwner = await getUserInfoById(localStorage.token, userId).catch((error) => {
-			console.error(error);
+	const resolveChatOwner = async (userId: string) => {
+		if (chatOwner?.id === userId) return;
+		chatOwner = await getUserInfoById(localStorage.token, userId).catch((err) => {
+			console.error(err);
 			return null;
 		});
 	};
 
-	$: if (isShared && chat?.user_id) {
-		void resolveChatOwner(chat.user_id);
-	} else {
-		chatOwner = null;
-	}
-
-	const chatTaskLifecycle = createChatTaskLifecycle<any>();
-	let chatTaskState = chatTaskLifecycle.state;
-	let chatTasks = chatTaskState.tasks;
-	$: chatTasks = chatTaskState.tasks;
-	const unsubscribeChatTaskLifecycle = chatTaskLifecycle.subscribe((state) => {
-		chatTaskState = state;
-	});
-	onDestroy(unsubscribeChatTaskLifecycle);
-
-	let history: { currentId: string | null; messages: Record<string, any> } = {
-		messages: {},
-		currentId: null
+	const onToolCallResolved = (res: any) => {
+		const newTaskIds = res?.task_ids ?? (res?.task_id ? [res.task_id] : []);
+		if (newTaskIds.length > 0) {
+			chatTaskLifecycle.appendTaskIds(newTaskIds);
+		}
 	};
-
-	let taskIds = chatTaskState.taskIds;
-	$: taskIds = chatTaskState.taskIds;
-	let liveStatus = '';
-
-	$: if (loading || !history.currentId) {
-		liveStatus = '';
-	} else if (
-		Object.values(history.messages).some(
-			(message) => message.role === 'assistant' && message.done === false
-		)
-	) {
-		liveStatus = $i18n.t('Generating...');
-	} else if (liveStatus) {
-		liveStatus = $i18n.t('Response complete');
-	}
-
-	// Chat Input
-	let prompt = '';
-	let chatFiles = [];
-	let files: any[] = [];
-	let params = {};
-	let chatVariables = {};
-	let showChatVariablesModal = false;
-	let loadedChatIdProp = '';
-	let currentDraftKey = '';
-
-	// Chat parameters own the approval mode; chats without an override use the user default.
-	$: toolApprovalMode =
-		(params?.tool_approval_mode ?? $settings?.params?.tool_approval_mode) === 'ask'
-			? 'ask'
-			: 'full';
 
 	const handleToolApprovalModeChange = createToolApprovalModeHandler({
 		setMode: (tool_approval_mode) => {
 			browserApprovalMode = tool_approval_mode;
-			params = {
-				...params,
-				tool_approval_mode
-			};
+			session.params = { ...session.params, tool_approval_mode };
 			settings.set({
 				...$settings,
-				params: {
-					...($settings?.params ?? {}),
-					tool_approval_mode
-				}
+				params: { ...($settings?.params ?? {}), tool_approval_mode }
 			});
 		},
 		persistChatMode: (tool_approval_mode) => saveParam('tool_approval_mode', tool_approval_mode),
 		persistUserSettings: () =>
-			updateUserSettings(localStorage.token, {
-				ui: { params: $settings.params }
-			}),
+			updateUserSettings(localStorage.token, { ui: { params: $settings.params } }),
 		onSettingsError: (err) => console.error('[tool permissions settings]', err),
 		onEnableFullMode: async () => {
 			if (isTemporaryChatId($chatId)) {
@@ -782,7 +617,7 @@
 				return;
 			}
 			const pendingToolApproval = findPendingToolApproval(
-				[...Object.values(history?.messages ?? {})].reverse(),
+				[...Object.values(session.history?.messages ?? {})].reverse(),
 				$user?.id,
 				chat?.user_id
 			);
@@ -793,8 +628,8 @@
 				pendingToolApproval.message.id,
 				pendingToolApproval.callId,
 				'approve'
-			).catch(async (error) => {
-				toast.error(`${error}`);
+			).catch(async (err) => {
+				toast.error(`${err}`);
 				await loadChat();
 				return null;
 			});
@@ -802,112 +637,41 @@
 		}
 	});
 
-	const answerPendingAskUser = async (messageId, callId, answers, timedOut = false) => {
-		if (!$chatId || !messageId || !callId) {
-			return;
-		}
-
+	const answerPendingAskUser = async (
+		messageId: string,
+		callId: string,
+		answers: Record<string, any>,
+		timedOut = false
+	) => {
+		if (!$chatId || !messageId || !callId) return;
 		const res = await resolveChatMessageToolCall(
 			localStorage.token,
 			$chatId,
 			messageId,
 			callId,
 			'answer',
-			{
-				answers,
-				timed_out: timedOut
-			}
-		).catch(async (error) => {
-			toast.error(`${error}`);
+			{ answers, timed_out: timedOut }
+		).catch(async (err) => {
+			toast.error(`${err}`);
 			await loadChat();
 		});
 		onToolCallResolved(res);
 	};
 
-	const rejectPendingAskUser = async (messageId, callId) => {
-		if (!$chatId || !messageId || !callId) {
-			return;
-		}
-
+	const rejectPendingAskUser = async (messageId: string, callId: string) => {
+		if (!$chatId || !messageId || !callId) return;
 		const res = await resolveChatMessageToolCall(
 			localStorage.token,
 			$chatId,
 			messageId,
 			callId,
 			'reject'
-		).catch(async (error) => {
-			toast.error(`${error}`);
+		).catch(async (err) => {
+			toast.error(`${err}`);
 			await loadChat();
 		});
 		onToolCallResolved(res);
 	};
-
-	$: pendingAskUser = findPendingAskUser(
-		history?.messages
-			? history.currentId
-				? createMessagesList(history, history.currentId)
-				: Object.values(history.messages)
-			: null,
-		$user?.id,
-		chat?.user_id
-	);
-	$: savedAskUserPrompt = pendingAskUser
-		? {
-				show: true,
-				questions: Array.isArray(pendingAskUser.args?.questions)
-					? pendingAskUser.args.questions
-					: [],
-				allowOther: pendingAskUser.args?.allow_other !== false,
-				timeoutMs: null,
-				onConfirm: (value) => {
-					void answerPendingAskUser(
-						pendingAskUser.message.id,
-						pendingAskUser.call.call_id || pendingAskUser.call.id,
-						value?.answers ?? {},
-						false
-					);
-				},
-				onCancel: () => {
-					void rejectPendingAskUser(
-						pendingAskUser.message.id,
-						pendingAskUser.call.call_id || pendingAskUser.call.id
-					);
-				}
-			}
-		: null;
-
-	$: socketAskUserPrompt = ((interaction: BrowserInteraction | undefined) => ({
-		id: interaction?.id,
-		show: interaction?.type === 'request:user_input',
-		questions: interaction?.data?.questions ?? [],
-		allowOther: interaction?.data?.allow_other ?? true,
-		timeoutMs: interaction?.data?.timeout_ms ?? null,
-		onConfirm: (value: any) => interaction && resolveBrowserInteraction(interaction, value),
-		onCancel: () =>
-			interaction &&
-			resolveBrowserInteraction(interaction, {
-				status: 'cancelled',
-				answers: {}
-			})
-	}))(browserInteraction);
-
-	$: {
-		const payloads = extractChronologicalA2UIPayloads(history);
-		let signature = '';
-		if (payloads.length > 0) {
-			try {
-				signature = JSON.stringify(payloads);
-			} catch {
-				signature = String(payloads.length);
-			}
-		}
-		if (signature !== lastA2UIEmbedSignature) {
-			lastA2UIEmbedSignature = signature;
-			a2uiRegistry.reconcileFromMessagePayloads(payloads);
-		}
-	}
-
-	let resolvingSavedToolCallId: string | null = null;
 
 	const resolveSavedToolApproval = async (
 		messageId: string,
@@ -926,42 +690,32 @@
 				action,
 				{},
 				reason
-			).catch(async (error) => {
-				toast.error(`${error}`);
+			).catch(async (err) => {
+				toast.error(`${err}`);
 				await loadChat();
 				return null;
 			});
-			if (res) {
-				onToolCallResolved(res);
-			}
+			if (res) onToolCallResolved(res);
 		} finally {
-			if (resolvingSavedToolCallId === callId) {
-				resolvingSavedToolCallId = null;
-			}
+			if (resolvingSavedToolCallId === callId) resolvingSavedToolCallId = null;
 		}
 	};
 
 	const approveAlwaysInThisChat = async (
 		target:
 			| { source: 'saved'; messageId: string; callId: string }
-			| { source: 'socket'; interaction: BrowserInteraction }
+			| { source: 'socket'; interaction: ChatInteraction }
 	) => {
 		browserApprovalMode = 'full';
-		params = {
-			...params,
-			tool_approval_mode: 'full'
-		};
-		// Persist ONLY to the current chat — never call updateUserSettings here.
+		session.params = { ...session.params, tool_approval_mode: 'full' };
 		if (!isShared && $chatId && !$temporaryChatEnabled && !isTemporaryChatId($chatId)) {
 			await saveParam('tool_approval_mode', 'full');
 		}
-
 		if (target.source === 'saved') {
 			await resolveSavedToolApproval(target.messageId, target.callId, 'approve');
 		} else {
 			resolveBrowserInteraction(target.interaction, true);
 		}
-
 		for (const interaction of [...browserInteractions]) {
 			const tc = interaction.data?.tool_call;
 			if (tc && !isMandatoryConfirmToolCall(tc)) {
@@ -970,252 +724,35 @@
 		}
 	};
 
-	$: orderedMessagesNewestFirst = history?.messages
-		? (history.currentId
-				? createMessagesList(history, history.currentId)
-				: Object.values(history.messages)
-			).slice().reverse()
-		: [];
-
-	$: pendingSavedToolApprovalDetails =
-		$chatId && !isTemporaryChatId($chatId)
-			? findPendingToolApprovalDetails(orderedMessagesNewestFirst, $user?.id, chat?.user_id)
-			: null;
-
-	$: activeHitlConfirmation = ((): HITLConfirmationItem | null => {
-		// Priority 1: Persisted saved-chat pending tool call
-		if (pendingSavedToolApprovalDetails) {
-			const details = pendingSavedToolApprovalDetails;
-			const toolName = String(details.item?.name ?? 'tool');
-			const rawArgs = details.item?.arguments;
-			return {
-				id: `saved:${details.message.id}:${details.callId}`,
-				kind: 'tool_approval',
-				source: 'saved',
-				callId: details.callId,
-				messageId: details.message.id,
-				toolName,
-				displayName: formatHitlToolName(toolName),
-				rawArguments: rawArgs,
-				argSummaryRows: summarizeToolArguments(toolName, rawArgs),
-				workspaceBatchPreview: details.item?.workspace_batch_preview ?? null,
-				allowChatWideApproval:
-					!details.mandatoryConfirm && Boolean($config?.features?.enable_tool_permissions),
-				queueIndex: 0,
-				queueTotal: details.queueTotal,
-				resolving: resolvingSavedToolCallId === details.callId,
-				onAllowOnce: () => resolveSavedToolApproval(details.message.id, details.callId, 'approve'),
-				onAllowAlwaysInChat: () =>
-					approveAlwaysInThisChat({
-						source: 'saved',
-						messageId: details.message.id,
-						callId: details.callId
-					}),
-				onDeny: (reason?: string) =>
-					resolveSavedToolApproval(details.message.id, details.callId, 'reject', reason)
-			};
-		}
-
-		// Priority 2: Socket browserInteraction tool_call
-		if (browserInteraction?.data?.tool_call) {
-			const interaction = browserInteraction;
-			const tc = interaction.data.tool_call;
-			const toolName = String(tc?.name ?? 'tool');
-			const isMandatory = isMandatoryConfirmToolCall(tc);
-			const socketQueueTotal = Math.max(
-				1,
-				browserInteractions.filter((item) => Boolean(item?.data?.tool_call)).length
-			);
-			return {
-				id: `socket:${interaction.id}`,
-				kind: 'tool_approval',
-				source: 'socket',
-				callId: String(tc?.call_id ?? tc?.id ?? interaction.id),
-				messageId: interaction.messageId,
-				toolName,
-				displayName: formatHitlToolName(toolName),
-				rawArguments: tc?.arguments,
-				argSummaryRows: summarizeToolArguments(toolName, tc?.arguments),
-				workspaceBatchPreview: tc?.workspace_batch_preview ?? null,
-				allowChatWideApproval:
-					!isMandatory && Boolean($config?.features?.enable_tool_permissions),
-				queueIndex: 0,
-				queueTotal: socketQueueTotal,
-				onAllowOnce: () => resolveBrowserInteraction(interaction, true),
-				onAllowAlwaysInChat: () =>
-					approveAlwaysInThisChat({
-						source: 'socket',
-						interaction
-					}),
-				onDeny: (reason?: string) =>
-					resolveBrowserInteraction(
-						interaction,
-						reason ? { approved: false, reason } : false
-					)
-			};
-		}
-
-		// Priority 3: Head of genericConfirmQueue (confirmation / input)
-		const head = genericConfirmQueue[0];
-		if (head) {
-			if (head.kind === 'confirmation') {
-				return {
-					id: `confirm:${head.id}`,
-					kind: 'confirmation',
-					title: head.title || $i18n.t('Confirm'),
-					message: head.message ?? '',
-					queueIndex: 0,
-					queueTotal: genericConfirmQueue.length,
-					onConfirm: () => resolveGenericConfirm(head, true),
-					onCancel: () => resolveGenericConfirm(head, false)
-				};
-			}
-			return {
-				id: `input:${head.id}`,
-				kind: 'input',
-				title: head.title || $i18n.t('Input'),
-				message: head.message ?? '',
-				placeholder: head.placeholder ?? '',
-				value: head.value ?? '',
-				inputType: head.inputType ?? '',
-				options: head.options,
-				queueIndex: 0,
-				queueTotal: genericConfirmQueue.length,
-				onConfirm: (value: string) => resolveGenericConfirm(head, value),
-				onCancel: () => resolveGenericConfirm(head, false)
-			};
-		}
-
-		return null;
-	})();
-
-	const mergeChatVariableSchemas = (modelIds = [], availableModels = []) => {
-		const byKey: Record<string, any> = {};
-		const conflicts: any[] = [];
-
-		for (const modelId of modelIds.filter(Boolean)) {
-			const fields =
-				availableModels.find((model) => model.id === modelId)?.info?.meta?.chat_variables_schema
-					?.fields ?? [];
-			for (const rawField of fields) {
-				const field = {
-					...rawField,
-					type: rawField?.type ?? 'text',
-					required: Boolean(rawField?.required)
-				};
-				if (!field?.key) continue;
-				const { required, ...shape } = field;
-
-				const existing = byKey[field.key];
-				if (!existing) {
-					byKey[field.key] = {
-						field,
-						modelIds: [modelId],
-						shape
-					};
-					continue;
-				}
-
-				if (!equal(existing.shape, shape)) {
-					conflicts.push({
-						key: field.key,
-						modelIds: [...existing.modelIds, modelId]
-					});
-					continue;
-				}
-
-				existing.field = {
-					...existing.field,
-					required: existing.field.required || field.required
-				};
-				existing.modelIds.push(modelId);
-			}
-		}
-
-		return {
-			fields: Object.values(byKey).map((item: any) => item.field),
-			conflicts
-		};
-	};
-
-	const hasValue = (value) => value !== undefined && value !== null && value !== '';
-
-	const getChatVariablesForm = (modelIds = [], values = {}, availableModels = []) => {
-		const { fields, conflicts } = mergeChatVariableSchemas(modelIds, availableModels);
-		const empty =
-			fields.length > 0 &&
-			fields.every((field) => !hasValue(values?.[field.key]) && !hasValue(field.default));
-		const missing = fields.some(
-			(field) => field.required && !hasValue(values?.[field.key]) && !hasValue(field.default)
-		);
-		const variables = fields.reduce(
-			(acc, field) => {
-				const { key, ...inputField } = field;
-				acc[key] = {
-					...inputField,
-					default: hasValue(values?.[key]) ? values[key] : inputField.default
-				};
-				return acc;
-			},
-			{} as Record<string, any>
-		);
-
-		return { conflicts, empty, missing, variables };
-	};
-
-	const saveChatVariables = async (values) => {
-		chatVariables = { ...chatVariables, ...values };
+	const saveChatVariables = async (values: Record<string, any>) => {
+		session.chatVariables = { ...session.chatVariables, ...values };
 		if (isShared) return;
-
 		if ($chatId && !$temporaryChatEnabled && !isTemporaryChatId($chatId)) {
-			const res = await updateChatById(localStorage.token, $chatId, {}, chatVariables).catch(
-				(err) => {
-					console.error('[chat variables save]', err);
-					toast.error($i18n.t('Failed to save chat variables'));
-					return null;
-				}
-			);
+			const res = await updateChatById(
+				localStorage.token,
+				$chatId,
+				{},
+				session.chatVariables
+			).catch((err) => {
+				console.error('[chat variables save]', err);
+				toast.error($i18n.t('Failed to save chat variables'));
+				return null;
+			});
 			if (res) chat = res;
 		}
 	};
 
-	const onToolCallResolved = (res) => {
-		const newTaskIds = res?.task_ids ?? (res?.task_id ? [res.task_id] : []);
-		if (newTaskIds.length > 0) {
-			chatTaskLifecycle.appendTaskIds(newTaskIds);
-		}
-	};
-
-	const mergeFiles = (current, incoming) => {
-		const seen = new Set();
-		return [...(incoming ?? []), ...(current ?? [])].filter((file) => {
-			const key = `${file?.type ?? ''}:${file?.id ?? file?.url ?? file?.name ?? ''}`;
-			if (seen.has(key)) return false;
-			seen.add(key);
-			return true;
-		});
-	};
-
 	const restoreChatInput = async (storageChatInput: string | null) => {
-		if (!storageChatInput || $temporaryChatEnabled) {
-			return false;
-		}
-
-		try {
-			const input = JSON.parse(storageChatInput);
-			prompt = input.prompt ?? '';
-			messageInput?.setText(prompt);
-			files = input.files ?? [];
-			selectedToolIds = input.selectedToolIds ?? [];
-			selectedSkillIds = input.selectedSkillIds ?? [];
-			webSearchEnabled = input.webSearchEnabled ?? false;
-			codeInterpreterEnabled = input.codeInterpreterEnabled ?? false;
-			// Ignore approval modes in older drafts. Restoring input must not overwrite chat
-			// parameters or invoke the change handler, which can save settings and approve tools.
-			return true;
-		} catch (e) {
-			return false;
-		}
+		const restored = parseRestoredChatInput(storageChatInput, Boolean($temporaryChatEnabled));
+		if (!restored) return false;
+		session.prompt = restored.prompt;
+		session.composer.setText(restored.prompt);
+		session.files = restored.files;
+		session.selectedToolIds = restored.selectedToolIds;
+		session.selectedSkillIds = restored.selectedSkillIds;
+		session.webSearchEnabled = restored.webSearchEnabled;
+		session.codeInterpreterEnabled = restored.codeInterpreterEnabled;
+		return true;
 	};
 
 	const withSelectedText = (text: string) => {
@@ -1228,6 +765,7 @@
 				: '')
 		);
 	};
+
 	const noteChatDebug = (message: string, data: Record<string, unknown> = {}) => {
 		if (!embedded) return;
 		console.info('[note-chat]', message, {
@@ -1238,29 +776,439 @@
 		});
 	};
 
-	$: if (chatIdProp && chatIdProp !== loadedChatIdProp) {
-		noteChatDebug('chatIdProp changed; loading linked chat', {
-			previousChatIdProp: loadedChatIdProp
-		});
-		loadedChatIdProp = chatIdProp;
-		navigateHandler();
-	}
-
-	$: if (embedded && embeddedDraftKey && embeddedDraftKey !== currentDraftKey) {
-		noteChatDebug('embedded draft requested', { embeddedDraftKey });
-		currentDraftKey = embeddedDraftKey;
-		initEmbeddedDraft();
-	}
-
-	let saveControlsTimer;
-	$: if (!loading && !$temporaryChatEnabled && $chatId && chatFiles) {
-		clearTimeout(saveControlsTimer);
-		saveControlsTimer = setTimeout(saveControls, 400);
-	}
-
 	const chatLoadLifecycle = createChatRequestLifecycle();
 	const startChatLoad = () => chatLoadLifecycle.start();
 	onDestroy(() => chatLoadLifecycle.abort());
+
+	const updateLastReadAt = (id: string) => {
+		$socket?.emit('events:chat', { chat_id: id, data: { type: 'last_read_at' } });
+	};
+
+	const clearContextCompaction = (messageId: string) => {
+		const next = { ...$contextCompactions };
+		delete next[messageId];
+		contextCompactions.set(next);
+	};
+
+	const handleContextCompactionStatus = (status: any, messageId: string) => {
+		if (status?.action !== 'context_compaction') return;
+		if (status.done && !status.error) {
+			clearContextCompaction(messageId);
+		} else {
+			$contextCompactions = {
+				...$contextCompactions,
+				[messageId]: status.error ? { error: $i18n.t('Context compaction failed') } : 'in_progress'
+			};
+		}
+	};
+
+	const typingPresence = createTypingPresenceController({
+		getSocket: () => $socket,
+		getJoinedChatId: () => joinedChatId,
+		getCurrentChatId: () => $chatId,
+		isReadOnly: () => Boolean(isShared && chat?.chat?.share_mode !== 'continue'),
+		getCurrentUserId: () => $user?.id,
+		onTypingUsersChange: (users) => {
+			typingUsers = users;
+		},
+		onLiveParticipantsChange: (users) => {
+			liveParticipants = users;
+		}
+	});
+
+	const mergeChatMessages = (
+		incoming: ChatHistory,
+		baseline: Record<string, any> | null = null
+	) => {
+		const result = mergeChatHistoryMessages(
+			session.history,
+			incoming,
+			{
+				generating,
+				taskIds,
+				currentUserId: $user?.id,
+				fallbackOwnerId: chat?.user_id
+			},
+			baseline
+		);
+		session.history = result.history;
+		if (result.followedIncoming) autoScrollToBottom();
+	};
+
+	const refreshChat = () => {
+		const id = $chatId;
+		if (!id || $temporaryChatEnabled) return Promise.resolve();
+		const connectionSocket = $socket;
+		const connectionId = connectionSocket?.id;
+		const signal = chatLoadLifecycle.signal;
+		if (
+			chatRefresh?.id === id &&
+			chatRefresh.connectionId === connectionId &&
+			chatRefresh.signal === signal
+		) {
+			return chatRefresh.promise;
+		}
+		const baseline = { ...session.history.messages };
+		const taskState = chatTaskState;
+		const wasGenerating = generating;
+		const isCurrent = () =>
+			$chatId === id &&
+			joinedChatId === id &&
+			!signal.aborted &&
+			$socket === connectionSocket &&
+			connectionSocket?.id === connectionId &&
+			connectionSocket?.connected;
+		const promise = (async () => {
+			try {
+				const pendingTaskIds = await getTaskIdsByChatId(localStorage.token, id, signal)
+					.then((result) => result?.task_ids ?? null)
+					.catch(() => null);
+				if (!isCurrent()) return;
+				const fresh = await getChatById(localStorage.token, id, signal);
+				if (!isCurrent() || !fresh) return;
+				chat = fresh;
+				const recovered = recoverChatSnapshot(
+					session.history,
+					fresh.chat.history,
+					baseline,
+					{
+						generating,
+						taskIds: chatTaskState.taskIds,
+						currentUserId: $user?.id,
+						fallbackOwnerId: fresh.user_id,
+						recoverActive: !wasGenerating && chatTaskState === taskState
+					},
+					pendingTaskIds
+				);
+				session.history = recovered.history;
+				if (recovered.taskIds !== undefined) chatTaskLifecycle.setTaskIds(recovered.taskIds);
+				autoScrollToBottom();
+				if (recovered.processQueue) {
+					await tick();
+					if (isCurrent() && !generating) await processNextInQueue(id);
+				}
+			} catch {
+				if (isCurrent()) {
+					typingPresence.clearPresence();
+					chat = null;
+					session.history = { messages: {}, currentId: null };
+					if (!embedded) await goto('/');
+				}
+			} finally {
+				if (chatRefresh?.promise === promise) chatRefresh = null;
+			}
+		})();
+		chatRefresh = { id, connectionId, signal, promise };
+		return promise;
+	};
+
+	const syncChatRoom = (activeSocket: typeof $socket, id: string, temporary: boolean) => {
+		syncChatRoomWithController(activeSocket, id, temporary, {
+			getJoinedChatId: () => joinedChatId,
+			setJoinedChatId: (value) => (joinedChatId = value),
+			getCurrentChatId: () => $chatId,
+			isTemporaryChatId,
+			clearTyping: typingPresence.clearTyping,
+			clearPresence: typingPresence.clearPresence,
+			refreshChat
+		});
+	};
+
+	const hasPendingAssistantLeaf = (messageId: string | null = null) =>
+		(messageId
+			? [session.history.messages[messageId]]
+			: Object.values(session.history.messages)
+		).some(
+			(message: any) =>
+				message?.role === 'assistant' && !message.done && (message.childrenIds?.length ?? 0) === 0
+		);
+
+	const chatEventHandler = async (event: any, cb: any) => {
+		if (isTemporaryChatId(event.chat_id) && event.chat_id !== $chatId) return;
+		if (event?.data?.type === 'chat:presence') {
+			typingPresence.handlePresenceEvent(event);
+			return;
+		}
+		console.log(event);
+		if (event.shared && event.user_id === $user?.id && event.data?.type !== 'chat:messages') return;
+		if (!$chatId && event.chat_id && session.history.messages[event.message_id]) {
+			chatId.set(event.chat_id);
+		}
+		if (
+			handleChatToolInteractionEvent(event, cb, {
+				currentChatId: $chatId,
+				approvalMode: browserApprovalMode,
+				isTemporaryChat: isTemporaryChatId,
+				queue: browserInteractionQueue,
+				createId: uuidv4,
+				onInteractionDone: (interactionId) => {
+					genericConfirmController.removeByInteractionId(interactionId);
+				}
+			})
+		) {
+			return;
+		}
+
+		if (event.chat_id === $chatId) {
+			await tick();
+			const type = event?.data?.type ?? null;
+			if (type === 'typing') {
+				typingPresence.handleTypingEvent(event);
+				return;
+			}
+			if (event.shared) {
+				if (type === 'chat:messages') {
+					typingPresence.removeTypingUser(event.user_id);
+					mergeChatMessages(event.data.data);
+					return;
+				}
+				if (type === 'chat:access' || type === 'chat:active') {
+					if (type === 'chat:access') typingPresence.clearTyping();
+					if (type === 'chat:access' || event.data.data?.active === false) await refreshChat();
+					return;
+				}
+				if (!session.history.messages[event.message_id]) await refreshChat();
+				if ($chatId !== event.chat_id) return;
+			}
+			if (type === 'chat:reload') {
+				await loadChat();
+				return;
+			}
+			if (type === 'chat:list') return;
+			if (type === 'ui/a2ui_surface') {
+				ingestA2UISurfaceEvent(a2uiRegistry, event?.data?.data ?? event?.data);
+				return;
+			}
+
+			let message = session.history.messages[event.message_id];
+			if (message) message = { ...message };
+
+			if (message || type === 'confirmation' || type === 'input') {
+				const data = event?.data?.data ?? null;
+				const reduced = reduceChatMessageEvent(message, type, data, {
+					temporaryChat: isTemporaryChatId(event.chat_id)
+				});
+				if (reduced.handled) {
+					message = reduced.message;
+					if (reduced.tasksUpdated) chatTaskLifecycle.setTasks(reduced.tasks);
+					if (reduced.scrollToEmbeds) {
+						await tick();
+						setTimeout(() => {
+							document
+								.getElementById(`${event.message_id}-embeds-container`)
+								?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+						}, 100);
+					}
+				} else if (type === 'context_compaction') {
+					if (
+						data?.checkpoint_message_id &&
+						session.history.messages[data.checkpoint_message_id]
+					) {
+						session.history.messages[data.checkpoint_message_id].contextSummary =
+							data.context_summary;
+					}
+					handleContextCompactionStatus(data, event.message_id);
+					autoScrollToBottom();
+				} else if (type === 'chat:active') {
+					if (!data?.active) {
+						chatTaskLifecycle.setTaskIds(null);
+						if ($chatId && !$temporaryChatEnabled && hasPendingAssistantLeaf(event?.message_id ?? null)) {
+							await loadChat();
+						}
+						if ($chatId && !$temporaryChatEnabled) updateLastReadAt($chatId);
+					}
+				} else if (type === 'chat:document-analysis') {
+					if (data?.analysis) {
+						message.meta = { ...(message.meta ?? {}), document_analysis: data.analysis };
+					}
+					if (typeof data?.content === 'string') message.content = data.content;
+					message.done = true;
+					session.history = {
+						...session.history,
+						messages: { ...session.history.messages, [event.message_id]: message }
+					};
+					autoScrollToBottom();
+				} else if (type === 'response:completion' || type === 'chat:completion') {
+					if (type === 'response:completion') {
+						responseCompletionEventHandler(data, message);
+					} else {
+						await chatCompletionEventHandler(data, message, event.chat_id, event.shared);
+					}
+					autoScrollToBottom();
+				} else if (type === 'chat:tasks:cancel') {
+					await handleChatTaskCancellation({
+						chatId: $chatId,
+						messageId: event.message_id,
+						shared: Boolean(event.shared),
+						currentMessageId: () => session.history.currentId,
+						message,
+						output: data?.output,
+						resolvePendingInteractions: (messageId) =>
+							browserInteractionQueue.resolveForMessage(messageId, {
+								status: 'cancelled',
+								answers: {}
+							}),
+						cancelBridge: () => {},
+						clearContextCompaction,
+						getParentChildren: (parentId) =>
+							(parentId && session.history.messages[parentId]?.childrenIds) ?? [],
+						markMessageDone: (messageId) => {
+							if (session.history.messages[messageId]) {
+								session.history.messages[messageId].done = true;
+							}
+						},
+						setTaskIds: (ids) => chatTaskLifecycle.setTaskIds(ids),
+						processNextInQueue: (id) => processNextInQueue(id)
+					});
+				} else if (type === 'chat:message:error') {
+					await handleChatMessageError({
+						chatId: event.chat_id,
+						messageId: event.message_id,
+						shared: Boolean(event.shared),
+						error: data.error,
+						message,
+						currentMessageId: () => session.history.currentId,
+						handleOpenAIError,
+						clearContextCompaction,
+						processNextInQueue: (id) => processNextInQueue(id)
+					});
+				} else if (type === 'chat:message:follow_ups') {
+					message.followUps = data.follow_ups;
+					if (shouldAutoScrollResponse()) void scrollToBottom('smooth');
+				} else if (type === 'chat:title') {
+					chatTitle.set(data);
+					if (embedded && $chatId) await onEmbeddedChatTitle?.($chatId, data);
+					await refreshChatList(localStorage.token);
+					return;
+				} else if (type === 'chat:tags') {
+					chat = await getChatById(localStorage.token, $chatId);
+					allTags.set(await getAllTags(localStorage.token));
+					return;
+				} else if (
+					type === 'chat:outlet' ||
+					type === 'chat:message:favorite' ||
+					type === 'source' ||
+					type === 'citation' ||
+					type === 'notification'
+				) {
+					const result = handleChatMessageAuxiliaryEvent(
+						type,
+						data,
+						message,
+						session.history.messages,
+						{
+							success: toast.success,
+							error: toast.error,
+							warning: toast.warning,
+							info: toast.info
+						}
+					);
+					if (result === 'history-patched') {
+						session.touchHistory();
+						return;
+					}
+				} else if (type === 'confirmation' || type === 'execute' || type === 'input') {
+					const dialogResult = handleChatInteractionDialogEvent(type, data, cb, {
+						showConfirmation: (callback, payload) => {
+							genericConfirmController.enqueue({
+								interactionId: payload?.interaction_id ?? null,
+								kind: 'confirmation',
+								title: payload?.title ?? $i18n.t('Confirm'),
+								message: payload?.message ?? '',
+								callback: callback ?? (() => {})
+							});
+						},
+						showInput: (callback, payload) => {
+							genericConfirmController.enqueue({
+								interactionId: payload?.interaction_id ?? null,
+								kind: 'input',
+								title: payload?.title ?? $i18n.t('Input'),
+								message: payload?.message ?? '',
+								placeholder: payload?.placeholder ?? '',
+								value: payload?.value ?? '',
+								inputType: payload?.input?.type ?? payload?.type ?? '',
+								options: normalizeGenericInputOptions(
+									payload?.input?.options ?? payload?.options
+								),
+								callback: callback ?? (() => {})
+							});
+						},
+						executeCode: async (code) => {
+							const asyncFunction = new Function(`return (async () => { ${code} })()`);
+							return await asyncFunction();
+						},
+						logExecutionError: (err) => console.error('Error executing code:', err)
+					});
+					if (dialogResult instanceof Promise) await dialogResult;
+				} else {
+					console.log('Unknown message type', data);
+				}
+
+				if (message) {
+					session.history.messages[event.message_id] = message;
+					session.touchHistory();
+				}
+			}
+		}
+	};
+
+	const onMessageHandler = createWindowPromptMessageHandler({
+		getOrigin: () => window.location.origin,
+		isOwnEmbed: isEmbedWindow,
+		allowSandboxSameOrigin: () => Boolean($settings?.iframeSandboxAllowSameOrigin ?? false),
+		getCurrentPrompt: () => session.prompt,
+		submitPrompt: (text) => submitHandler(text),
+		setComposerTextAndFocus: (text) => {
+			void session.composer.setTextHandler(text);
+			session.composer.focus({ preventScroll: true });
+		},
+		hasChatInputElement: () => Boolean(document.getElementById('chat-input')),
+		confirmEmbedPrompt: (embedPrompt, onConfirm) => {
+			genericConfirmController.enqueue({
+				interactionId: null,
+				kind: 'confirmation',
+				title: $i18n.t('Confirm Prompt from Embed'),
+				message: embedPrompt,
+				callback: async (confirmed: boolean) => {
+					if (confirmed) await onConfirm();
+				}
+			});
+		},
+		waitForRender: tick
+	});
+
+	const handleSocketConnect = async () => {
+		typingPresence.clearTyping();
+		if (!$chatId || !$socket?.id) return;
+		if (isTemporaryChatId($chatId)) {
+			const id = $chatId;
+			const taskTicket = chatTaskLifecycle.begin(id);
+			try {
+				const result = await resumeTemporaryChat(localStorage.token, id, $socket.id);
+				if ($chatId !== id || !chatTaskLifecycle.isCurrent(taskTicket)) return;
+				chatTaskLifecycle.setTaskIds(result.task_ids, taskTicket);
+				for (const stream of result.streams) {
+					const message = session.history.messages[stream.message_id];
+					if (message && !message.done) message.output = stream.output;
+				}
+				if (!taskIds) {
+					for (const message of Object.values(session.history.messages) as any[]) {
+						if (message.role === 'assistant' && !message.done) {
+							message.done = true;
+							message.error = { content: $i18n.t('Connection lost. Please retry.') };
+						}
+					}
+				}
+				session.touchHistory();
+			} catch (err) {
+				toast.error(getErrorMessage(err));
+			}
+			return;
+		}
+		joinedChatId = '';
+		syncChatRoom($socket, $chatId, Boolean($temporaryChatEnabled));
+	};
+
 	const navigateHandler = async () => {
 		const signal = startChatLoad();
 		modelDefaults = null;
@@ -1268,26 +1216,21 @@
 		resetA2UISurfaces();
 		clearExpandedA2UIForChat($chatId);
 		noteChatDebug('navigateHandler start');
-		// Mark the outgoing chat as read before loading the new one.
-		// $chatId still holds the previous chat here — loadChat() updates it.
 		if ($chatId && $chatId !== chatIdProp && !$temporaryChatEnabled) {
 			noteChatDebug('marking outgoing chat read', { outgoingChatId: $chatId });
 			updateLastReadAt($chatId);
 		}
-
 		clearTimeout(saveControlsTimer);
 		await saveControls();
 		if (signal.aborted) return;
 		loading = true;
-
-		prompt = '';
-		messageInput?.setText('');
-
-		files = [];
-		selectedToolIds = [];
-		selectedSkillIds = [];
-		webSearchEnabled = false;
-		codeInterpreterEnabled = false;
+		session.prompt = '';
+		session.composer.setText('');
+		session.files = [];
+		session.selectedToolIds = [];
+		session.selectedSkillIds = [];
+		session.webSearchEnabled = false;
+		session.codeInterpreterEnabled = false;
 
 		if (chatIdProp) {
 			await loadChat(signal);
@@ -1306,10 +1249,7 @@
 		clearExpandedA2UIForChat($chatId);
 		clearTimeout(saveControlsTimer);
 		await saveControls();
-
-		if ($chatId && !$temporaryChatEnabled) {
-			updateLastReadAt($chatId);
-		}
+		if ($chatId && !$temporaryChatEnabled) updateLastReadAt($chatId);
 
 		loading = true;
 		loadedChatIdProp = '';
@@ -1317,58 +1257,47 @@
 		tags = [];
 		chatTaskLifecycle.clear();
 		serverContextUsage = null;
-		history = {
-			messages: {},
-			currentId: null
-		};
-		params = {};
-		chatVariables = {};
-		chatFiles = [];
-		files = [];
-		selectedToolIds = [];
-		selectedSkillIds = [];
-		webSearchEnabled = false;
-		codeInterpreterEnabled = false;
-		prompt = '';
-		messageInput?.setText('');
-		await chatId.set('');
-		await chatTitle.set('');
+		session.history = { messages: {}, currentId: null };
+		session.params = {};
+		session.chatVariables = {};
+		session.chatFiles = [];
+		session.files = [];
+		session.selectedToolIds = [];
+		session.selectedSkillIds = [];
+		session.webSearchEnabled = false;
+		session.codeInterpreterEnabled = false;
+		session.prompt = '';
+		session.composer.setText('');
+		chatId.set('');
+		chatTitle.set('');
 
 		await setDefaults();
 		loading = false;
 		await tick();
-		messageInput?.focus({ preventScroll: true });
+		session.composer.focus({ preventScroll: true });
 	};
 
-	const onSelect = async (e) => {
-		const { type, data } = e;
-
-		if (type === 'prompt') {
-			// Handle prompt selection
-			messageInput?.setTextHandler(data, async () => {
+	const onSelect = async (e: any) => {
+		if (e.type === 'prompt') {
+			void session.composer.setTextHandler(e.data, async () => {
 				if (!($settings?.insertSuggestionPrompt ?? false)) {
 					await tick();
-					submitHandler(prompt);
+					void submitHandler(session.prompt);
 				}
 			});
 		}
 	};
 
-	$: if (selectedModels && chatIdProp !== '') {
-		saveSessionSelectedModels();
-	}
-
 	const saveSessionSelectedModels = () => {
-		const selectedModelsString = JSON.stringify(selectedModels);
+		const selectedModelsString = JSON.stringify(session.selectedModels);
 		if (
-			selectedModels.length === 0 ||
-			(selectedModels.length === 1 && selectedModels[0] === '') ||
+			session.selectedModels.length === 0 ||
+			(session.selectedModels.length === 1 && session.selectedModels[0] === '') ||
 			sessionStorage.selectedModels === selectedModelsString
 		) {
 			return;
 		}
 		sessionStorage.selectedModels = selectedModelsString;
-		console.log('saveSessionSelectedModels', selectedModels, sessionStorage.selectedModels);
 	};
 
 	const continueOAuthRedirect = async () => {
@@ -1376,40 +1305,31 @@
 			sessionStorage.removeItem('oauthRedirectInProgressToolId');
 			return;
 		}
-
-		if (chatIdProp) {
-			return;
-		}
-
+		if (chatIdProp) return;
 		const nextTool = pendingOAuthTools[0];
 		if (sessionStorage.getItem('oauthRedirectInProgressToolId') === nextTool.id) {
 			sessionStorage.removeItem('oauthRedirectInProgressToolId');
 			return;
 		}
-
 		await oauthRedirectHandler(nextTool);
 	};
 
 	const resetInput = async () => {
-		// Let the $: update finish first, or webSearchActive misses the default-feature writes
 		await tick();
-		selectedToolIds = [];
-		selectedSkillIds = [];
+		session.selectedToolIds = [];
+		session.selectedSkillIds = [];
 		pendingOAuthTools = [];
-		webSearchEnabled = false;
-		codeInterpreterEnabled = false;
-
-		if (selectedModelIds.filter((id) => id).length > 0) {
+		session.webSearchEnabled = false;
+		session.codeInterpreterEnabled = false;
+		if (session.selectedModelIds.filter((id) => id).length > 0) {
 			await setDefaults();
 		}
 	};
 
-	let defaultsModelIds: string[] = [];
-	let modelDefaults: Record<string, any> | null = null;
-	let settingDefaults: Promise<void> | null = null;
-
 	const setDefaults = async (preserveSelections = false) => {
-		const modelIds = atSelectedModel ? [atSelectedModel.id] : [...selectedModels];
+		const modelIds = session.atSelectedModel
+			? [session.atSelectedModel.id]
+			: [...session.selectedModels];
 		const id = $chatId;
 		while (settingDefaults) await settingDefaults;
 		let resolveDefaults = () => {};
@@ -1421,106 +1341,89 @@
 			if ($tools === null || $skills === null) return;
 			if (
 				id !== $chatId ||
-				!equal(modelIds, atSelectedModel ? [atSelectedModel.id] : selectedModels)
-			)
+				!equal(
+					modelIds,
+					session.atSelectedModel ? [session.atSelectedModel.id] : session.selectedModels
+				)
+			) {
 				return;
+			}
 
-			const currentModels: any[] = modelIds.map((id) => $models.find((model) => model.id === id));
+			const currentModels: any[] = modelIds.map((mid) => $models.find((model) => model.id === mid));
 			if (!currentModels.length || currentModels.some((model) => !model)) return;
-			const supports = (feature: string) =>
-				currentModels.every((model) => model.info?.meta?.capabilities?.[feature] ?? true);
-			const featureAvailable = (feature: 'web_search' | 'image_generation' | 'code_interpreter') =>
-				supports(feature) &&
-				$config?.features?.[`enable_${feature}`] &&
-				($user?.role === 'admin' || $user?.permissions?.features?.[feature]);
-			const defaultFeature = (feature: 'web_search' | 'image_generation' | 'code_interpreter') =>
-				featureAvailable(feature) &&
-				currentModels.every((model) => model.info?.meta?.defaultFeatureIds?.includes(feature));
-			const defaults: Record<string, any> = {
-				selectedToolIds: [
-					...new Set(
-						currentModels.flatMap(
-							(model) =>
-								model.info?.meta?.toolIds?.filter(
-									(id: string) =>
-										selectedToolIds.includes(id) || ($tools as any[]).some((tool) => tool.id === id)
-								) ??
-								($settings as any)?.tools ??
-								[]
-						)
-					)
-				],
-				selectedSkillIds: [
-					...new Set(currentModels.flatMap((model) => model.info?.meta?.skillIds ?? []))
-				].filter(
-					(id) =>
-						selectedSkillIds.includes(id) ||
-						$skills.some((skill) => skill.id === id && skill.is_active)
-				),
-				webSearchEnabled: !!defaultFeature('web_search'),
-				codeInterpreterEnabled: !!defaultFeature('code_interpreter')
-			};
 
+			const { featureAvailable, defaults } = computeModelBaseDefaults({
+				currentModels,
+				availableTools: ($tools as any[]) ?? [],
+				availableSkills: ($skills as any[]) ?? [],
+				selectedToolIds: session.selectedToolIds,
+				selectedSkillIds: session.selectedSkillIds,
+				settingsTools: ($settings as any)?.tools ?? [],
+				configFeatures: $config?.features,
+				userRole: $user?.role,
+				userFeaturePermissions: $user?.permissions?.features
+			});
+
+			const nextDefaults: Record<string, any> = { ...defaults };
 			if (preserveSelections) {
 				const current: Record<string, any> = {
-					selectedToolIds: [...selectedToolIds, ...pendingOAuthTools.map((tool) => tool.id)],
-					selectedSkillIds,
-					webSearchEnabled,
-					codeInterpreterEnabled
+					selectedToolIds: [
+						...session.selectedToolIds,
+						...pendingOAuthTools.map((tool) => tool.id)
+					],
+					selectedSkillIds: session.selectedSkillIds,
+					webSearchEnabled: session.webSearchEnabled,
+					codeInterpreterEnabled: session.codeInterpreterEnabled
 				};
-				modelDefaults ??= structuredClone(defaults);
-				for (const key of Object.keys(defaults)) {
+				modelDefaults ??= structuredClone(nextDefaults);
+				for (const key of Object.keys(nextDefaults)) {
 					const previous = modelDefaults[key];
 					if (Array.isArray(previous)) {
-						const added = current[key].filter((id: string) => !previous.includes(id));
-						const removed = previous.filter((id: string) => !current[key].includes(id));
-						// Keep deselected defaults in the baseline so later presets cannot re-enable them.
+						const added = current[key].filter((tid: string) => !previous.includes(tid));
+						const removed = previous.filter((tid: string) => !current[key].includes(tid));
 						modelDefaults[key] = [
-							...new Set([...removed, ...defaults[key].filter((id: string) => !added.includes(id))])
+							...new Set([
+								...removed,
+								...nextDefaults[key].filter((tid: string) => !added.includes(tid))
+							])
 						];
-						defaults[key] = [
-							...new Set([...defaults[key].filter((id: string) => !removed.includes(id)), ...added])
+						nextDefaults[key] = [
+							...new Set([
+								...nextDefaults[key].filter((tid: string) => !removed.includes(tid)),
+								...added
+							])
 						];
 					} else if (current[key] !== previous) {
-						defaults[key] = current[key];
+						nextDefaults[key] = current[key];
 					} else {
-						modelDefaults[key] = defaults[key];
+						modelDefaults[key] = nextDefaults[key];
 					}
 				}
 			} else {
-				modelDefaults = structuredClone(defaults);
+				modelDefaults = structuredClone(nextDefaults);
 			}
 
-			defaults.webSearchEnabled &&= !!featureAvailable('web_search');
-			defaults.codeInterpreterEnabled &&= !!featureAvailable('code_interpreter');
+			nextDefaults.webSearchEnabled &&= !!featureAvailable('web_search');
+			nextDefaults.codeInterpreterEnabled &&= !!featureAvailable('code_interpreter');
 			defaultsModelIds = modelIds;
 			const driveWorkspaceToolIds = !preserveSelections ? getChatDriveWorkspaceToolIds() : [];
 			if (driveWorkspaceToolIds.length > 0) {
-				defaults.selectedToolIds = [
-					...new Set([...(defaults.selectedToolIds ?? []), ...driveWorkspaceToolIds])
+				nextDefaults.selectedToolIds = [
+					...new Set([...(nextDefaults.selectedToolIds ?? []), ...driveWorkspaceToolIds])
 				];
 				autoEnabledDriveMcpForChatId = $chatId;
 			}
-			({
-				selectedToolIds,
-				selectedSkillIds,
-				webSearchEnabled,
-				codeInterpreterEnabled
-			} = defaults);
 
-			pendingOAuthTools = [];
-			selectedToolIds = selectedToolIds.filter((id) => {
-				const tool = ($tools as any[]).find((tool) => tool.id === id);
-				if (tool?.authenticated !== false) return true;
-				const parts = id.split(':');
-				pendingOAuthTools.push({
-					id,
-					name: tool.name ?? id,
-					serverId: parts.at(-1) ?? id,
-					authType: parts.length > 1 ? (parts[0] === 'server' ? parts[1] : parts[0]) : null
-				});
-				return false;
-			});
+			session.selectedSkillIds = nextDefaults.selectedSkillIds;
+			session.webSearchEnabled = nextDefaults.webSearchEnabled;
+			session.codeInterpreterEnabled = nextDefaults.codeInterpreterEnabled;
+
+			const partitioned = partitionPendingOAuthTools(
+				nextDefaults.selectedToolIds,
+				($tools as any[]) ?? []
+			);
+			session.selectedToolIds = partitioned.selectedToolIds;
+			pendingOAuthTools = partitioned.pendingOAuthTools;
 			await continueOAuthRedirect();
 		} finally {
 			settingDefaults = null;
@@ -1528,714 +1431,30 @@
 		}
 	};
 
-	let revealedSearchMessage = '';
-	$: if (!embedded && !loading && messagesRef && chat && chat.id === $page.params.id) {
-		const target = $page.url.searchParams.get('message');
-		const key = `${chat.id}:${target}`;
-		if (target && history.messages[target] && key !== revealedSearchMessage) {
-			revealedSearchMessage = key;
-			autoScroll = false;
-			history.currentId = getDeepestChildId(history, target);
-			tick().then(() => messagesRef?.scrollToMessage(target));
-		} else if (!target) revealedSearchMessage = '';
-	}
-
-	const showMessage = async (message, scroll = true, save = true) => {
+	const showMessage = async (message: any, scroll = true, save = true) => {
 		const _chatId = JSON.parse(JSON.stringify($chatId));
-		let _messageId = JSON.parse(JSON.stringify(message.id));
-
-		history.currentId = getDeepestChildId(history, _messageId);
-
+		const _messageId = JSON.parse(JSON.stringify(message.id));
+		session.history.currentId = getDeepestChildId(session.history, _messageId);
+		session.touchHistory();
 		await tick();
 
 		if (($settings?.scrollOnBranchChange ?? true) && scroll) {
-			const messageElement = document.getElementById(`message-${message.id}`);
-			if (messageElement) {
-				messageElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-			}
+			document
+				.getElementById(`message-${message.id}`)
+				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 		}
-
 		await tick();
 		await tick();
 		await tick();
-
-		if (save) {
-			saveChatHandler(_chatId, history);
-		}
+		if (save) void saveChatHandler(_chatId, session.history);
 	};
 
-	const updateLastReadAt = (id) => {
-		$socket?.emit('events:chat', {
-			chat_id: id,
-			data: { type: 'last_read_at' }
-		});
-	};
-
-	const clearContextCompaction = (messageId: string) => {
-		const next = { ...$contextCompactions };
-		delete next[messageId];
-		contextCompactions.set(next);
-	};
-
-	const handleContextCompactionStatus = (status, messageId: string) => {
-		if (status?.action !== 'context_compaction') return;
-		if (status.done && !status.error) {
-			clearContextCompaction(messageId);
-		} else {
-			$contextCompactions = {
-				...$contextCompactions,
-				[messageId]: status.error ? { error: $i18n.t('Context compaction failed') } : 'in_progress'
-			};
-		}
-	};
-
-	let joinedChatId = '';
-	let liveParticipants: { id: string; name: string }[] = [];
-	const clearPresence = () => (liveParticipants = []);
-	let chatRefresh: {
-		id: string;
-		connectionId: string | undefined;
-		signal: AbortSignal;
-		promise: Promise<void>;
-	} | null = null;
-	let typingUsers: { id: string; name: string }[] = [];
-	let typingUsersTimeout: Record<string, ReturnType<typeof setTimeout>> = {};
-	let lastTypingEmit = 0;
-
-	const emitTyping = (typing: boolean) => {
-		if (!$socket?.connected || !joinedChatId) return;
-		if (typing && (joinedChatId !== $chatId || (isShared && chat?.chat?.share_mode !== 'continue')))
-			return;
-		if (typing ? Date.now() - lastTypingEmit < 2000 : !lastTypingEmit) return;
-		lastTypingEmit = typing ? Date.now() : 0;
-		$socket.emit('events:chat', {
-			chat_id: joinedChatId,
-			data: { type: 'typing', data: { typing } }
-		});
-	};
-
-	const removeTypingUser = (id: string) => {
-		clearTimeout(typingUsersTimeout[id]);
-		delete typingUsersTimeout[id];
-		typingUsers = typingUsers.filter((user) => user.id !== id);
-	};
-
-	const clearTyping = () => {
-		emitTyping(false);
-		Object.values(typingUsersTimeout).forEach(clearTimeout);
-		typingUsersTimeout = {};
-		typingUsers = [];
-		lastTypingEmit = 0;
-	};
-	$: if (!prompt.trim()) emitTyping(false);
-
-	const mergeChatMessages = (
-		incoming: typeof history,
-		baseline: Record<string, any> | null = null
-	) => {
-		const result = mergeChatHistoryMessages(
-			history,
-			incoming,
-			{
-				generating,
-				taskIds,
-				currentUserId: $user?.id,
-				fallbackOwnerId: chat?.user_id
-			},
-			baseline
-		);
-		history = result.history;
-		if (result.followedIncoming) autoScrollToBottom();
-	};
-
-	const refreshChat = () => {
-		const id = $chatId;
-		if (!id || $temporaryChatEnabled) return Promise.resolve();
-		const connectionSocket = $socket;
-		const connectionId = connectionSocket?.id;
-		const signal = chatLoadLifecycle.signal;
-		if (
-			chatRefresh?.id === id &&
-			chatRefresh.connectionId === connectionId &&
-			chatRefresh.signal === signal
-		) return chatRefresh.promise;
-		const baseline = { ...history.messages };
-		const taskState = chatTaskState;
-		const wasGenerating = generating;
-		const isCurrent = () =>
-			$chatId === id && joinedChatId === id && !signal.aborted &&
-			$socket === connectionSocket && connectionSocket?.id === connectionId && connectionSocket?.connected;
-		const promise = (async () => {
-			try {
-				// Read tasks first so a task that finishes during recovery is followed by
-				// a newer message snapshot. A failed task lookup is not an empty task list.
-				const pendingTaskIds = await getTaskIdsByChatId(localStorage.token, id, signal)
-					.then((result) => result?.task_ids ?? null)
-					.catch(() => null);
-				if (!isCurrent()) return;
-				const fresh = await getChatById(localStorage.token, id, signal);
-				if (!isCurrent() || !fresh) return;
-				chat = fresh;
-				const recovered = recoverChatSnapshot(
-					history, fresh.chat.history, baseline,
-					{
-						generating,
-						taskIds: chatTaskState.taskIds,
-						currentUserId: $user?.id,
-						fallbackOwnerId: fresh.user_id,
-						recoverActive: !wasGenerating && chatTaskState === taskState
-					},
-					pendingTaskIds
-				);
-				history = recovered.history;
-				if (recovered.taskIds !== undefined) chatTaskLifecycle.setTaskIds(recovered.taskIds);
-				autoScrollToBottom();
-				if (recovered.processQueue) {
-					await tick();
-					if (isCurrent() && !generating) await processNextInQueue(id);
-				}
-			} catch (error) {
-				if (isCurrent()) {
-					clearPresence();
-					chat = null;
-					history = { messages: {}, currentId: null };
-					if (!embedded) await goto('/');
-				}
-			} finally {
-				if (chatRefresh?.promise === promise) chatRefresh = null;
-			}
-		})();
-		chatRefresh = { id, connectionId, signal, promise };
-		return promise;
-	};
-
-	const syncChatRoom = (socket: typeof $socket, id: string, temporary: boolean) => {
-		syncChatRoomWithController(socket, id, temporary, {
-			getJoinedChatId: () => joinedChatId,
-			setJoinedChatId: (chatId) => (joinedChatId = chatId),
-			getCurrentChatId: () => $chatId,
-			isTemporaryChatId,
-			clearTyping,
-			clearPresence,
-			refreshChat
-		});
-	};
-	$: syncChatRoom($socket, $chatId, $temporaryChatEnabled);
-
-	const chatEventHandler = async (event, cb) => {
-		if (isTemporaryChatId(event.chat_id) && event.chat_id !== $chatId) return;
-		if (event?.data?.type === 'chat:presence') {
-			if (!$socket?.connected || event.chat_id !== $chatId || event.chat_id !== joinedChatId)
-				return;
-			liveParticipants = (event.data.data?.users ?? []).filter(
-				(person: { id: string; name: string }) => person.id !== $user?.id
-			);
-			return;
-		}
-		console.log(event);
-		if (event.shared && event.user_id === $user?.id && event.data?.type !== 'chat:messages') return;
-		// The first event can identify a new chat before the HTTP response arrives.
-		if (!$chatId && event.chat_id && history.messages[event.message_id]) {
-			chatId.set(event.chat_id);
-		}
-		if (
-			handleChatToolInteractionEvent(event, cb, {
-				currentChatId: $chatId,
-				approvalMode: browserApprovalMode,
-				isTemporaryChat: isTemporaryChatId,
-				queue: browserInteractionQueue,
-				createId: uuidv4,
-				onInteractionDone: (interactionId) => {
-					removeGenericConfirmByInteractionId(interactionId);
-				}
-			})
-		) {
-			return;
-		}
-
-		if (event.chat_id === $chatId) {
-			await tick();
-			const type = event?.data?.type ?? null;
-			if (type === 'typing') {
-				const sender = event.user;
-				if (
-					!sender?.id ||
-					sender.id === $user?.id ||
-					(isShared && chat?.chat?.share_mode !== 'continue')
-				)
-					return;
-				if (event.data.data?.typing) {
-					if (!typingUsers.some((entry) => entry.id === sender.id))
-						typingUsers = [...typingUsers, { id: sender.id, name: sender.name }];
-					clearTimeout(typingUsersTimeout[sender.id]);
-					typingUsersTimeout[sender.id] = setTimeout(() => removeTypingUser(sender.id), 5000);
-				} else {
-					removeTypingUser(sender.id);
-				}
-				return;
-			}
-			if (event.shared) {
-				if (type === 'chat:messages') {
-					removeTypingUser(event.user_id);
-					mergeChatMessages(event.data.data);
-					return;
-				}
-				if (type === 'chat:access' || type === 'chat:active') {
-					if (type === 'chat:access') clearTyping();
-					if (type === 'chat:access' || event.data.data?.active === false) await refreshChat();
-					return;
-				}
-				if (!history.messages[event.message_id]) await refreshChat();
-				if ($chatId !== event.chat_id) return;
-			}
-			if (type === 'chat:reload') {
-				await loadChat();
-				return;
-			}
-			if (type === 'chat:list') {
-				return;
-			}
-			if (type === 'ui/a2ui_surface') {
-				const payload = event?.data?.data ?? event?.data;
-				if (payload) {
-					const parsed = parseA2UIPayload(
-						payload.surfaceId || payload.surface_id
-							? {
-									surfaceId: payload.surfaceId ?? payload.surface_id,
-									messages: Array.isArray(payload.messages) ? payload.messages : [payload]
-								}
-							: (payload.messages ?? payload)
-					);
-					if (parsed.messages.length > 0) {
-						a2uiRegistry.ingestMessages(parsed.messages);
-					}
-				}
-				return;
-			}
-			let message = history.messages[event.message_id];
-			if (message) message = { ...message };
-
-			if (message || type === 'confirmation' || type === 'input') {
-				const data = event?.data?.data ?? null;
-
-				const reduced = reduceChatMessageEvent(message, type, data, {
-					temporaryChat: isTemporaryChatId(event.chat_id)
-				});
-				if (reduced.handled) {
-					message = reduced.message;
-					if (reduced.tasksUpdated) chatTaskLifecycle.setTasks(reduced.tasks);
-					if (reduced.scrollToEmbeds) {
-						// Auto-scroll to the embed once it's rendered in the DOM
-						await tick();
-						setTimeout(() => {
-							const embedEl = document.getElementById(`${event.message_id}-embeds-container`);
-							if (embedEl) {
-								embedEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-							}
-						}, 100);
-					}
-				} else if (type === 'context_compaction') {
-					if (data?.checkpoint_message_id && history.messages[data.checkpoint_message_id]) {
-						history.messages[data.checkpoint_message_id].contextSummary = data.context_summary;
-					}
-					handleContextCompactionStatus(data, event.message_id);
-					autoScrollToBottom();
-				} else if (type === 'chat:active') {
-					if (!data?.active) {
-						chatTaskLifecycle.setTaskIds(null);
-						if (
-							$chatId &&
-							!$temporaryChatEnabled &&
-							hasPendingAssistantLeaf(event?.message_id ?? null)
-						) {
-							await loadChat();
-						}
-						if ($chatId && !$temporaryChatEnabled) {
-							updateLastReadAt($chatId);
-						}
-					}
-				} else if (type === 'chat:document-analysis') {
-					if (data?.analysis) {
-						message.meta = { ...(message.meta ?? {}), document_analysis: data.analysis };
-					}
-					if (typeof data?.content === 'string') message.content = data.content;
-					message.done = true;
-					history = { ...history, messages: { ...history.messages, [event.message_id]: message } };
-					autoScrollToBottom();
-				} else if (type === 'response:completion' || type === 'chat:completion') {
-					if (type === 'response:completion') {
-						responseCompletionEventHandler(data, message);
-					} else {
-						await chatCompletionEventHandler(data, message, event.chat_id, event.shared);
-					}
-					autoScrollToBottom();
-				} else if (type === 'chat:tasks:cancel') {
-					await handleChatTaskCancellation({
-						chatId: $chatId,
-						messageId: event.message_id,
-						shared: Boolean(event.shared),
-						currentMessageId: () => history.currentId,
-						message,
-						output: data?.output,
-						resolvePendingInteractions: (messageId) =>
-							browserInteractionQueue.resolveForMessage(messageId, {
-								status: 'cancelled',
-								answers: {}
-							}),
-						cancelBridge: () => {},
-						clearContextCompaction,
-						getParentChildren: (parentId) =>
-							(parentId && history.messages[parentId]?.childrenIds) ?? [],
-						markMessageDone: (messageId) => {
-							if (history.messages[messageId]) history.messages[messageId].done = true;
-						},
-						setTaskIds: (taskIds) => chatTaskLifecycle.setTaskIds(taskIds),
-						processNextInQueue: (chatId) => processNextInQueue(chatId)
-					});
-				} else if (type === 'chat:message:error') {
-					await handleChatMessageError({
-						chatId: event.chat_id,
-						messageId: event.message_id,
-						shared: Boolean(event.shared),
-						error: data.error,
-						message,
-						currentMessageId: () => history.currentId,
-						handleOpenAIError,
-						clearContextCompaction,
-						processNextInQueue: (chatId) => processNextInQueue(chatId)
-					});
-				} else if (type === 'chat:message:follow_ups') {
-					message.followUps = data.follow_ups;
-
-					if (shouldAutoScrollResponse()) {
-						scrollToBottom('smooth');
-					}
-				} else if (type === 'chat:title') {
-					chatTitle.set(data);
-					if (embedded && $chatId) {
-						await onEmbeddedChatTitle?.($chatId, data);
-					}
-					await refreshChatList(localStorage.token);
-					return; // The message copy is stale after the await; skip the trailing write-back.
-				} else if (type === 'chat:tags') {
-					chat = await getChatById(localStorage.token, $chatId);
-					allTags.set(await getAllTags(localStorage.token));
-					return;
-				} else if (
-					type === 'chat:outlet' ||
-					type === 'chat:message:favorite' ||
-					type === 'source' ||
-					type === 'citation' ||
-					type === 'notification'
-				) {
-					const result = handleChatMessageAuxiliaryEvent(
-						type,
-						data,
-						message,
-						history.messages,
-						{
-							success: toast.success,
-							error: toast.error,
-							warning: toast.warning,
-							info: toast.info
-						}
-					);
-					if (result === 'history-patched') {
-						history = history;
-						return; // The outlet result patches prior messages directly.
-					}
-				} else if (type === 'confirmation' || type === 'execute' || type === 'input') {
-					const dialogResult = handleChatInteractionDialogEvent(type, data, cb, {
-						showConfirmation: (callback, payload) => {
-							enqueueGenericConfirm({
-								interactionId: payload?.interaction_id ?? null,
-								kind: 'confirmation',
-								title: payload?.title ?? $i18n.t('Confirm'),
-								message: payload?.message ?? '',
-								callback: callback ?? (() => {})
-							});
-						},
-						showInput: (callback, payload) => {
-							enqueueGenericConfirm({
-								interactionId: payload?.interaction_id ?? null,
-								kind: 'input',
-								title: payload?.title ?? $i18n.t('Input'),
-								message: payload?.message ?? '',
-								placeholder: payload?.placeholder ?? '',
-								value: payload?.value ?? '',
-								inputType: payload?.input?.type ?? payload?.type ?? '',
-								options: normalizeGenericInputOptions(
-									payload?.input?.options ?? payload?.options
-								),
-								callback: callback ?? (() => {})
-							});
-						},
-						executeCode: async (code) => {
-							// Use Function constructor to evaluate code in a safer way.
-							const asyncFunction = new Function(`return (async () => { ${code} })()`);
-							return await asyncFunction();
-						},
-						logExecutionError: (error) => console.error('Error executing code:', error)
-					});
-					if (dialogResult instanceof Promise) await dialogResult;
-				} else {
-					console.log('Unknown message type', data);
-				}
-
-				if (message) history.messages[event.message_id] = message;
-			}
-		} else {
-			// Non-active chat completion: queue stays in the global store.
-			// navigateHandler will process it when the user returns to that chat.
-		}
-	};
-
-	const onMessageHandler = async (event: {
-		origin: string;
-		source: unknown;
-		data: {
-			type: string;
-			text?: string;
-			toolId?: string;
-			error?: string | null;
-		};
-	}) => {
-		const isSameOrigin = event.origin === window.origin;
-		const type = event.data?.type;
-
-		// Prompt-driving types are trusted only same-origin, from our own embed iframes
-		// (opaque srcdoc origin, submission still confirmed below) or via explicit opt-in.
-		const promptTypes = ['input:prompt', 'input:prompt:submit', 'action:submit'];
-		const isOwnEmbed = isEmbedWindow(event.source);
-		const isTrusted =
-			isSameOrigin || isOwnEmbed || ($settings?.iframeSandboxAllowSameOrigin ?? false);
-
-		// Non-prompt message types are always restricted to same-origin only.
-		if (!isSameOrigin && !promptTypes.includes(type)) {
-			return;
-		}
-
-		// Prompt types from an untrusted cross-origin source are silently dropped.
-		if (promptTypes.includes(type) && !isTrusted) {
-			return;
-		}
-
-		if (type === 'action:submit') {
-			console.debug(event.data.text);
-
-			if (prompt !== '') {
-				if (isSameOrigin) {
-					await tick();
-					submitHandler(prompt);
-				} else {
-					const embedPrompt = prompt;
-					enqueueGenericConfirm({
-						interactionId: null,
-						kind: 'confirmation',
-						title: $i18n.t('Confirm Prompt from Embed'),
-						message: embedPrompt,
-						callback: async (confirmed: boolean) => {
-							if (confirmed) {
-								await tick();
-								submitHandler(embedPrompt);
-							}
-						}
-					});
-				}
-			}
-		}
-
-		if (type === 'input:prompt') {
-			console.debug(event.data.text);
-
-			const inputElement = document.getElementById('chat-input');
-
-			if (inputElement) {
-				messageInput?.setTextHandler(event.data.text);
-				messageInput?.focus({ preventScroll: true });
-			}
-		}
-
-		if (type === 'input:prompt:submit') {
-			console.debug(event.data.text);
-
-			if (event.data.text !== '') {
-				if (isSameOrigin) {
-					await tick();
-					submitHandler(event.data.text);
-				} else {
-					const embedText = event.data.text ?? '';
-					enqueueGenericConfirm({
-						interactionId: null,
-						kind: 'confirmation',
-						title: $i18n.t('Confirm Prompt from Embed'),
-						message: embedText,
-						callback: async (confirmed: boolean) => {
-							if (confirmed) {
-								await tick();
-								submitHandler(embedText);
-							}
-						}
-					});
-				}
-			}
-		}
-	};
-
-	const hasPendingAssistantLeaf = (messageId: string | null = null) =>
-		(messageId ? [history.messages[messageId]] : Object.values(history.messages)).some(
-			(message: any) =>
-				message?.role === 'assistant' && !message.done && (message.childrenIds?.length ?? 0) === 0
-		);
-
-	const handleSocketConnect = async () => {
-		clearTyping();
-		if (!$chatId || !$socket?.id) return;
-		if (isTemporaryChatId($chatId)) {
-			const id = $chatId;
-			const taskTicket = chatTaskLifecycle.begin(id);
-			try {
-				const result = await resumeTemporaryChat(localStorage.token, id, $socket.id);
-				if ($chatId !== id || !chatTaskLifecycle.isCurrent(taskTicket)) return;
-				chatTaskLifecycle.setTaskIds(result.task_ids, taskTicket);
-				for (const stream of result.streams) {
-					const message = history.messages[stream.message_id];
-					if (message && !message.done) message.output = stream.output;
-				}
-
-				if (!taskIds) {
-					for (const message of Object.values(history.messages) as any[]) {
-						if (message.role === 'assistant' && !message.done) {
-							message.done = true;
-							message.error = {
-								content: $i18n.t('Connection lost. Please retry.')
-							};
-						}
-					}
-				}
-				history = history;
-			} catch (error) {
-				toast.error(getErrorMessage(error));
-			}
-			return;
-		}
-		joinedChatId = '';
-		syncChatRoom($socket, $chatId, $temporaryChatEnabled);
-		// The room-join acknowledgement refreshes both history and tasks, even
-		// when the response task is still running follow-up/title generation.
-	};
-
-	onMount(() => {
-		loading = true;
-		console.log('mounted');
-		window.addEventListener('message', onMessageHandler);
-		$socket?.on('events', chatEventHandler);
-		$socket?.on('connect', handleSocketConnect);
-		$socket?.on('disconnect', clearTyping);
-		$socket?.on('disconnect', clearPresence);
-		$socket?.on('disconnect', cancelBrowserInteractions);
-
-		if ($page.url.pathname === '/' || $page.url.pathname.startsWith('/folders/')) {
-			tick().then(initNewChat);
-		}
-
-		// the artifacts pane reads this list when it opens, which can be before the debounced rebuild
-		const showArtifactsSubscribe = showArtifacts.subscribe((value) => {
-			if (value) getContents();
-		});
-
-		const selectedFolderSubscribe = selectedFolder.subscribe(async (folder) => {
-			await tick();
-			// Folder default models apply to new chats only.
-			if (!history.currentId && folder) {
-				const folderModels = normalizeSelectedModels(folder.data?.model_ids ?? []);
-				if (!equal(selectedModels, folderModels)) {
-					selectedModels = folderModels;
-				}
-			}
-		});
-
-		const storageChatInput = sessionStorage.getItem(
-			`chat-input${chatIdProp ? `-${chatIdProp}` : ''}`
-		);
-
-		const init = async () => {
-			if (!chatIdProp) {
-				loading = false;
-				await tick();
-			}
-
-			if (storageChatInput) {
-				prompt = '';
-				messageInput?.setText('');
-
-				files = [];
-				selectedToolIds = [];
-				selectedSkillIds = [];
-				webSearchEnabled = false;
-				codeInterpreterEnabled = false;
-
-				await restoreChatInput(storageChatInput);
-			}
-
-			messageInput?.focus({ preventScroll: true });
-		};
-		init();
-
-		return () => {
-			try {
-				cancelBrowserInteractions();
-				clearTimeout(saveControlsTimer);
-				saveControls();
-				if (chatIdProp && !$temporaryChatEnabled) {
-					updateLastReadAt(chatIdProp);
-				}
-				showArtifactsSubscribe();
-				selectedFolderSubscribe();
-
-				// Clear the selected chat when leaving the chat surface (e.g. navigating
-				// to the admin panel), otherwise the previously-viewed chat stays selected
-				// in the sidebar and deleting/archiving it wrongly navigates away.
-				clearTyping();
-				clearPresence();
-				if (joinedChatId && $socket?.connected)
-					$socket.emit('events:chat', {
-						chat_id: joinedChatId,
-						data: { type: 'leave' }
-					});
-				joinedChatId = '';
-				chatId.set('');
-				chatTitle.set('');
-
-				window.removeEventListener('message', onMessageHandler);
-				$socket?.off('events', chatEventHandler);
-				$socket?.off('connect', handleSocketConnect);
-				$socket?.off('disconnect', clearTyping);
-				$socket?.off('disconnect', clearPresence);
-				$socket?.off('disconnect', cancelBrowserInteractions);
-				contextCompactions.set({});
-			} catch (e) {
-				console.error(e);
-			}
-		};
-	});
-
-	// File upload functions
-
-	const uploadGoogleDriveFile = async (fileData) => {
-		console.log('Starting uploadGoogleDriveFile with:', {
-			id: fileData.id,
-			name: fileData.name,
-			url: fileData.url
-		});
-
-		// Validate input
+	const uploadGoogleDriveFile = async (fileData: any) => {
 		if (!fileData?.id || !fileData?.name || !fileData?.url || !fileData?.headers?.Authorization) {
 			throw new Error('Invalid file data provided');
 		}
-
 		const tempItemId = uuidv4();
-		const fileItem = {
+		const fileItem: any = {
 			type: 'file',
 			file: '',
 			id: null,
@@ -2247,70 +1466,61 @@
 			itemId: tempItemId,
 			size: 0
 		};
-
 		try {
-			files = [...files, fileItem];
+			session.files = [...session.files, fileItem];
 			const { file, uploadedFile } = await fetchAndUploadDriveFile(
-				fileData, localStorage.token, $settings?.audio?.stt?.language, uploadFile
+				fileData,
+				localStorage.token,
+				$settings?.audio?.stt?.language,
+				uploadFile
 			);
-
-			// Update file item with upload results
 			fileItem.status = 'uploaded';
 			fileItem.file = uploadedFile;
 			fileItem.id = uploadedFile.id;
 			fileItem.size = file.size;
 			fileItem.collection_name = uploadedFile?.meta?.collection_name;
 			fileItem.url = `${uploadedFile.id}`;
-
-			files = files;
+			session.files = [...session.files];
 			toast.success($i18n.t('File uploaded successfully'));
-		} catch (e) {
-			console.error('Error uploading file:', e);
+		} catch (e: any) {
 			fileItem.status = 'error';
 			fileItem.error = e.message || `${e}`;
-			files = files.filter((f) => f.itemId !== tempItemId);
+			session.files = session.files.filter((f) => f.itemId !== tempItemId);
 			toast.error(
-				$i18n.t('Error uploading file: {{error}}', {
-					error: e.message || 'Unknown error'
-				})
+				$i18n.t('Error uploading file: {{error}}', { error: e.message || 'Unknown error' })
 			);
 		}
 	};
 
-	const uploadWeb = async (urls) => {
+	const uploadWeb = async (urls: string | string[]) => {
 		if ($user?.role !== 'admin' && !($user?.permissions?.chat?.web_upload ?? true)) {
 			toast.error($i18n.t('You do not have permission to upload web content.'));
 			return;
 		}
-
-		if (!Array.isArray(urls)) {
-			urls = [urls];
-		}
-
-		// Create file items first
-		const fileItems = urls.map((url) => ({
+		const urlList = Array.isArray(urls) ? urls : [urls];
+		const fileItems = urlList.map((url) => ({
 			type: 'text',
 			name: url,
 			collection_name: '',
 			status: 'uploading',
 			context: 'full',
 			url,
-			error: ''
+			error: '',
+			file: null as any,
+			id: null as any,
+			content_type: undefined as any,
+			size: 0
 		}));
-
-		// Display all items at once
-		files = [...files, ...fileItems];
+		session.files = [...session.files, ...fileItems];
 
 		for (const fileItem of fileItems) {
 			try {
-				const res = await processUrl(localStorage.token, fileItem.url);
-
+				const res: any = await processUrl(localStorage.token, fileItem.url);
 				if (res) {
 					const uploadedFile = res.file;
 					fileItem.status = 'uploaded';
 					fileItem.name = res.name ?? fileItem.name;
 					fileItem.collection_name = res.collection_name;
-
 					if (res.type === 'image' && uploadedFile) {
 						fileItem.type = 'image';
 						fileItem.file = uploadedFile;
@@ -2332,26 +1542,19 @@
 					} else {
 						fileItem.type = 'text';
 						fileItem.file = {
-							data: {
-								content: res.content
-							},
-							meta: {
-								name: res.name ?? fileItem.name,
-								source: res.url ?? fileItem.url
-							}
+							data: { content: res.content },
+							meta: { name: res.name ?? fileItem.name, source: res.url ?? fileItem.url }
 						};
 					}
 				}
-
-				files = [...files];
+				session.files = [...session.files];
 			} catch (e) {
 				fileItem.status = 'error';
 				fileItem.error = `${e}`;
-				files = files.filter((f) => f.name !== fileItem.name);
+				session.files = session.files.filter((f) => f.name !== fileItem.name);
 				toast.error(`${e}`);
 			}
 		}
-
 		await onUpdate();
 	};
 
@@ -2360,57 +1563,39 @@
 			chatRequestQueues.update((q) => ({
 				...q,
 				[$chatId]: (q[$chatId] ?? []).map((message) =>
-					(message.files ?? []).some((item) => item.itemId === file.itemId)
+					(message.files ?? []).some((item: any) => item.itemId === file.itemId)
 						? {
 								...message,
-								files: message.files.map((item) => (item.itemId === file.itemId ? file : item))
+								files: message.files.map((item: any) =>
+									item.itemId === file.itemId ? file : item
+								)
 							}
 						: message
 				)
 			}));
 		}
-
 		await processNextInQueue($chatId);
 	};
 
-	const onUpload = async (event) => {
-		const { type, data } = event;
-
-		if (type === 'google-drive') {
-			await uploadGoogleDriveFile(data);
-		} else if (type === 'web') {
-			await uploadWeb(data);
-		}
+	const onUpload = async (event: any) => {
+		if (event.type === 'google-drive') await uploadGoogleDriveFile(event.data);
+		else if (event.type === 'web') await uploadWeb(event.data);
 	};
-
-	const onHistoryChange = (history) => {
-		if (history) {
-			clearTimeout(contentsRAF);
-			contentsRAF = setTimeout(() => {
-				getContents();
-				contentsRAF = null;
-			}, 0);
-		} else {
-			artifactContents.set([]);
-		}
-	};
-
-	$: onHistoryChange(history);
 
 	const getContents = () => {
-		const messages = history ? createMessagesList(history, history.currentId) : [];
-		let contents = [];
+		const messages = session.history
+			? createMessagesList(session.history, session.history.currentId)
+			: [];
+		const contents: Array<{ type: string; content: string }> = [];
 		messages.forEach((message) => {
 			if (message?.role !== 'user') {
 				const messageContent =
 					getOutputText(message?.output) || removeAllDetails(message?.content ?? '');
-				if (!messageContent.trim()) {
-					return;
-				}
-
-				const { codeBlocks: codeBlocks, htmlGroups: htmlGroups } =
-					getCodeBlockContents(messageContent);
-
+				if (!messageContent.trim()) return;
+				const { codeBlocks, htmlGroups } = getCodeBlockContents(messageContent) as {
+					codeBlocks: any[];
+					htmlGroups: any[];
+				};
 				if (htmlGroups && htmlGroups.length > 0) {
 					htmlGroups.forEach((group) => {
 						const renderedContent = `
@@ -2420,44 +1605,46 @@
                             <meta charset="UTF-8">
                             <meta name="viewport" content="width=device-width, initial-scale=1.0">
 							<${''}style>
-								body {
-									background-color: white; /* Ensure the iframe has a white background */
-								}
-
+								body { background-color: white; }
 								${group.css}
 							</${''}style>
                         </head>
                         <body>
                             ${group.html}
-
 							<${''}script>
                             	${group.js}
 							</${''}script>
                         </body>
-                        </html>
-                    `;
-						contents = [...contents, { type: 'iframe', content: renderedContent }];
+                        </html>`;
+						contents.push({ type: 'iframe', content: renderedContent });
 					});
 				} else {
-					// Check for SVG content
 					for (const block of codeBlocks) {
 						if (block.lang === 'svg' || (block.lang === 'xml' && block.code.includes('<svg'))) {
-							contents = [...contents, { type: 'svg', content: block.code }];
+							contents.push({ type: 'svg', content: block.code });
 						}
 					}
 				}
 			}
 		});
-
 		artifactContents.set(contents);
 	};
 
-	// Web functions
+	const onHistoryChange = (currentHistory: ChatHistory | null) => {
+		if (currentHistory) {
+			if (contentsRAF) clearTimeout(contentsRAF);
+			contentsRAF = setTimeout(() => {
+				getContents();
+				contentsRAF = null;
+			}, 0);
+		} else {
+			artifactContents.set([]);
+		}
+	};
 
 	const initNewChat = async () => {
 		loading = true;
-		if (!embedded && $showTabs === 'side')
-			showTabs.set(false);
+		if (!embedded && $showTabs === 'side') showTabs.set(false);
 		const signal = startChatLoad();
 		modelDefaults = null;
 		clearTimeout(saveControlsTimer);
@@ -2466,49 +1653,30 @@
 		cancelBrowserInteractions();
 		resetA2UISurfaces();
 		clearExpandedA2UIForChat($chatId);
-		console.log('initNewChat');
 		resetWebSearchConfirmation();
 
-		// Mark the outgoing chat as read before resetting; in-place created chats
-		// keep chatIdProp undefined, so navigateHandler never marks them read.
-		if ($chatId && !$temporaryChatEnabled) {
-			updateLastReadAt($chatId);
-		}
-
+		if ($chatId && !$temporaryChatEnabled) updateLastReadAt($chatId);
 		if ($user?.role !== 'admin' && $user?.permissions?.chat?.temporary_enforced) {
-			await temporaryChatEnabled.set(true);
+			temporaryChatEnabled.set(true);
 		}
-
 		if ($settings?.temporaryChatByDefault ?? false) {
-			if ($temporaryChatEnabled === false) {
-				await temporaryChatEnabled.set(true);
-			} else if ($temporaryChatEnabled === null) {
-				// if set to null set to false; refer to temp chat toggle click handler
-				await temporaryChatEnabled.set(false);
-			}
+			if ($temporaryChatEnabled === false) temporaryChatEnabled.set(true);
+			else if ($temporaryChatEnabled === null) temporaryChatEnabled.set(false);
 		}
-
-		if ($page.url.searchParams.get('temporary-chat') === 'true') {
-			await temporaryChatEnabled.set(true);
-		}
-
+		if ($page.url.searchParams.get('temporary-chat') === 'true') temporaryChatEnabled.set(true);
 		if ($user?.role !== 'admin' && !$user?.permissions?.chat?.temporary) {
-			await temporaryChatEnabled.set(false);
+			temporaryChatEnabled.set(false);
 		}
 
 		const availableModels = $models
 			.filter((m) => !(m?.info?.meta?.hidden ?? false))
 			.map((m) => m.id);
-
 		const defaultModels = normalizeSelectedModels();
-
 		let modelSearch = '';
+
 		const openModelSelectorWithSearch = async (modelId: string) => {
-			const modelSelectorButton = document.getElementById('model-selector-model-button');
-			modelSelectorButton?.click();
-
+			document.getElementById('model-selector-model-button')?.click();
 			await tick();
-
 			const modelSelectorInput = document.getElementById(
 				'model-search-input'
 			) as HTMLInputElement | null;
@@ -2524,107 +1692,73 @@
 				$page.url.searchParams.get('models') ||
 				$page.url.searchParams.get('model') ||
 				''
-			)?.split(',');
-
-			if (urlModels.length === 1) {
-				if (!$models.find((m) => m.id === urlModels[0])) {
-					// Model not found; open model selector and prefill
-					modelSearch = urlModels[0];
-				} else {
-					// Model found; set it as selected
-					selectedModels = urlModels;
-				}
+			).split(',');
+			if (urlModels.length === 1 && !$models.find((m) => m.id === urlModels[0])) {
+				modelSearch = urlModels[0];
 			} else {
-				// Multiple models; set as selected
-				selectedModels = urlModels;
+				session.selectedModels = urlModels;
 			}
-
-			// Unavailable models filtering
-			selectedModels = selectedModels.filter((modelId) =>
+			session.selectedModels = session.selectedModels.filter((modelId) =>
 				$models.map((m) => m.id).includes(modelId)
 			);
 		} else {
 			if ($selectedFolder) {
-				// Folder defaults are explicit; never inherit a previous chat's selection.
-				selectedModels = normalizeSelectedModels($selectedFolder.data?.model_ids ?? []);
-			} else {
-				if (sessionStorage.selectedModels) {
-					// Set from session storage (temporary selection)
-					selectedModels = JSON.parse(sessionStorage.selectedModels);
-					sessionStorage.removeItem('selectedModels');
-				} else {
-					if ($settings?.models) {
-						// Set from user settings
-						selectedModels = $settings?.models;
-					} else if (defaultModels && defaultModels.length > 0) {
-						// Set from default models
-						selectedModels = defaultModels;
-					}
-				}
+				session.selectedModels = normalizeSelectedModels(
+					$selectedFolder.data?.model_ids ?? []
+				);
+			} else if (sessionStorage.selectedModels) {
+				session.selectedModels = JSON.parse(sessionStorage.selectedModels);
+				sessionStorage.removeItem('selectedModels');
+			} else if ($settings?.models) {
+				session.selectedModels = $settings.models;
+			} else if (defaultModels.length > 0) {
+				session.selectedModels = defaultModels;
 			}
-
-			// Unavailable & hidden models filtering
-			selectedModels = normalizeSelectedModels(selectedModels);
+			session.selectedModels = normalizeSelectedModels(session.selectedModels);
 		}
 
-		// Ensure at least one model is selected
-		if (selectedModels.length === 0 || (selectedModels.length === 1 && selectedModels[0] === '')) {
+		if (
+			session.selectedModels.length === 0 ||
+			(session.selectedModels.length === 1 && session.selectedModels[0] === '')
+		) {
 			if (availableModels.length > 0) {
-				if (defaultModels && defaultModels.length > 0) {
-					selectedModels = defaultModels.filter((modelId) => availableModels.includes(modelId));
-				}
-
-				if (
-					selectedModels.length === 0 ||
-					(selectedModels.length === 1 && selectedModels[0] === '')
-				) {
-					// Only fall back to first available model if default models didn't resolve
-					selectedModels = [availableModels?.at(0) ?? ''];
-				}
+				const resolved = defaultModels.filter((modelId) => availableModels.includes(modelId));
+				session.selectedModels =
+					resolved.length > 0 ? resolved : [availableModels.at(0) ?? ''];
 			} else {
-				selectedModels = [''];
+				session.selectedModels = [''];
 			}
 		}
 
 		if (!($user?.role === 'admin' || ($user?.permissions?.chat?.multiple_models ?? true))) {
-			selectedModels = selectedModels.length > 0 ? [selectedModels[0]] : [''];
+			session.selectedModels =
+				session.selectedModels.length > 0 ? [session.selectedModels[0]] : [''];
 		}
 
-		if ($mobile) {
-			await showTabs.set(false);
-		}
-		await showArtifacts.set(false);
-
+		if ($mobile) showTabs.set(false);
+		showArtifacts.set(false);
 		if (!embedded && $page.url.pathname.includes('/c/')) {
-			window.history.replaceState(window.history.state, '', `/`);
+			window.history.replaceState(window.history.state, '', '/');
 		}
+		session.autoScroll = true;
 
-		autoScroll = true;
-
-		// resetInput() must stay last: the selected model's defaults override the draft's selection.
 		const chatInputPrompt = (await restoreChatInput(sessionStorage.getItem('chat-input')))
-			? prompt
+			? session.prompt
 			: null;
 		const previousChatId = $chatId;
-		const previousMessageId = history.currentId;
+		const previousMessageId = session.history.currentId;
 		await resetInput();
 		if (signal.aborted) return;
-		// A chat opened or a message sent in the meantime keeps its id and history
-		if (($chatId && $chatId !== previousChatId) || history.currentId !== previousMessageId) {
+		if (($chatId && $chatId !== previousChatId) || session.history.currentId !== previousMessageId) {
 			loading = false;
 			return;
 		}
-		await chatId.set('');
-		await chatTitle.set('');
-
-		history = {
-			messages: {},
-			currentId: null
-		};
-
-		chatFiles = [];
-		params = {};
-		chatVariables = {};
+		chatId.set('');
+		chatTitle.set('');
+		session.history = { messages: {}, currentId: null };
+		session.chatFiles = [];
+		session.params = {};
+		session.chatVariables = {};
 		chatTaskLifecycle.clear();
 
 		const youtube = $page.url.searchParams.get('youtube');
@@ -2635,174 +1769,119 @@
 		];
 		pendingUrlActions = urls.length ? { urls } : null;
 
-		if ($page.url.searchParams.get('web-search') === 'true') {
-			webSearchEnabled = true;
-		}
-
+		if ($page.url.searchParams.get('web-search') === 'true') session.webSearchEnabled = true;
 		if ($page.url.searchParams.get('code-interpreter') === 'true') {
-			codeInterpreterEnabled = true;
+			session.codeInterpreterEnabled = true;
 		}
-
-		if ($page.url.searchParams.get('tools')) {
-			selectedToolIds = $page.url.searchParams
-				.get('tools')
-				?.split(',')
+		const toolsParam =
+			$page.url.searchParams.get('tools') ?? $page.url.searchParams.get('tool-ids');
+		if (toolsParam) {
+			session.selectedToolIds = toolsParam
+				.split(',')
 				.map((id) => id.trim())
-				.filter((id) => id && ($tools ?? []).find((t) => t.id === id));
-		} else if ($page.url.searchParams.get('tool-ids')) {
-			selectedToolIds = $page.url.searchParams
-				.get('tool-ids')
-				?.split(',')
-				.map((id) => id.trim())
-				.filter((id) => id && ($tools ?? []).find((t) => t.id === id));
+				.filter((id) => id && ($tools ?? []).find((t: any) => t.id === id));
 		}
-
-		// Restore tool selection after OAuth redirect
 		restoreOAuthSelection();
 
 		loading = false;
 		await tick();
-		// Mounting the editor clears prompt, so apply the saved text afterward.
-		if (chatInputPrompt !== null) messageInput?.setText(chatInputPrompt);
+		if (chatInputPrompt !== null) session.composer.setText(chatInputPrompt);
 		if (modelSearch) await openModelSelectorWithSearch(modelSearch);
-
 		if ($page.url.searchParams.get('q')) {
-			const q = $page.url.searchParams.get('q') ?? '';
-
-			messageInput?.setTextHandler(q);
+			void session.composer.setTextHandler($page.url.searchParams.get('q') ?? '');
 		}
 
-		selectedModels = selectedModels.map((modelId) =>
+		session.selectedModels = session.selectedModels.map((modelId) =>
 			$models.map((m) => m.id).includes(modelId) ? modelId : ''
 		);
-
 		await tick();
-		messageInput?.focus({ preventScroll: true });
+		session.composer.focus({ preventScroll: true });
 	};
 
 	const loadChat = async (signal = startChatLoad()) => {
 		if (chatIdProp && chatIdProp !== $chatId) {
-			history = { messages: {}, currentId: null };
+			session.history = { messages: {}, currentId: null };
 		}
-		const initialHistory = { ...history, messages: { ...history.messages } };
+		const initialHistory = {
+			...session.history,
+			messages: { ...session.history.messages }
+		};
 		noteChatDebug('loadChat start');
-		// chatIdProp is empty for chats started from the home page (URL set via replaceState)
 		chatId.set(chatIdProp || $chatId);
-		noteChatDebug('loadChat set active chat id');
-
-		if ($temporaryChatEnabled) {
-			noteChatDebug('loadChat disabling temporary chat');
-			temporaryChatEnabled.set(false);
-		}
+		if ($temporaryChatEnabled) temporaryChatEnabled.set(false);
 
 		const id = $chatId;
 		const taskTicket = chatTaskLifecycle.begin(id);
-		const loadedChat = await getChatById(localStorage.token, id, signal).catch(async (error) => {
-			console.error('[note-chat] getChatById failed', {
-				chatIdProp,
-				activeChatId: $chatId,
-				error
-			});
+		const loadedChat = await getChatById(localStorage.token, id, signal).catch((err) => {
+			console.error('[note-chat] getChatById failed', { chatIdProp, activeChatId: $chatId, err });
 			return null;
 		});
-		if (signal.aborted) return;
-		noteChatDebug('getChatById completed', {
-			found: !!loadedChat,
-			chatId: loadedChat?.id,
-			hasChatPayload: !!loadedChat?.chat,
-			title: loadedChat?.title
-		});
+		if (signal.aborted) return false;
 
 		if (loadedChat) {
-			const loadedTags = await getTagsById(localStorage.token, id, signal).catch(async (error) => {
-				console.warn('[note-chat] getTagsById failed; continuing without tags', {
-					chatIdProp,
-					activeChatId: $chatId,
-					error
-				});
-				return [];
-			});
-			if (signal.aborted) return;
+			const loadedTags = await getTagsById(localStorage.token, id, signal).catch(() => []);
+			if (signal.aborted) return false;
 			chat = loadedChat;
 			tags = loadedTags;
-			noteChatDebug('getTagsById completed', { tagCount: tags?.length ?? 0 });
 
 			const chatContent = chat.chat;
-			chatVariables = chat?.variables ?? {};
+			session.chatVariables = chat?.variables ?? {};
 
 			if (chatContent) {
-				noteChatDebug('chat payload found', {
-					models: chatContent?.models,
-					hasHistory: !!chatContent?.history,
-					messageCount: Object.keys(chatContent?.history?.messages ?? {}).length
-				});
-
-				selectedModels =
+				let nextModels =
 					(chatContent?.models ?? undefined) !== undefined
 						? chatContent.models
 						: [chatContent.models ?? ''];
-
-				// An empty model list is not evidence that the chat's models are gone.
 				if ($models.length > 0) {
-					selectedModels = selectedModels.filter((modelId) =>
+					nextModels = nextModels.filter((modelId: string) =>
 						$models.map((m) => m.id).includes(modelId)
 					);
 				}
-
 				if (!($user?.role === 'admin' || ($user?.permissions?.chat?.multiple_models ?? true))) {
-					selectedModels = selectedModels.length > 0 ? [selectedModels[0]] : [''];
+					nextModels = nextModels.length > 0 ? [nextModels[0]] : [''];
 				}
-				if (
-					selectedModels.length === 0 ||
-					(selectedModels.length === 1 && selectedModels[0] === '')
-				) {
-					selectedModels = normalizeSelectedModels(selectedModels);
-					noteChatDebug('normalized empty selected models after load', {
-						selectedModels
-					});
+				if (nextModels.length === 0 || (nextModels.length === 1 && nextModels[0] === '')) {
+					nextModels = normalizeSelectedModels(nextModels);
 				}
+				session.selectedModels = nextModels;
 
 				chatContent.history ??= convertMessagesToHistory(chatContent.messages);
-				// Keep live updates received while the chat and tags were loading.
-				for (const [id, message] of Object.entries(history.messages)) {
-					if (initialHistory.messages[id] !== message)
-						chatContent.history.messages[id] = {
-							...chatContent.history.messages[id],
+				for (const [mid, message] of Object.entries(session.history.messages)) {
+					if (initialHistory.messages[mid] !== message) {
+						chatContent.history.messages[mid] = {
+							...chatContent.history.messages[mid],
 							...message
 						};
+					}
 				}
-				if (history.currentId !== initialHistory.currentId)
-					chat.current_message_id = history.currentId;
-				history = chatContent.history;
-				if (chat?.current_message_id && history?.messages?.[chat.current_message_id]) {
-					history.currentId = chat.current_message_id;
+				if (session.history.currentId !== initialHistory.currentId) {
+					chat.current_message_id = session.history.currentId;
 				}
-
-				// Sanitize history: repair orphaned references and structurally-malformed
-				// nodes from failed regenerations (#24424, #24157, #20474)
-				sanitizeHistory(history);
-
+				const nextHistory = chatContent.history;
+				if (chat?.current_message_id && nextHistory?.messages?.[chat.current_message_id]) {
+					nextHistory.currentId = chat.current_message_id;
+				}
+				sanitizeHistory(nextHistory);
+				session.history = nextHistory;
 				chatTitle.set(chatContent.title);
 
-				params = structuredClone(chatContent?.params ?? {});
-				delete params.note_id;
-				chatFiles = structuredClone(chatContent?.files ?? []);
+				const nextParams = structuredClone(chatContent?.params ?? {});
+				delete nextParams.note_id;
+				session.params = nextParams;
+				session.chatFiles = structuredClone(chatContent?.files ?? []);
 
-				// Load tasks from chat-level DB field
 				chatTaskLifecycle.setTasks(chat?.tasks ?? [], taskTicket);
 				serverContextUsage = chat?.context_usage ?? null;
-
-				autoScroll = true;
+				session.autoScroll = true;
 				await tick();
-				if (signal.aborted) return;
+				if (signal.aborted) return false;
 
-				// Mark all non-current assistant messages as done
-				if (history.currentId) {
-					for (const message of Object.values(history.messages)) {
+				if (session.history.currentId) {
+					for (const message of Object.values(session.history.messages)) {
 						if (
 							message &&
 							message.role === 'assistant' &&
-							message.id !== history.currentId &&
+							message.id !== session.history.currentId &&
 							message.done !== false
 						) {
 							message.done = true;
@@ -2810,109 +1889,82 @@
 					}
 				}
 
-				// Reconcile active tasks with message state:
-				// If the response is already done, remaining tasks are just background
-				// work (follow-ups, title gen) that shouldn't block the input.
 				const activeTaskIds = taskIds;
-				const currentMessage = history.currentId ? history.messages[history.currentId] : null;
+				const currentMessage = session.history.currentId
+					? session.history.messages[session.history.currentId]
+					: null;
 				const pendingTaskIds = await getTaskIdsByChatId(localStorage.token, id, signal)
 					.then((res) => res?.task_ids ?? [])
-					.catch((error) => {
-						console.warn('[note-chat] getTaskIdsByChatId failed; continuing without tasks', {
-							chatIdProp,
-							activeChatId: $chatId,
-							error
-						});
-						return [];
-					});
-				if (signal.aborted) return;
+					.catch(() => []);
+				if (signal.aborted) return false;
 				const canReconcileTasks = chatTaskLifecycle.isCurrent(taskTicket);
-				noteChatDebug('task reconciliation completed', {
-					pendingTaskCount: pendingTaskIds.length,
-					hasCurrentMessage: !!currentMessage
-				});
 				reconcileLoadedChatTasks({
 					pendingTaskIds,
 					currentMessage,
 					snapshotTaskIds: activeTaskIds,
 					getCurrentTaskIds: () => taskIds,
 					canReconcile: () => canReconcileTasks,
-					messages: history.messages,
+					messages: session.history.messages,
 					currentUserId: $user?.id,
 					fallbackOwnerId: chat?.user_id,
 					messageHasPendingAskUser,
 					setTaskIds: (ids) => chatTaskLifecycle.setTaskIds(ids, taskTicket),
-					markHistoryChanged: () => (history = history)
+					markHistoryChanged: () => session.touchHistory()
 				});
 
 				await tick();
-
-				if (signal.aborted) return;
+				if (signal.aborted) return false;
 				if (loading) {
 					let restoredPrompt: string | null = null;
 					try {
 						if (chatIdProp && !$temporaryChatEnabled) updateLastReadAt(chatIdProp);
-
-						const lastMessage = history.currentId ? history.messages[history.currentId] : null;
+						const lastMessage = session.history.currentId
+							? session.history.messages[session.history.currentId]
+							: null;
 						if (!lastMessage || lastMessage.role !== 'assistant' || lastMessage.done) {
 							await processNextInQueue(chatIdProp);
 						}
-						if (signal.aborted) return;
+						if (signal.aborted) return false;
 						const restored = await restoreChatInput(
 							sessionStorage.getItem(`chat-input${chatIdProp ? `-${chatIdProp}` : ''}`)
 						);
-						if (restored) restoredPrompt = prompt;
-						if (signal.aborted) return;
+						if (restored) restoredPrompt = session.prompt;
+						if (signal.aborted) return false;
 						await setDefaults(restored);
-						if (signal.aborted) return;
+						if (signal.aborted) return false;
 						restoreOAuthSelection();
 					} finally {
 						if (!signal.aborted) loading = false;
 					}
 					await tick();
-					if (signal.aborted) return;
-					if (restoredPrompt !== null) messageInput?.setText(restoredPrompt);
-					if (!$page.url.searchParams.has('message')) scrollToBottom();
-					messageInput?.focus({ preventScroll: true });
+					if (signal.aborted) return false;
+					if (restoredPrompt !== null) session.composer.setText(restoredPrompt);
+					if (!$page.url.searchParams.has('message')) void scrollToBottom();
+					session.composer.focus({ preventScroll: true });
 				}
 				return true;
-			} else {
-				console.warn('[note-chat] chat response missing chat payload', {
-					chatIdProp,
-					activeChatId: $chatId,
-					chat
-				});
 			}
 		}
-		console.warn('[note-chat] no chat returned from getChatById', {
-			chatIdProp,
-			activeChatId: $chatId
-		});
 		chat = null;
 		if (!embedded) await goto('/');
 		else loading = false;
 		return false;
 	};
 
-	const scrollToBottom = async (behavior = 'auto') => {
+	const scrollToBottom = async (behavior: ScrollBehavior = 'auto') => {
 		await tick();
 		if (messagesContainerElement) {
-			messagesContainerElement.scrollTo({
-				top: messagesContainerElement.scrollHeight,
-				behavior
-			});
+			messagesContainerElement.scrollTo({ top: messagesContainerElement.scrollHeight, behavior });
 			lastScrollTop = messagesContainerElement.scrollTop;
-
-			// Re-scroll over two frames as content-visibility resolves estimated message heights.
 			requestAnimationFrame(() => {
-				if (messagesContainerElement && autoScroll) {
+				if (messagesContainerElement && session.autoScroll) {
 					messagesContainerElement.scrollTo({
 						top: messagesContainerElement.scrollHeight,
 						behavior
 					});
 					lastScrollTop = messagesContainerElement.scrollTop;
 					requestAnimationFrame(() => {
-						if (messagesContainerElement && autoScroll) {
+						if (messagesContainerElement && session.autoScroll) {
 							messagesContainerElement.scrollTo({
 								top: messagesContainerElement.scrollHeight,
 								behavior
@@ -2928,15 +1980,10 @@
 	const scrollToTop = async () => {
 		await messagesRef?.scrollToTop();
 	};
-
 	const shouldAutoScrollResponse = () =>
-		autoScroll && ($settings?.scrollOnResponseGeneration ?? true);
-
-	let scrollRAF = null;
-	let contentsRAF = null;
+		session.autoScroll && ($settings?.scrollOnResponseGeneration ?? true);
 	const autoScrollToBottom = () => {
 		if (!shouldAutoScrollResponse()) return;
-
 		if (!scrollRAF) {
 			scrollRAF = requestAnimationFrame(async () => {
 				scrollRAF = null;
@@ -2948,212 +1995,175 @@
 	const requestQueueController = createChatRequestQueueController({
 		getQueue: (targetChatId) => $chatRequestQueues[targetChatId] ?? [],
 		getCurrentChatId: () => $chatId,
-		getLastMessage: () => (history.currentId ? history.messages[history.currentId] : null),
+		getLastMessage: () =>
+			session.history.currentId ? session.history.messages[session.history.currentId] : null,
 		isEmbedded: () => embedded,
 		updateQueues: (update) => chatRequestQueues.update(update),
 		submit: (queuedPrompt, queuedFiles) => submitPrompt(queuedPrompt, queuedFiles),
 		stopResponse: (processQueue) => stopResponse(processQueue),
 		waitForRender: () => tick(),
-		setInputFiles: (queuedFiles) => (files = queuedFiles),
-		setInputText: (queuedPrompt) => messageInput?.setText(queuedPrompt),
-		showSendError: (error) => toast.error(String(error)),
-		logProcessingError: (error) => console.error(error)
+		setInputFiles: (queuedFiles) => {
+			session.files = queuedFiles;
+		},
+		setInputText: (queuedPrompt) => session.composer.setText(queuedPrompt),
+		showSendError: (err) => toast.error(String(err)),
+		logProcessingError: (err) => console.error(err)
 	});
-
 	const processNextInQueue = (targetChatId: string) => requestQueueController.processNext(targetChatId);
-	const sendQueuedMessageNow = (id) => requestQueueController.sendNow(id);
-	const editQueuedMessage = (id) => requestQueueController.edit(id);
-	const deleteQueuedMessage = (id) => requestQueueController.remove(id);
 
-	const chatCompletedHandler = async (_chatId, modelId, responseMessageId, messages) => {
-		// Backend handles outlet filters and persistence inline.
-		// Just refresh the sidebar chat list.
+	const chatCompletedHandler = async (_chatId: string) => {
 		if ($chatId == _chatId && !$temporaryChatEnabled) {
 			await refreshChatList(localStorage.token);
 		}
 	};
 
-	const getChatEventEmitter = async (modelId: string, chatId: string = '') => {
-		return setInterval(() => {
-			$socket?.emit('usage', {
-				action: 'chat',
-				model: modelId,
-				chat_id: chatId
-			});
+	const getChatEventEmitter = async (modelId: string, activeChatId = '') =>
+		setInterval(() => {
+			$socket?.emit('usage', { action: 'chat', model: modelId, chat_id: activeChatId });
 		}, 1000);
-	};
 
-	const createMessagePair = async (userPrompt) => {
+	const createMessagePair = async (userPrompt: string) => {
 		if (isShared) return;
-		messageInput?.setText('');
-		if (selectedModels.length === 0) {
+		session.composer.setText('');
+		if (session.selectedModels.length === 0) {
 			toast.error($i18n.t('Model not selected'));
-		} else {
-			const userMessageId = uuidv4();
-
-			const responseMessages = [];
-			for (const [modelIdx, modelId] of selectedModels.entries()) {
-				const model = $models.filter((m) => m.id === modelId).at(0);
-
-				if (model) {
-					const responseMessageId = uuidv4();
-					responseMessages.push({
-						id: responseMessageId,
-						parentId: userMessageId,
-						childrenIds: [],
-						role: 'assistant',
-						user_id: $user?.id,
-						content: `[RESPONSE] ${responseMessageId}`,
-						done: true,
-
-						model: modelId,
-						modelName: model.name ?? model.id,
-						modelIdx: modelIdx,
-						timestamp: Math.floor(Date.now() / 1000)
-					});
-				}
-			}
-
-			if (responseMessages.length === 0) {
-				toast.error($i18n.t('Model not found'));
-				return;
-			}
-
-			const messages = createMessagesList(history, history.currentId);
-			const parentMessage = messages.length !== 0 ? messages.at(-1) : null;
-
-			const userMessage = {
-				id: userMessageId,
-				parentId: parentMessage ? parentMessage.id : null,
-				childrenIds: responseMessages.map((m) => m.id),
-				role: 'user',
-				user_id: $user?.id,
-				user: { id: $user?.id, name: $user?.name },
-				content: userPrompt ? userPrompt : `[PROMPT] ${userMessageId}`,
-				timestamp: Math.floor(Date.now() / 1000),
-				models: selectedModels
-			};
-
-			if (parentMessage) {
-				parentMessage.childrenIds.push(userMessageId);
-				history.messages[parentMessage.id] = parentMessage;
-			}
-			history.messages[userMessageId] = userMessage;
-			for (const responseMessage of responseMessages) {
-				history.messages[responseMessage.id] = responseMessage;
-			}
-
-			history.currentId = responseMessages.at(-1).id;
-
-			await tick();
-
-			if (autoScroll) {
-				scrollToBottom();
-			}
-
-			if (!$chatId) {
-				await initChatHandler(history);
-			} else {
-				await saveChatHandler($chatId, history);
+			return;
+		}
+		const userMessageId = uuidv4();
+		const responseMessages: any[] = [];
+		for (const [modelIdx, modelId] of session.selectedModels.entries()) {
+			const model = $models.find((m) => m.id === modelId);
+			if (model) {
+				const responseMessageId = uuidv4();
+				responseMessages.push({
+					id: responseMessageId,
+					parentId: userMessageId,
+					childrenIds: [],
+					role: 'assistant',
+					user_id: $user?.id,
+					content: `[RESPONSE] ${responseMessageId}`,
+					done: true,
+					model: modelId,
+					modelName: model.name ?? model.id,
+					modelIdx,
+					timestamp: Math.floor(Date.now() / 1000)
+				});
 			}
 		}
+		if (responseMessages.length === 0) {
+			toast.error($i18n.t('Model not found'));
+			return;
+		}
+		const msgs = createMessagesList(session.history, session.history.currentId);
+		const parentMessage = msgs.length !== 0 ? msgs.at(-1) : null;
+		const userMessage = {
+			id: userMessageId,
+			parentId: parentMessage ? parentMessage.id : null,
+			childrenIds: responseMessages.map((m) => m.id),
+			role: 'user',
+			user_id: $user?.id,
+			user: { id: $user?.id, name: $user?.name },
+			content: userPrompt ? userPrompt : `[PROMPT] ${userMessageId}`,
+			timestamp: Math.floor(Date.now() / 1000),
+			models: session.selectedModels
+		};
+		if (parentMessage) {
+			parentMessage.childrenIds.push(userMessageId);
+			session.history.messages[parentMessage.id] = parentMessage;
+		}
+		session.history.messages[userMessageId] = userMessage;
+		for (const responseMessage of responseMessages) {
+			session.history.messages[responseMessage.id] = responseMessage;
+		}
+		session.history.currentId = responseMessages.at(-1).id;
+		session.touchHistory();
+		await tick();
+		if (session.autoScroll) void scrollToBottom();
+		if (!$chatId) await initChatHandler(session.history);
+		else await saveChatHandler($chatId, session.history);
 	};
 
-	const addMessages = async ({ modelId, parentId, messages }) => {
-		const model = $models.filter((m) => m.id === modelId).at(0);
-
-		let parentMessage = history.messages[parentId];
+	const addMessages = async ({
+		modelId,
+		parentId,
+		messages
+	}: {
+		modelId: string;
+		parentId: string;
+		messages: any[];
+	}) => {
+		const model = $models.find((m) => m.id === modelId);
+		let parentMessage = session.history.messages[parentId];
 		let currentParentId = parentMessage ? parentMessage.id : null;
 		for (const message of messages) {
-			let messageId = uuidv4();
-
-			if (message.role === 'user') {
-				const userMessage = {
-					id: messageId,
-					parentId: currentParentId,
-					childrenIds: [],
-					timestamp: Math.floor(Date.now() / 1000),
-					...message
-				};
-
-				if (parentMessage) {
-					parentMessage.childrenIds.push(messageId);
-					history.messages[parentMessage.id] = parentMessage;
-				}
-
-				history.messages[messageId] = userMessage;
-				parentMessage = userMessage;
-				currentParentId = messageId;
-			} else {
-				const responseMessage = {
-					id: messageId,
-					parentId: currentParentId,
-					childrenIds: [],
-					done: true,
-					model: model.id,
-					modelName: model.name ?? model.id,
-					modelIdx: 0,
-					timestamp: Math.floor(Date.now() / 1000),
-					...message
-				};
-
-				if (parentMessage) {
-					parentMessage.childrenIds.push(messageId);
-					history.messages[parentMessage.id] = parentMessage;
-				}
-
-				history.messages[messageId] = responseMessage;
-				parentMessage = responseMessage;
-				currentParentId = messageId;
+			const messageId = uuidv4();
+			const nextMsg =
+				message.role === 'user'
+					? {
+							id: messageId,
+							parentId: currentParentId,
+							childrenIds: [],
+							timestamp: Math.floor(Date.now() / 1000),
+							...message
+						}
+					: {
+							id: messageId,
+							parentId: currentParentId,
+							childrenIds: [],
+							done: true,
+							model: model?.id,
+							modelName: model?.name ?? model?.id,
+							modelIdx: 0,
+							timestamp: Math.floor(Date.now() / 1000),
+							...message
+						};
+			if (parentMessage) {
+				parentMessage.childrenIds.push(messageId);
+				session.history.messages[parentMessage.id] = parentMessage;
 			}
+			session.history.messages[messageId] = nextMsg;
+			parentMessage = nextMsg;
+			currentParentId = messageId;
 		}
-
-		history.currentId = currentParentId;
+		session.history.currentId = currentParentId;
+		session.touchHistory();
 		await tick();
-
-		if (autoScroll) {
-			scrollToBottom();
-		}
-
-		if (!$chatId) {
-			await initChatHandler(history);
-		} else {
-			await saveChatHandler($chatId, history);
-		}
+		if (session.autoScroll) void scrollToBottom();
+		if (!$chatId) await initChatHandler(session.history);
+		else await saveChatHandler($chatId, session.history);
 	};
 
-	const responseCompletionEventHandler = (data, message) => {
+	const responseCompletionEventHandler = (data: any, message: any) => {
 		message.output = applyResponseStreamEvent(message.output ?? [], data);
-
 		if (data?.type === 'response.output_text.delta') {
 			const value = data.delta ?? '';
 			if (!(message.content == '' && value == '\n')) {
 				message.content += value;
-
-				if (navigator.vibrate && ($settings?.hapticFeedback ?? false)) {
-					navigator.vibrate(5);
-				}
+				if (navigator.vibrate && ($settings?.hapticFeedback ?? false)) navigator.vibrate(5);
 			}
 		} else if (data?.type === 'response.completed' || data?.type?.endsWith('.done')) {
 			message.content = getOutputText(message.output) || message.content;
 		}
-
-		history.messages[message.id] = message;
-		history = history;
+		session.history.messages[message.id] = message;
+		session.touchHistory();
 	};
 
-	const chatCompletionEventHandler = async (data, message, chatId, shared = false) => {
+	const chatCompletionEventHandler = async (
+		data: any,
+		message: any,
+		activeChatId: string,
+		shared = false
+	) => {
 		const { done } = applyChatCompletionEvent(data, message, shared, {
 			getOutputText,
 			hapticFeedback: Boolean(navigator.vibrate && ($settings?.hapticFeedback ?? false)),
-			handleError: (error, targetMessage) => handleOpenAIError(error, targetMessage),
+			handleError: (err, targetMessage) => handleOpenAIError(err, targetMessage),
 			vibrate: (duration) => navigator.vibrate(duration),
 			captureUsageCheckpoint,
 			logEmptyResponse: () => console.log('Empty response')
 		});
-
-		history.messages[message.id] = message;
-		history = history;
+		session.history.messages[message.id] = message;
+		session.touchHistory();
 
 		if (done) {
 			message.done = true;
@@ -3161,97 +2171,60 @@
 			if (shared) return;
 			if (message.error) {
 				clearContextCompaction(message.id);
-				await processNextInQueue(chatId);
+				await processNextInQueue(activeChatId);
 				return;
 			}
 			const visibleContent =
 				getOutputText(message?.output) || removeAllDetails(message?.content ?? '');
-
-			if ($settings.responseAutoCopy) {
-				copyToClipboard(visibleContent);
-			}
-
-			history.messages[message.id] = message;
-
+			if ($settings.responseAutoCopy) void copyToClipboard(visibleContent);
+			session.history.messages[message.id] = message;
+			session.touchHistory();
 			await tick();
-			if (shouldAutoScrollResponse()) {
-				scrollToBottom();
-			}
-
-			// Fire-and-forget: run chatCompletedHandler for background work
-			// (outlet filters, chat save, title gen, follow-ups, tags)
-			// without blocking the user from sending new messages.
-			chatCompletedHandler(
-				chatId,
-				message.model,
-				message.id,
-				createMessagesList(history, message.id)
-			);
-
-			// Process next queued request if any
-			await processNextInQueue(chatId);
+			if (shouldAutoScrollResponse()) void scrollToBottom();
+			void chatCompletedHandler(activeChatId);
+			await processNextInQueue(activeChatId);
 		}
-
 	};
 
-	// Chat functions
-
-	const submitPrompt = async (
-		inputContent: string,
-		inputFiles: any[]
-	) => {
+	const submitPrompt = async (inputContent: string, inputFiles: any[]) => {
 		const _files = structuredClone(inputFiles);
-
-		chatFiles.push(
-			..._files.filter(
-				(item) =>
-					['doc', 'text', 'note', 'chat', 'folder', 'collection'].includes(item.type) ||
-					(item.type === 'file' && !isRasterImageContentType(item?.content_type))
-			)
-		);
-		chatFiles = chatFiles.filter(
-			// One copy per attachment; the model does not need an encore.
-			(item, index, array) => array.findIndex((i) => equal(i, item)) === index
-		);
-
-		// Create user message
+		session.chatFiles = collectTrackedChatFiles(session.chatFiles, _files);
 		const userMessageId = uuidv4();
-		insertSubmittedUserMessage(history, {
+		insertSubmittedUserMessage(session.history, {
 			id: userMessageId,
 			content: inputContent,
 			files: _files,
-			timestamp: Math.floor(Date.now() / 1000), // Unix epoch
-			models: selectedModels,
+			timestamp: Math.floor(Date.now() / 1000),
+			models: session.selectedModels,
 			userId: $user?.id,
 			userName: $user?.name
 		});
-
-		messageInput?.focus({ preventScroll: true });
-
+		session.touchHistory();
+		session.composer.focus({ preventScroll: true });
 		saveSessionSelectedModels();
-
-		return await sendMessage(history, userMessageId);
+		return await sendMessage(session.history, userMessageId);
 	};
 
-	// Preserve the former toast translation for i18n extraction.
-	// const toastId = toast.loading($i18n.t('Compacting context...'));
 	const manualContextCompactionController = createManualContextCompactionController({
 		isEnabled: () => contextCompactionEnabled,
 		getChatId: () => $chatId,
 		getCurrentMessage: () => ({
-			id: history.currentId,
-			message: history.currentId ? history.messages?.[history.currentId] : undefined
+			id: session.history.currentId,
+			message: session.history.currentId
+				? session.history.messages?.[session.history.currentId]
+				: undefined
 		}),
 		isGenerating: () => generating,
 		hasPendingTasks: () => Boolean(taskIds?.length),
-		getModelId: () => atSelectedModel?.id ?? selectedModels.find((modelId) => modelId),
+		getModelId: () =>
+			session.atSelectedModel?.id ?? session.selectedModels.find((modelId) => modelId),
 		isInProgress: (messageId) => $contextCompactions[messageId] === 'in_progress',
 		markInProgress: (messageId) => {
 			$contextCompactions = { ...$contextCompactions, [messageId]: 'in_progress' };
 		},
 		clearStatus: clearContextCompaction,
-		markError: (messageId, error) => {
-			$contextCompactions = { ...$contextCompactions, [messageId]: { error } };
+		markError: (messageId, err) => {
+			$contextCompactions = { ...$contextCompactions, [messageId]: { error: err } };
 		},
 		getToken: () => localStorage.token,
 		translate: (key) => $i18n.t(key),
@@ -3261,54 +2234,52 @@
 			serverContextUsage = usage ?? serverContextUsage;
 		},
 		loadChat: () => loadChat(),
-		getErrorMessage: (error, fallback) =>
-			String((error as any)?.detail ?? (error as any)?.message ?? fallback),
-		focus: () => messageInput?.focus({ preventScroll: true })
+		getErrorMessage: (err, fallback) =>
+			String((err as any)?.detail ?? (err as any)?.message ?? fallback),
+		focus: () => session.composer.focus({ preventScroll: true })
 	});
 	const handleManualCompact = manualContextCompactionController.compact;
 
 	const handleStatusCommand = () => {
-		messageInput?.showStatus();
-		messageInput?.focus({ preventScroll: true });
+		void session.composer.showStatus();
+		session.composer.focus({ preventScroll: true });
 	};
 
 	const handleModelCommand = (modelId = '') => {
 		if (!modelId) {
-			const currentModels = (atSelectedModel?.id ? [atSelectedModel.id] : selectedModels).filter(
-				Boolean
-			);
+			const currentModels = (
+				session.atSelectedModel?.id ? [session.atSelectedModel.id] : session.selectedModels
+			).filter(Boolean);
 			toast.message(
 				currentModels.length
 					? `Current model: ${currentModels.join(', ')}`
 					: $i18n.t('Model not selected')
 			);
-			messageInput?.setText('');
-			prompt = '';
-			messageInput?.focus({ preventScroll: true });
+			session.composer.setText('');
+			session.prompt = '';
+			session.composer.focus({ preventScroll: true });
 			return;
 		}
-
-		const model = $models.find((model) => model.id === modelId);
+		const model = $models.find((m) => m.id === modelId);
 		if (!model) {
 			toast.error(`Model not found: ${modelId}`);
-			messageInput?.setText('');
-			prompt = '';
-			messageInput?.focus({ preventScroll: true });
+			session.composer.setText('');
+			session.prompt = '';
+			session.composer.focus({ preventScroll: true });
 			return;
 		}
-
-		atSelectedModel = undefined;
-		selectedModels = [model.id];
-		saveControls(selectedModels);
+		session.atSelectedModel = undefined;
+		session.selectedModels = [model.id];
+		void saveControls(session.selectedModels);
 		saveSessionSelectedModels();
 		toast.success(`Model switched to: ${model.id}`);
-		messageInput?.setText('');
-		prompt = '';
-		messageInput?.focus({ preventScroll: true });
+		session.composer.setText('');
+		session.prompt = '';
+		session.composer.focus({ preventScroll: true });
 	};
 
 	const handleForkChat = async (messageId: string | null = null) => {
-		if (!$chatId || $temporaryChatEnabled || !history?.currentId) {
+		if (!$chatId || $temporaryChatEnabled || !session.history?.currentId) {
 			toast.message($i18n.t('No chat to fork'));
 			return;
 		}
@@ -3316,8 +2287,7 @@
 			toast.error($i18n.t('Access prohibited'));
 			return;
 		}
-
-		const forkedMessage = history.messages?.[messageId ?? history.currentId];
+		const forkedMessage = session.history.messages?.[messageId ?? session.history.currentId];
 		if (
 			generating ||
 			taskIds?.length ||
@@ -3326,16 +2296,13 @@
 			toast.warning($i18n.t('Wait for the current response to finish before forking.'));
 			return;
 		}
-
 		const toastId = toast.loading($i18n.t('Forking chat...'));
-
 		try {
 			const result = await forkChatById(
 				localStorage.token,
 				$chatId,
-				messageId ?? history.currentId
+				messageId ?? session.history.currentId
 			);
-
 			if (result?.id) {
 				if (!embedded) {
 					await goto(`/c/${result.id}`);
@@ -3345,27 +2312,27 @@
 			} else {
 				toast.error($i18n.t('Failed to fork chat'), { id: toastId });
 			}
-		} catch (error) {
-			toast.error(`${error}`, { id: toastId });
+		} catch (err) {
+			toast.error(`${err}`, { id: toastId });
 		} finally {
-			messageInput?.focus({ preventScroll: true });
+			session.composer.focus({ preventScroll: true });
 		}
 	};
 
-	const clearCommandInput = () => {
-		messageInput?.setText('');
-		prompt = '';
-	};
 	const chatCommandController = createChatCommandController({
-		clearInput: clearCommandInput,
+		clearInput: () => {
+			session.composer.setText('');
+			session.prompt = '';
+		},
 		compact: handleManualCompact,
 		showStatus: handleStatusCommand,
 		isSideChatAllowed: () => sideChatAllowed,
-		canStartSideChat: () => !embedded && Boolean($chatId) && Boolean(history.currentId),
-		hasSingleModelSelected: () => selectedModels.length === 1 && Boolean(selectedModelIds[0]),
+		canStartSideChat: () => !embedded && Boolean($chatId) && Boolean(session.history.currentId),
+		hasSingleModelSelected: () =>
+			session.selectedModels.length === 1 && Boolean(session.selectedModelIds[0]),
 		getParentChatId: () => $chatId,
-		openSideChat: (parentId, prompt) => {
-			sideChatRequest.set({ parentId, prompt });
+		openSideChat: (parentId, promptText) => {
+			sideChatRequest.set({ parentId, prompt: promptText });
 			showTabs.set('side');
 		},
 		fork: () => handleForkChat(),
@@ -3374,14 +2341,8 @@
 		translate: (key) => $i18n.t(key)
 	});
 
-	let fullWidthTabs = false;
-	let mainChatActive = false;
-	let tabTitleEditor: import('svelte').Snippet | undefined;
-	let tabActions: import('svelte').Snippet | undefined;
-
-	const getChatId = async (_history: typeof history) => {
+	const getChatId = async (_history: ChatHistory) => {
 		let _chatId = $chatId;
-		// Empty embedded drafts create their backing chat only when the first message is sent.
 		if (!_chatId) {
 			if (embedded && onCreateEmbeddedChat) {
 				const createdChat = await onCreateEmbeddedChat();
@@ -3389,49 +2350,44 @@
 					toast.error($i18n.t('Failed to create chat'));
 					return null;
 				}
-				if (history !== _history) return null;
-
+				if (session.history !== _history) return null;
 				chat = createdChat;
 				_chatId = createdChat.id;
 				loadedChatIdProp = _chatId;
-				await chatId.set(_chatId);
-				await chatTitle.set(createdChat?.chat?.title ?? createdChat?.title ?? $i18n.t('Chat'));
-
-				params = structuredClone(createdChat?.chat?.params ?? {});
-				delete params.note_id;
-				chatFiles = mergeFiles(chatFiles, createdChat?.chat?.files ?? []);
+				chatId.set(_chatId);
+				chatTitle.set(createdChat?.chat?.title ?? createdChat?.title ?? $i18n.t('Chat'));
+				const nextParams = structuredClone(createdChat?.chat?.params ?? {});
+				delete nextParams.note_id;
+				session.params = nextParams;
+				session.chatFiles = mergeTrackedFiles(session.chatFiles, createdChat?.chat?.files ?? []);
 				await onSelectEmbeddedChat?.(_chatId);
 			} else if ($temporaryChatEnabled) {
 				_chatId = createTemporaryChatId($socket?.id);
-				await chatId.set(_chatId);
+				chatId.set(_chatId);
 			}
 			await tick();
 		}
-		if (history !== _history) return null;
+		if (session.history !== _history) return null;
 		return _chatId;
 	};
 
-	const submitHandler = async (
-		userPrompt: string,
-		{ _raw = false }: { _raw?: boolean } = {}
-	) => {
+	const submitHandler = async (userPrompt: string) => {
 		if (embedded && onBeforeNoteSubmit) {
 			try {
 				await onBeforeNoteSubmit();
-			} catch (error) {
-				toast.error(String(error));
+			} catch (err) {
+				toast.error(String(err));
 				return { status: 'rejected' };
 			}
 		}
 		if (processing === 'uploading') return { status: 'deferred' };
-		emitTyping(false);
+		typingPresence.emitTyping(false);
 
-		const _selectedModels = selectedModels.map((modelId) =>
+		const _selectedModels = session.selectedModels.map((modelId) =>
 			$models.map((m) => m.id).includes(modelId) ? modelId : ''
 		);
-
-		if (!equal(selectedModels, _selectedModels)) {
-			selectedModels = _selectedModels;
+		if (!equal(session.selectedModels, _selectedModels)) {
+			session.selectedModels = _selectedModels;
 		}
 
 		const commandResult = chatCommandController.handle(userPrompt);
@@ -3444,10 +2400,14 @@
 		const gate = evaluateChatSubmission({
 			pendingOAuthIntegration: pendingOAuthTools.length > 0,
 			prompt: userPrompt,
-			currentFileCount: files.length,
-			hasUnselectedModel: selectedModels.includes(''),
+			currentFileCount: session.files.length,
+			hasUnselectedModel: session.selectedModels.includes(''),
 			getVariables: () => {
-				const form = getChatVariablesForm(selectedModelIds, chatVariables, $models);
+				const form = getChatVariablesForm(
+					session.selectedModelIds,
+					session.chatVariables,
+					$models
+				);
 				return {
 					conflicts: form.conflicts.length,
 					missing: form.missing,
@@ -3455,11 +2415,9 @@
 				};
 			},
 			maximumFileCount: $config?.file?.max_count ?? null,
-			chatFileCount: chatFiles.length,
+			chatFileCount: session.chatFiles.length,
 			needsWebSearchConfirmation: Boolean(
-				$config?.features?.enable_web_search_confirmation &&
-				webSearchActive &&
-				!webSearchConfirmed
+				$config?.features?.enable_web_search_confirmation && webSearchActive && !webSearchConfirmed
 			)
 		});
 		if (gate.status === 'rejected') {
@@ -3476,7 +2434,7 @@
 					toast.error($i18n.t('Model not selected'));
 					break;
 				case 'chat-variables-conflict':
-					showChatVariablesModal = true;
+					session.showChatVariablesModal = true;
 					toast.error($i18n.t('Chat Variables have conflicting model definitions'));
 					break;
 				case 'file-limit':
@@ -3491,7 +2449,7 @@
 		}
 		if (gate.status === 'deferred') {
 			if (gate.reason === 'chat-variables-input') {
-				showChatVariablesModal = true;
+				session.showChatVariablesModal = true;
 			} else {
 				pendingWebSearchPrompt = userPrompt ?? '';
 				openWebSearchConfirm();
@@ -3499,25 +2457,25 @@
 			return { status: 'deferred' };
 		}
 
-		const currentHistory = history;
+		const currentHistory = session.history;
 		return await executeChatSubmission({
 			prompt: userPrompt,
 			history: currentHistory,
 			bridgeRequest: null,
-			isCurrentHistory: (candidateHistory) => history === candidateHistory,
+			isCurrentHistory: (candidateHistory) => session.history === candidateHistory,
 			resolveChatId: getChatId,
 			ensureChatId: initChatHandler,
 			hasPendingFiles: () =>
-				files.some((file) => file.status === 'pending' && file.file instanceof File),
-			uploadPendingFiles: async (sessionId) =>
-				(await messageInput?.uploadPendingFiles(sessionId)) ?? false,
+				session.files.some((file) => file.status === 'pending' && file.file instanceof File),
+			uploadPendingFiles: async (sessionId) => await session.composer.uploadPendingFiles(sessionId),
 			setProcessing: (state) => (processing = state),
-			notifyPreparationError: (error) => toast.error(`${error}`),
+			notifyPreparationError: (err) => toast.error(`${err}`),
 			getQueuedMessages: () => $chatRequestQueues[$chatId] ?? [],
-			getCurrentFiles: () => files,
+			getCurrentFiles: () => session.files,
 			isAssistantGenerating: () => {
-				// Ignore background tasks like title generation and follow-ups.
-				const lastMessage = history.currentId ? history.messages[history.currentId] : null;
+				const lastMessage = session.history.currentId
+					? session.history.messages[session.history.currentId]
+					: null;
 				return Boolean(lastMessage && lastMessage.role === 'assistant' && !lastMessage.done);
 			},
 			isMessageQueueEnabled: () => $settings?.enableMessageQueue ?? true,
@@ -3529,19 +2487,18 @@
 				})),
 			cloneFiles: (currentFiles) => structuredClone(currentFiles),
 			clearQueuedInput: () => {
-				messageInput?.setText('');
-				prompt = '';
-				files = [];
+				session.composer.setText('');
+				session.prompt = '';
+				session.files = [];
 			},
 			stopResponse,
 			waitForRender: tick,
 			prepareFinalInput: () => {
-				// Clear input and submit.
-				messageInput?.setText('');
-				prompt = '';
-				const submittedFiles = structuredClone(files);
-				files = [];
-				messageInput?.setText('');
+				session.composer.setText('');
+				session.prompt = '';
+				const submittedFiles = structuredClone(session.files);
+				session.files = [];
+				session.composer.setText('');
 				return submittedFiles;
 			},
 			submit: submitPrompt
@@ -3549,7 +2506,7 @@
 	};
 
 	const sendMessage = async (
-		_history,
+		_history: ChatHistory,
 		parentId: string,
 		{
 			messages = null,
@@ -3565,89 +2522,51 @@
 			regenerationMessageId?: string | null;
 		} = {}
 	) => {
-		if (autoScroll) {
-			scrollToBottom();
-		}
-
-		let _chatId = JSON.parse(JSON.stringify($chatId));
+		if (session.autoScroll) void scrollToBottom();
+		const _chatId = JSON.parse(JSON.stringify($chatId));
 		_history = structuredClone(_history);
 
-		const responseMessageIds: Record<PropertyKey, string> = {};
-		if (!modelId && atSelectedModel) {
-			selectedModels = [atSelectedModel.id];
-			atSelectedModel = undefined;
+		if (!modelId && session.atSelectedModel) {
+			session.selectedModels = [session.atSelectedModel.id];
+			session.atSelectedModel = undefined;
 		}
-		const selectedModelIds = modelId ? [modelId] : selectedModels;
-		if (!modelId && history.messages[parentId]) {
-			history.messages[parentId].models = [...selectedModelIds];
+		const targetModelIds = modelId ? [modelId] : session.selectedModels;
+		if (!modelId && session.history.messages[parentId]) {
+			session.history.messages[parentId].models = [...targetModelIds];
 		}
 
-		// Use a message_ids array with modelIdx to preserve separate columns for duplicate models.
-		const messageIdsList: Array<{
-			model_id: string;
-			message_id: string;
-			modelIdx: number;
-		}> = [];
-		for (const [_modelIdx, modelId] of selectedModelIds.entries()) {
-			const model = $models.filter((m) => m.id === modelId).at(0);
-
-			if (model) {
-				let responseMessageId = uuidv4();
-				let responseMessage = {
-					parentId: parentId,
-					id: responseMessageId,
-					childrenIds: [],
-					role: 'assistant',
-					user_id: $user?.id,
-					content: '',
-					done: false,
-					model: model.id,
-					modelName: model.name ?? model.id,
-					modelIdx: modelIdx ? modelIdx : _modelIdx,
-					timestamp: Math.floor(Date.now() / 1000) // Unix epoch
-				};
-
-				// Add message to history and Set currentId to messageId
-				history.messages[responseMessageId] = responseMessage;
-				history.currentId = responseMessageId;
-
-				// Append messageId to childrenIds of parent message
-				if (parentId !== null && history.messages[parentId]) {
-					history.messages[parentId].childrenIds = [
-						...history.messages[parentId].childrenIds,
-						responseMessageId
-					];
-				}
-
-				responseMessageIds[`${modelId}-${modelIdx ? modelIdx : _modelIdx}`] = responseMessageId;
-				messageIdsList.push({
-					model_id: modelId,
-					message_id: responseMessageId,
-					modelIdx: modelIdx ? modelIdx : _modelIdx
-				});
+		const { responseMessages, messageIdsList } = buildAssistantResponseEntries({
+			selectedModelIds: targetModelIds,
+			availableModels: $models,
+			parentId,
+			userId: $user?.id,
+			modelIdxOverride: modelIdx,
+			createId: uuidv4,
+			timestampSeconds: Math.floor(Date.now() / 1000)
+		});
+		for (const responseMessage of responseMessages) {
+			session.history.messages[responseMessage.id] = responseMessage;
+			session.history.currentId = responseMessage.id;
+			if (parentId !== null && session.history.messages[parentId]) {
+				session.history.messages[parentId].childrenIds = [
+					...session.history.messages[parentId].childrenIds,
+					responseMessage.id
+				];
 			}
 		}
-		history = history;
-
+		session.touchHistory();
 		await tick();
+		_history = structuredClone(session.history);
 
-		// Re-clone history so sendMessageSocket gets the response messages we just added
-		_history = structuredClone(history);
-
-		// Vision capability check
-		for (const mid of selectedModelIds) {
-			const model = $models.filter((m) => m.id === mid).at(0);
+		for (const mid of targetModelIds) {
+			const model = $models.find((m) => m.id === mid);
 			if (model) {
 				const hasImages = createMessagesList(_history, parentId).some((message) =>
 					message.files?.some(
-						(file) => file.type === 'image' || isRasterImageContentType(file?.content_type)
+						(file: any) => file.type === 'image' || isRasterImageContentType(file?.content_type)
 					)
 				);
-
-				if (
-					hasImages &&
-					!(model.info?.meta?.capabilities?.vision ?? true)
-				) {
+				if (hasImages && !((model.info?.meta?.capabilities as any)?.vision ?? true)) {
 					toast.error(
 						$i18n.t('Model {{modelName}} is not vision capable', {
 							modelName: model.name ?? model.id
@@ -3657,17 +2576,15 @@
 			}
 		}
 
-		// Single request — backend fans out to all models
-		const primaryModelId = selectedModelIds[0];
-		const primaryModel = $models.filter((m) => m.id === primaryModelId).at(0);
+		const primaryModelId = targetModelIds[0];
+		const primaryModel = $models.find((m) => m.id === primaryModelId);
 		const primaryResponseMessageId = messageIdsList[0]?.message_id;
 		let submittedTaskIds: string[] = [];
 
 		if (primaryModel && primaryResponseMessageId) {
 			const chatEventEmitter = await getChatEventEmitter(primaryModel.id, _chatId);
-
 			try {
-				scrollToBottom();
+				void scrollToBottom();
 				const completion = await sendMessageSocket(
 					primaryModel,
 					messages && messages.length > 0
@@ -3677,7 +2594,6 @@
 					primaryResponseMessageId,
 					_chatId,
 					{
-						// Send message_ids even for single-column regenerations to preserve modelIdx on reload.
 						messageIdsList: messageIdsList.length > 0 ? messageIdsList : undefined,
 						regenerationPrompt,
 						regenerationMessageId
@@ -3698,22 +2614,21 @@
 		};
 	};
 
-	const getFeatures = () => {
-		return buildChatRequestFeatures({
+	const getFeatures = () =>
+		buildChatRequestFeatures({
 			config: $config,
 			user: $user,
-			codeInterpreterEnabled,
+			codeInterpreterEnabled: session.codeInterpreterEnabled,
 			webSearchActive,
 			settingsMemory: $settings?.memory
 		});
-	};
 
 	const sendMessageSocket = async (
-		model,
-		_messages,
-		_history,
-		responseMessageId,
-		_chatId,
+		model: any,
+		_messages: any[],
+		_history: ChatHistory,
+		responseMessageId: string,
+		_chatId: string,
 		{
 			messageIdsList,
 			regenerationPrompt,
@@ -3730,19 +2645,18 @@
 	) => {
 		const responseMessage = _history.messages[responseMessageId];
 		const userMessage = _history.messages[responseMessage.parentId];
-
 		const chatRequestFiles = buildChatRequestFiles({
-			chatFiles,
+			chatFiles: session.chatFiles,
 			messages: _messages,
 			userFiles: userMessage?.files ?? [],
 			cloneTrackedFiles: (trackedFiles) => structuredClone(trackedFiles),
 			isRasterImageContentType,
 			equal
 		});
-		chatFiles = chatRequestFiles.chatFiles;
-		const files = chatRequestFiles.files;
+		session.chatFiles = chatRequestFiles.chatFiles;
+		const reqFiles = chatRequestFiles.files;
 
-		scrollToBottom();
+		void scrollToBottom();
 		await tick();
 
 		let userLocation;
@@ -3754,22 +2668,20 @@
 		}
 
 		const stream =
-			model?.info?.params?.stream_response ??
-			params?.stream_response ??
-			$settings?.params?.stream_response ??
+			(model?.info as any)?.params?.stream_response ??
+			(session.params as any)?.stream_response ??
+			($settings?.params as any)?.stream_response ??
 			true;
-		// Persisted chat history is loaded server-side; only temporary chats send it here.
 		const messages = buildChatRequestMessages({
-			systemPrompt: params?.system || $settings.system,
-			isTemporaryChat: $temporaryChatEnabled,
+			systemPrompt: (session.params as any)?.system || ($settings as any).system,
+			isTemporaryChat: Boolean($temporaryChatEnabled),
 			historyMessages: _messages,
 			processDetails,
 			isRasterImageContentType
 		});
-
 		const toolRouting = buildChatRequestToolRouting({
-			selectedToolIds,
-			selectedSkillIds,
+			selectedToolIds: session.selectedToolIds,
+			selectedSkillIds: session.selectedSkillIds,
 			enableToolServers: $config?.features?.enable_tool_servers,
 			enableTools: $config?.features?.enable_tools,
 			toolServers: $toolServers
@@ -3782,9 +2694,11 @@
 			modelId: model.id,
 			messages,
 			settingsParams: $settings?.params,
-			modelParams: params,
-			stop: normalizeStopTokens(params?.stop ?? $settings?.params?.stop),
-			files,
+			modelParams: session.params,
+			stop: normalizeStopTokens(
+				(session.params as any)?.stop ?? ($settings?.params as any)?.stop
+			),
+			files: reqFiles,
 			embedded,
 			noteFiles,
 			toolRouting,
@@ -3795,7 +2709,7 @@
 				$user?.email
 			),
 			includeChatVariables: useChatVariablesFallback,
-			chatVariables,
+			chatVariables: session.chatVariables,
 			modelItem: $models.find((m) => m.id === model.id),
 			sessionId: $socket?.id,
 			chatId: _chatId,
@@ -3825,12 +2739,12 @@
 			localStorage.token,
 			requestPayload,
 			`${WEAI_BASE_URL}/api`
-		).catch((error) =>
+		).catch((err) =>
 			applyChatRequestFailure({
-				error,
+				error: err,
 				responseMessageId,
 				responseMessage,
-				history,
+				history: session.history,
 				translate: (key) => $i18n.t(key),
 				notify: (message) => toast.error(message)
 			})
@@ -3841,25 +2755,24 @@
 			responseMessageId,
 			responseMessage,
 			messageIdsList,
-			messages: history.messages,
+			messages: session.history.messages,
 			onError: handleOpenAIError,
 			onToolCallResolved
 		});
 
 		if (responseOutcome === 'success') {
-			// Finish new-chat setup only if navigation has not changed the active chat during the request.
 			await adoptChatResponse({
 				responseChatId: res.chat_id,
 				requestChatId: _chatId,
 				activeChatId: $chatId,
-				hasResponseMessage: !!history.messages[responseMessageId],
+				hasResponseMessage: !!session.history.messages[responseMessageId],
 				userMessage,
-				parentMessage: history.messages[userMessage?.id],
+				parentMessage: session.history.messages[userMessage?.id],
 				queueStore: chatRequestQueues,
-				temporaryChatEnabled: $temporaryChatEnabled,
+				temporaryChatEnabled: Boolean($temporaryChatEnabled),
 				embedded,
 				token: localStorage.token,
-				params,
+				params: session.params,
 				setChatId: (id) => chatId.set(id),
 				getDraft: getChatInputDraft,
 				saveDraft,
@@ -3880,34 +2793,33 @@
 				hasSocketSession: Boolean(requestPayload.session_id && $socket?.connected),
 				responseMessageId,
 				messageIdsList,
-				messages: history.messages
+				messages: session.history.messages
 			})
 		) {
 			await loadChat();
 		}
 
 		await tick();
-		if (shouldAutoScrollResponse()) {
-			scrollToBottom();
-		}
+		if (shouldAutoScrollResponse()) void scrollToBottom();
 		return res;
 	};
 
-	const handleOpenAIError = (error, responseMessage) => {
+	const handleOpenAIError = (err: any, responseMessage: any) => {
 		applyOpenAIResponseError({
-			error,
+			error: err,
 			responseMessage,
-			history,
+			history: session.history,
 			getErrorMessage,
 			fallbackMessage: $i18n.t('Server connection failed'),
 			notify: (message) => toast.error(message)
 		});
 	};
 
-	const stopResponse = async (processQueue = true, messageId = history.currentId) => {
-		const responseMessage = messageId ? history.messages[messageId] : null;
-		if (responseMessage && (responseMessage.user_id ?? chat?.user_id ?? $user?.id) !== $user?.id)
+	const stopResponse = async (processQueue = true, messageId = session.history.currentId) => {
+		const responseMessage = messageId ? session.history.messages[messageId] : null;
+		if (responseMessage && (responseMessage.user_id ?? chat?.user_id ?? $user?.id) !== $user?.id) {
 			return;
+		}
 		cancelBrowserInteractions();
 		const hasTaskIds = (taskIds?.length ?? 0) > 0;
 		const hasPendingAssistantResponse =
@@ -3916,32 +2828,27 @@
 
 		if (hasTaskIds || hasPendingAssistantResponse) {
 			if ($chatId) {
-				await stopTasksByChatId(localStorage.token, $chatId).catch((error) => {
-					toast.error(`${error}`);
+				await stopTasksByChatId(localStorage.token, $chatId).catch((err) => {
+					toast.error(`${err}`);
 					return null;
 				});
 			} else {
-				for (const taskId of taskIds) {
-					const res = await stopTask(localStorage.token, taskId).catch((error) => {
-						toast.error(`${error}`);
+				for (const taskId of taskIds ?? []) {
+					await stopTask(localStorage.token, taskId).catch((err) => {
+						toast.error(`${err}`);
 						return null;
 					});
 				}
 			}
-
 			chatTaskLifecycle.setTaskIds(null);
-
-			// Set all response messages to done
-			if (responseMessage?.parentId && history.messages[responseMessage.parentId]) {
-				for (const messageId of history.messages[responseMessage.parentId].childrenIds) {
-					history.messages[messageId].done = true;
-					clearContextCompaction(messageId);
+			if (responseMessage?.parentId && session.history.messages[responseMessage.parentId]) {
+				for (const childId of session.history.messages[responseMessage.parentId].childrenIds) {
+					session.history.messages[childId].done = true;
+					clearContextCompaction(childId);
 				}
+				session.touchHistory();
 			}
-
-			if (shouldAutoScrollResponse()) {
-				scrollToBottom();
-			}
+			if (shouldAutoScrollResponse()) void scrollToBottom();
 		}
 
 		if (generating) {
@@ -3949,102 +2856,81 @@
 			generationController?.abort();
 			generationController = null;
 		}
-
-		if (processQueue) {
-			await processNextInQueue($chatId);
-		}
+		if (processQueue) await processNextInQueue($chatId);
 	};
 
-	const submitMessage = async (parentId, prompt) => {
-		let userPrompt = prompt;
-		let userMessageId = uuidv4();
-
-		let userMessage = {
+	const submitMessage = async (parentId: string | null, userPrompt: string) => {
+		const userMessageId = uuidv4();
+		const userMessage = {
 			id: userMessageId,
-			parentId: parentId,
+			parentId,
 			childrenIds: [],
 			role: 'user',
 			user_id: $user?.id,
 			user: { id: $user?.id, name: $user?.name },
 			content: userPrompt,
-			models: selectedModels,
-			timestamp: Math.floor(Date.now() / 1000) // Unix epoch
+			models: session.selectedModels,
+			timestamp: Math.floor(Date.now() / 1000)
 		};
-
 		if (parentId !== null) {
-			history.messages[parentId].childrenIds = [
-				...history.messages[parentId].childrenIds,
+			session.history.messages[parentId].childrenIds = [
+				...session.history.messages[parentId].childrenIds,
 				userMessageId
 			];
 		}
-
-		history.messages[userMessageId] = userMessage;
-		history.currentId = userMessageId;
-
+		session.history.messages[userMessageId] = userMessage;
+		session.history.currentId = userMessageId;
+		session.touchHistory();
 		await tick();
-
-		if (autoScroll) {
-			scrollToBottom();
-		}
-
-		await sendMessage(history, userMessageId);
+		if (session.autoScroll) void scrollToBottom();
+		await sendMessage(session.history, userMessageId);
 	};
 
-	const regenerateResponse = async (message, suggestionPrompt = null) => {
-		console.log('regenerateResponse');
-
-		if (history.currentId) {
-			let userMessage = history.messages[message.parentId];
-
-			if (!userMessage) {
-				toast.error($i18n.t('Parent message not found'));
-				return;
-			}
-
-			if (autoScroll) {
-				scrollToBottom();
-			}
-
-			const currentModels = atSelectedModel ? [atSelectedModel.id] : selectedModels;
-			const options = {
-				...(suggestionPrompt
-					? {
-							messages: createMessagesList(history, message.id),
-							regenerationPrompt: suggestionPrompt,
-							regenerationMessageId: message.id
-						}
-					: {}),
-				...((userMessage.models ?? currentModels).length > 1 && currentModels.length > 1
-					? {
-							// Regenerate the selected column with its current model.
-							modelId: currentModels[message.modelIdx ?? 0] ?? message.model,
-							modelIdx: message.modelIdx
-						}
-					: {})
-			};
-			userMessage.models = [...currentModels];
-			await sendMessage(history, userMessage.id, options);
+	const regenerateResponse = async (message: any, suggestionPrompt: string | null = null) => {
+		if (!session.history.currentId) return;
+		const userMessage = session.history.messages[message.parentId];
+		if (!userMessage) {
+			toast.error($i18n.t('Parent message not found'));
+			return;
 		}
+		if (session.autoScroll) void scrollToBottom();
+		const currentModels = session.atSelectedModel
+			? [session.atSelectedModel.id]
+			: session.selectedModels;
+		const options = {
+			...(suggestionPrompt
+				? {
+						messages: createMessagesList(session.history, message.id),
+						regenerationPrompt: suggestionPrompt,
+						regenerationMessageId: message.id
+					}
+				: {}),
+			...((userMessage.models ?? currentModels).length > 1 && currentModels.length > 1
+				? {
+						modelId: currentModels[message.modelIdx ?? 0] ?? message.model,
+						modelIdx: message.modelIdx
+					}
+				: {})
+		};
+		userMessage.models = [...currentModels];
+		await sendMessage(session.history, userMessage.id, options);
 	};
 
-	const continueResponse = async (message) => {
-		console.log('continueResponse');
+	const continueResponse = async (message: any) => {
 		const _chatId = JSON.parse(JSON.stringify($chatId));
-
-		if (history.messages[message.id].done == true) {
-			const responseMessage = history.messages[message.id];
+		if (session.history.messages[message.id]?.done === true) {
+			const responseMessage = session.history.messages[message.id];
 			responseMessage.done = false;
+			session.touchHistory();
 			await tick();
-
-			const model = $models
-				.filter((m) => m.id === (responseMessage?.selectedModelId ?? responseMessage.model))
-				.at(0);
-
+			const model = $models.find(
+				(m) => m.id === (responseMessage?.selectedModelId ?? responseMessage.model)
+			);
 			if (model) {
 				await sendMessageSocket(
 					model,
-					createMessagesList(history, responseMessage.id),
-					history,
+					createMessagesList(session.history, responseMessage.id),
+					session.history,
 					responseMessage.id,
 					_chatId,
 					{ continueResponse: true, continuationId: uuidv4() }
@@ -4053,25 +2939,20 @@
 		}
 	};
 
-	const mergeResponses = async (messageId, responses, _chatId) => {
-		console.log('mergeResponses', messageId, responses);
-		const message = history.messages[messageId];
-		const mergedResponse = {
-			status: true,
-			content: ''
-		};
+	const mergeResponses = async (messageId: string, responses: any[], _chatId: string) => {
+		const message = session.history.messages[messageId];
+		const mergedResponse = { status: true, content: '' };
 		message.merged = mergedResponse;
-		history.messages[messageId] = message;
-
+		session.history.messages[messageId] = message;
+		session.touchHistory();
 		try {
 			generating = true;
 			const [res, controller] = await generateMoACompletion(
 				localStorage.token,
 				message.model ?? '',
-				message.parentId ? history.messages[message.parentId].content : '',
+				message.parentId ? session.history.messages[message.parentId].content : '',
 				responses
 			);
-
 			if (res && res.ok && res.body && generating) {
 				generationController = controller as AbortController;
 				const textStream = await createOpenAITextStream(
@@ -4079,122 +2960,99 @@
 					Boolean($settings?.splitLargeChunks ?? false)
 				);
 				for await (const update of textStream) {
-					const { value, done, sources, error, usage } = update;
+					const { value, done, error } = update;
 					if (error || done) {
 						generating = false;
 						generationController = null;
 						break;
 					}
-
-					if (mergedResponse.content == '' && value == '\n') {
-						continue;
-					} else {
+					if (!(mergedResponse.content == '' && value == '\n')) {
 						mergedResponse.content += value;
-						history.messages[messageId] = message;
+						session.history.messages[messageId] = message;
+						session.touchHistory();
 					}
-
 					autoScrollToBottom();
 				}
-
-				await saveChatHandler(_chatId, history);
-			} else {
-				console.error(res);
+				await saveChatHandler(_chatId, session.history);
 			}
-		} catch (e) {
-			console.error(e);
+		} catch (err) {
+			console.error(err);
 		}
 	};
 
-	const initChatHandler = async (_history: typeof history) => {
+	const initChatHandler = async (_history: ChatHistory) => {
 		let _chatId = $chatId;
 		const selectedFolderId = $selectedFolder?.id;
-
 		if (!$temporaryChatEnabled) {
 			const createdChat = await createNewChat(
 				localStorage.token,
 				{
 					id: _chatId,
 					title: $i18n.t('New Chat'),
-					models: selectedModels,
-					system: $settings.system ?? undefined,
-					params: params,
+					models: session.selectedModels,
+					system: ($settings as any).system ?? undefined,
+					params: session.params,
 					history: _history,
 					messages: createMessagesList(_history, _history.currentId),
 					tags: [],
 					timestamp: Date.now()
 				},
 				$selectedFolder?.id,
-				chatVariables
+				session.chatVariables
 			);
-
 			if (!createdChat?.id) throw new Error($i18n.t('Failed to create chat'));
-			if (history !== _history || $chatId !== _chatId) return '';
+			if (session.history !== _history || $chatId !== _chatId) return '';
 			chat = createdChat;
 			_chatId = chat.id;
-			await chatId.set(_chatId);
-
+			chatId.set(_chatId);
 			if (!embedded) {
-				saveDraft(getChatInputDraft(), _chatId, false);
+				void saveDraft(getChatInputDraft(), _chatId, false);
 				window.history.replaceState(window.history.state, '', `/c/${_chatId}`);
 			}
-
 			await tick();
-
-			if (!embedded) {
-				await refreshChatList(localStorage.token);
-			}
-
-			if (selectedFolderId) {
-				await refreshFolderChatLists(selectedFolderId, chat);
-			}
-
+			if (!embedded) await refreshChatList(localStorage.token);
+			if (selectedFolderId) await refreshFolderChatLists(selectedFolderId, chat);
 			selectedFolder.set(null);
 		} else {
 			_chatId = isTemporaryChatId(_chatId) ? _chatId : createTemporaryChatId($socket?.id);
-			await chatId.set(_chatId);
+			chatId.set(_chatId);
 		}
 		await tick();
-
 		return _chatId;
 	};
 
-	const saveChatHandler = async (_chatId, history) => {
+	const saveChatHandler = async (_chatId: string, currentHistory: ChatHistory) => {
 		if (isShared) return;
-		if ($chatId == _chatId) {
-			if (!$temporaryChatEnabled) {
-				chat = await updateChatById(localStorage.token, _chatId, {
-					models: selectedModels,
-					history: history,
-					messages: createMessagesList(history, history.currentId),
-					files: chatFiles
-				});
-			}
+		if ($chatId == _chatId && !$temporaryChatEnabled) {
+			chat = await updateChatById(localStorage.token, _chatId, {
+				models: session.selectedModels,
+				history: currentHistory,
+				messages: createMessagesList(currentHistory, currentHistory.currentId),
+				files: session.chatFiles
+			});
 		}
 	};
 
 	const saveParam = async (key: string, value: unknown) => {
 		if (isShared || !$chatId || $temporaryChatEnabled || isTemporaryChatId($chatId)) return;
-		await updateChatParams(localStorage.token, $chatId, { [key]: value }).catch((error) => {
-			toast.error(`${error}`);
+		await updateChatParams(localStorage.token, $chatId, { [key]: value }).catch((err) => {
+			toast.error(`${err}`);
 		});
 	};
 
-	const saveControls = async (models: string[] | null = null) => {
+	const saveControls = async (modelsToSave: string[] | null = null) => {
 		if (isShared) return;
 		if (!$chatId || $temporaryChatEnabled || chat?.id !== $chatId) return;
-		// Model choices are passed explicitly; automatic fallbacks must not be saved.
-		if (!models?.length || !models.every(Boolean)) models = null;
-		if (!models && equal(chatFiles, chat.chat?.files ?? [])) return;
+		if (!modelsToSave?.length || !modelsToSave.every(Boolean)) modelsToSave = null;
+		if (!modelsToSave && equal(session.chatFiles, chat.chat?.files ?? [])) return;
 		const id = $chatId;
-
 		const res = await updateChatById(localStorage.token, id, {
-			files: chatFiles,
-			...(models ? { models } : {})
+			files: session.chatFiles,
+			...(modelsToSave ? { models: modelsToSave } : {})
 		}).catch((err) => {
 			console.error('[controls autosave]', err);
 			return null;
 		});
-		// Refresh the dedupe baseline so a later revert still saves.
 		if (res && $chatId === id) chat = res;
 	};
 
@@ -4202,52 +3060,49 @@
 		setItem: (key, value) => sessionStorage.setItem(key, value),
 		removeItem: (key) => sessionStorage.removeItem(key)
 	});
-	// chatIdProp is empty for chats started from the home page (URL set via replaceState)
 	const getDraftChatId = () => chatIdProp || $chatId || null;
-
-	const getChatInputDraft = () => prepareChatInputDraft({
-		prompt,
-		files,
-		selectedToolIds,
-		selectedSkillIds,
-		webSearchEnabled,
-		codeInterpreterEnabled
-	});
+	const getChatInputDraft = () =>
+		prepareChatInputDraft({
+			prompt: session.prompt,
+			files: session.files,
+			selectedToolIds: session.selectedToolIds,
+			selectedSkillIds: session.selectedSkillIds,
+			webSearchEnabled: session.webSearchEnabled,
+			codeInterpreterEnabled: session.codeInterpreterEnabled
+		});
 	const saveDraft = draftController.save;
+	const clearDraft = draftController.clear;
 
 	const oauthRedirectHandler = async (
-		tool: {
-			id: string;
-			serverId: string;
-			authType?: string | null;
-		},
+		tool: { id: string; serverId: string; authType?: string | null },
 		draft = getChatInputDraft()
 	) => {
 		await tick();
 		saveSessionSelectedModels();
 		try {
-			await draftController.saveForOAuth(prepareOAuthChatInputDraft({ ...draft, files }), getDraftChatId());
+			await draftController.saveForOAuth(
+				prepareOAuthChatInputDraft({ ...draft, files: session.files }),
+				getDraftChatId()
+			);
 			await initiateOAuthRedirect(tool);
-		} catch (error) {
-			toast.error(error instanceof Error ? error.message : String(error));
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : String(err));
 		}
 	};
 
-	const clearDraft = draftController.clear;
-
-	const moveChatHandler = async (chatId, folderId) => {
-		if (chatId && folderId) {
-			const res = await updateChatFolderIdById(localStorage.token, chatId, folderId).catch(
-				(error) => {
-					toast.error(`${error}`);
-					return null;
-				}
-			);
-
+	const moveChatHandler = async (targetChatId: string, folderId: string) => {
+		if (targetChatId && folderId) {
+			const res = await updateChatFolderIdById(
+				localStorage.token,
+				targetChatId,
+				folderId
+			).catch((err) => {
+				toast.error(`${err}`);
+				return null;
+			});
 			if (res) {
 				await refreshChatList(localStorage.token, { refreshPinned: true });
 				await refreshFolderChatLists();
-
 				toast.success($i18n.t('Chat moved successfully'));
 			}
 		} else {
@@ -4258,54 +3113,283 @@
 	const archiveChatHandler = async (id: string) => {
 		try {
 			const res = await archiveChatById(localStorage.token, id);
-			initNewChat();
+			void initNewChat();
 			await goto('/');
 			await refreshChatList(localStorage.token, { refreshPinned: true });
 			await refreshFolderChatLists();
 			toast.success(res?.archived ? $i18n.t('Chat archived.') : $i18n.t('Chat unarchived.'));
-		} catch (error) {
-			console.error('Error archiving chat:', error);
+		} catch (err) {
+			console.error('Error archiving chat:', err);
 			toast.error($i18n.t('Failed to archive chat.'));
 		}
 	};
-
-	let showDeleteConfirm = false;
 
 	const confirmWebSearch = async () => {
 		const userPrompt = pendingWebSearchPrompt;
 		pendingWebSearchPrompt = null;
 		webSearchConfirmed = true;
-
-		if (userPrompt !== null) {
-			await submitHandler(userPrompt);
-		} else {
-			webSearchEnabled = true;
-		}
+		if (userPrompt !== null) await submitHandler(userPrompt);
+		else session.webSearchEnabled = true;
 	};
 
-	const deleteChatHandler = async (id: string) => {
+	const deleteChatHandler = async () => {
 		showDeleteConfirm = true;
 	};
 
 	const confirmDeleteChat = async () => {
 		const id = $chatId;
 		if (!id) return;
-
 		try {
 			const res = await deleteChatById(localStorage.token, id);
 			if (res) {
-				initNewChat();
+				void initNewChat();
 				await goto('/');
 				await refreshChatList(localStorage.token, { refreshPinned: true });
 				await refreshFolderChatLists();
 				allTags.set(await getAllTags(localStorage.token));
 				toast.success($i18n.t('Chat deleted.'));
 			}
-		} catch (error) {
-			console.error('Error deleting chat:', error);
-			toast.error(`${error}`);
+		} catch (err) {
+			console.error('Error deleting chat:', err);
+			toast.error(`${err}`);
 		}
 	};
+
+	// Reactive effects (reading triggers cleanly, invoking actions via untrack)
+	$effect(() => {
+		const id = chatIdProp;
+		if (id && id !== loadedChatIdProp) {
+			noteChatDebug('chatIdProp changed; loading linked chat', {
+				previousChatIdProp: loadedChatIdProp
+			});
+			loadedChatIdProp = id;
+			untrack(() => void navigateHandler());
+		}
+	});
+	$effect(() => {
+		if (embedded && embeddedDraftKey && embeddedDraftKey !== currentDraftKey) {
+			noteChatDebug('embedded draft requested', { embeddedDraftKey });
+			currentDraftKey = embeddedDraftKey;
+			untrack(() => void initEmbeddedDraft());
+		}
+	});
+	$effect(() => {
+		const isReady = !loading && !$temporaryChatEnabled && $chatId && session.chatFiles;
+		if (isReady) {
+			untrack(() => {
+				clearTimeout(saveControlsTimer);
+				saveControlsTimer = setTimeout(saveControls, 400);
+			});
+		}
+	});
+	$effect(() => {
+		const modelSearchParam =
+			$page.url.searchParams.get('models') || $page.url.searchParams.get('model');
+		if (
+			chatIdProp === '' &&
+			$models.length > 0 &&
+			!session.selectedModels?.some((modelId) => modelId) &&
+			!modelSearchParam
+		) {
+			untrack(() => {
+				const fallbackModels = normalizeSelectedModels(session.selectedModels);
+				if (!equal(fallbackModels, session.selectedModels)) {
+					session.selectedModels = fallbackModels;
+					if (!loading && !modelDefaults) void setDefaults();
+				}
+			});
+		}
+	});
+	$effect(() => {
+		if (
+			!settingDefaults &&
+			$chatId &&
+			autoEnabledDriveMcpForChatId !== $chatId &&
+			($tools?.length ?? 0) > 0 &&
+			hasDriveFileAttachment(session.chatFiles, session.history?.messages)
+		) {
+			untrack(() => {
+				const driveMcpToolIds = getChatDriveWorkspaceToolIds();
+				if (driveMcpToolIds.length > 0) {
+					const missingDriveTools = driveMcpToolIds.filter(
+						(id) => !session.selectedToolIds.includes(id)
+					);
+					if (missingDriveTools.length > 0) {
+						session.selectedToolIds = [...session.selectedToolIds, ...missingDriveTools];
+					}
+					autoEnabledDriveMcpForChatId = $chatId;
+				}
+			});
+		}
+	});
+	$effect(() => {
+		const ids = session.selectedModelIds;
+		if (!loading && modelDefaults && !equal(ids, defaultsModelIds)) {
+			untrack(() => void setDefaults(true));
+		}
+	});
+	$effect(() => {
+		if (!webSearchActive) untrack(() => resetWebSearchConfirmation());
+	});
+	$effect(() => {
+		if (compactionChatId !== $chatId) {
+			compactionChatId = $chatId;
+			untrack(() => contextCompactions.set({}));
+		}
+	});
+	$effect(() => {
+		if (a2uiChatId !== $chatId) {
+			const previousChatId = a2uiChatId;
+			a2uiChatId = $chatId;
+			untrack(() => {
+				if (previousChatId && previousChatId !== $chatId) {
+					resetA2UISurfaces();
+					clearExpandedA2UIForChat(previousChatId);
+				}
+			});
+		}
+	});
+	$effect(() => {
+		const currentHistory = session.history;
+		untrack(() => {
+			const payloads = extractChronologicalA2UIPayloads(currentHistory);
+			let signature = '';
+			if (payloads.length > 0) {
+				try {
+					signature = JSON.stringify(payloads);
+				} catch {
+					signature = String(payloads.length);
+				}
+			}
+			if (signature !== lastA2UIEmbedSignature) {
+				lastA2UIEmbedSignature = signature;
+				a2uiRegistry.reconcileFromMessagePayloads(payloads);
+			}
+		});
+	});
+	$effect(() => {
+		if (isShared && chat?.user_id) {
+			const ownerId = chat.user_id;
+			untrack(() => void resolveChatOwner(ownerId));
+		} else {
+			chatOwner = null;
+		}
+	});
+	$effect(() => {
+		if (!session.prompt.trim()) {
+			untrack(() => typingPresence.emitTyping(false));
+		}
+	});
+	$effect(() => {
+		const activeSocket = $socket;
+		const id = $chatId;
+		const temp = Boolean($temporaryChatEnabled);
+		untrack(() => syncChatRoom(activeSocket, id, temp));
+	});
+	$effect(() => {
+		const modelsList = session.selectedModels;
+		if (modelsList && chatIdProp !== '') {
+			untrack(() => saveSessionSelectedModels());
+		}
+	});
+	$effect(() => {
+		if (!embedded && !loading && messagesRef && chat && chat.id === $page.params.id) {
+			const target = $page.url.searchParams.get('message');
+			const chatKey = `${chat.id}:${target}`;
+			untrack(() => {
+				if (target && session.history.messages[target] && chatKey !== revealedSearchMessage) {
+					revealedSearchMessage = chatKey;
+					session.autoScroll = false;
+					session.history.currentId = getDeepestChildId(session.history, target);
+					session.touchHistory();
+					void tick().then(() => messagesRef?.scrollToMessage(target));
+				} else if (!target) {
+					revealedSearchMessage = '';
+				}
+			});
+		}
+	});
+	$effect(() => {
+		const currentHistory = session.history;
+		untrack(() => onHistoryChange(currentHistory));
+	});
+
+	onMount(() => {
+		loading = true;
+		window.addEventListener('message', onMessageHandler);
+		$socket?.on('events', chatEventHandler);
+		$socket?.on('connect', handleSocketConnect);
+		$socket?.on('disconnect', typingPresence.clearTyping);
+		$socket?.on('disconnect', typingPresence.clearPresence);
+		$socket?.on('disconnect', cancelBrowserInteractions);
+
+		if ($page.url.pathname === '/' || $page.url.pathname.startsWith('/folders/')) {
+			void tick().then(initNewChat);
+		}
+
+		const showArtifactsSubscribe = showArtifacts.subscribe((value) => {
+			if (value) getContents();
+		});
+		const selectedFolderSubscribe = selectedFolder.subscribe(async (folder) => {
+			await tick();
+			if (!session.history.currentId && folder) {
+				const folderModels = normalizeSelectedModels(folder.data?.model_ids ?? []);
+				if (!equal(session.selectedModels, folderModels)) {
+					session.selectedModels = folderModels;
+				}
+			}
+		});
+
+		const storageChatInput = sessionStorage.getItem(
+			`chat-input${chatIdProp ? `-${chatIdProp}` : ''}`
+		);
+		const init = async () => {
+			if (!chatIdProp) {
+				loading = false;
+				await tick();
+			}
+			if (storageChatInput) {
+				session.prompt = '';
+				session.composer.setText('');
+				session.files = [];
+				session.selectedToolIds = [];
+				session.selectedSkillIds = [];
+				session.webSearchEnabled = false;
+				session.codeInterpreterEnabled = false;
+				await restoreChatInput(storageChatInput);
+			}
+			session.composer.focus({ preventScroll: true });
+		};
+		void init();
+
+		return () => {
+			try {
+				cancelBrowserInteractions();
+				clearTimeout(saveControlsTimer);
+				void saveControls();
+				if (chatIdProp && !$temporaryChatEnabled) updateLastReadAt(chatIdProp);
+				showArtifactsSubscribe();
+				selectedFolderSubscribe();
+				typingPresence.clearTyping();
+				typingPresence.clearPresence();
+				if (joinedChatId && $socket?.connected) {
+					$socket.emit('events:chat', { chat_id: joinedChatId, data: { type: 'leave' } });
+				}
+				joinedChatId = '';
+				chatId.set('');
+				chatTitle.set('');
+				window.removeEventListener('message', onMessageHandler);
+				$socket?.off('events', chatEventHandler);
+				$socket?.off('connect', handleSocketConnect);
+				$socket?.off('disconnect', typingPresence.clearTyping);
+				$socket?.off('disconnect', typingPresence.clearPresence);
+				$socket?.off('disconnect', cancelBrowserInteractions);
+				contextCompactions.set({});
+			} catch (e) {
+				console.error(e);
+			}
+		};
+	});
 </script>
 
 <svelte:head>
@@ -4316,56 +3400,10 @@
 	</title>
 </svelte:head>
 
-{#if getChatVariablesForm(selectedModelIds, chatVariables, $models).conflicts.length > 0}
-	<Modal ariaLabel={$i18n.t('Chat Variables')} bind:show={showChatVariablesModal} size="md">
-		<div>
-			<div class="flex justify-between px-4 pt-3 pb-1 dark:text-gray-300">
-				<div class="self-center text-sm font-medium">
-					{$i18n.t('Chat Variables')}
-				</div>
-				<button
-					aria-label={$i18n.t('Close')}
-					class="self-center rounded-lg py-1 text-gray-500 transition hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 px-0"
-					on:click={() => {
-						showChatVariablesModal = false;
-					}}
-				>
-					<XMark className="size-4" />
-				</button>
-			</div>
-
-			<div class="px-5 pb-4 text-sm text-gray-600 dark:text-gray-300">
-				<div class="mb-2 text-xs text-gray-500 dark:text-gray-400">
-					{$i18n.t('Selected models define incompatible Chat Variables.')}
-				</div>
-				<div class="flex flex-col gap-1">
-					{#each getChatVariablesForm(selectedModelIds, chatVariables, $models).conflicts as conflict}
-						<div class="rounded-lg border border-red-200 px-3 py-2 text-xs dark:border-red-900/60">
-							<div class="font-medium text-red-600 dark:text-red-400">
-								{conflict.key}
-							</div>
-							<div class="mt-1 text-gray-500 dark:text-gray-400">
-								{conflict.modelIds.join(', ')}
-							</div>
-						</div>
-					{/each}
-				</div>
-			</div>
-		</div>
-	</Modal>
-{:else}
-	<InputVariablesModal
-		bind:show={showChatVariablesModal}
-		title={$i18n.t('Chat Variables')}
-		variables={getChatVariablesForm(selectedModelIds, chatVariables, $models).variables}
-		onSave={saveChatVariables}
-	/>
-{/if}
-
-<EventConfirmDialog
-	show={pendingUrlActions !== null}
-	title={$i18n.t('Open link')}
-	on:confirm={async () => {
+<ChatModals
+	{embedded}
+	{pendingUrlActions}
+	onConfirmUrlActions={async () => {
 		const actions = pendingUrlActions;
 		const url = $page.url.href;
 		pendingUrlActions = null;
@@ -4375,95 +3413,23 @@
 			await uploadWeb(source);
 		}
 	}}
-	on:cancel={() => (pendingUrlActions = null)}
->
-	<div class="text-sm text-gray-500 space-y-2 max-h-60 overflow-auto break-words">
-		{#if pendingUrlActions?.urls.length}
-			<p>{$i18n.t('Load content from these URLs?')}</p>
-			{#each pendingUrlActions.urls as url}
-				<p>{url}</p>
-			{/each}
-		{/if}
-	</div>
-</EventConfirmDialog>
-
-<WebSearchConfirmDialog
-	bind:show={showWebSearchConfirm}
-	title={$i18n.t('Use Web Search?')}
-	message={($config?.features?.web_search_confirmation_content ?? '').trim() !== ''
-		? ($config?.features?.web_search_confirmation_content ?? '')
-		: $i18n.t('Your query will be sent to the configured web search provider.')}
-	confirmLabel={$i18n.t('Continue')}
-	cancelLabel={$i18n.t('Cancel')}
-	on:confirm={confirmWebSearch}
-	on:cancel={() => {
-		if (pendingWebSearchPrompt === null) {
-			webSearchEnabled = false;
-		}
+	onCancelUrlActions={() => {
+		pendingUrlActions = null;
+	}}
+	bind:showWebSearchConfirm
+	onConfirmWebSearch={confirmWebSearch}
+	onCancelWebSearch={() => {
+		if (pendingWebSearchPrompt === null) session.webSearchEnabled = false;
 		pendingWebSearchPrompt = null;
 	}}
+	bind:showDeleteConfirm
+	onConfirmDeleteChat={confirmDeleteChat}
+	{browserInteraction}
+	onResolveBrowserInteraction={resolveBrowserInteraction}
+	bind:showA2UIModal
+	{expandedEmbeddedA2UI}
+	onSaveChatVariables={saveChatVariables}
 />
-
-<DeleteConfirmDialog
-	bind:show={showDeleteConfirm}
-	title={$i18n.t('Delete chat?')}
-	on:confirm={() => {
-		confirmDeleteChat();
-	}}
->
-	<div class=" text-sm text-gray-500 flex-1 line-clamp-3">
-		{$i18n.t('This will delete')}
-		<span class="  font-normal">{$chatTitle}</span>.
-	</div>
-</DeleteConfirmDialog>
-
-{#if browserInteraction?.type === 'request:elicitation'}
-	{#key browserInteraction.id}
-		{@const interaction = browserInteraction}
-		<ElicitationDialog
-			data={interaction.data}
-			onResponse={(value) => resolveBrowserInteraction(interaction, value)}
-		/>
-	{/key}
-{/if}
-
-{#if embedded}
-	<Modal
-		bind:show={showA2UIModal}
-		size="2xl"
-		ariaLabel={expandedEmbeddedA2UI?.title || $i18n.t('Interactive View')}
-		className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden"
-	>
-		<div class="flex max-h-[85dvh] flex-col">
-			<div
-				class="flex items-center justify-between border-b border-gray-200/80 px-4 py-3 shrink-0 dark:border-white/[0.08]"
-			>
-				<h2 class="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
-					{expandedEmbeddedA2UI?.title || $i18n.t('Interactive View')}
-				</h2>
-				<button
-					type="button"
-					class="rounded-lg p-1 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
-					aria-label={$i18n.t('Close')}
-					on:click={() => {
-						showA2UIModal = false;
-					}}
-				>
-					<XMark className="size-4" />
-				</button>
-			</div>
-			{#if expandedEmbeddedA2UI}
-				<div class="flex-1 min-h-0 overflow-y-auto p-4">
-					<A2UISurface
-						surfaceId={expandedEmbeddedA2UI.surfaceId}
-						title={expandedEmbeddedA2UI.title}
-						expanded={true}
-					/>
-				</div>
-			{/if}
-		</div>
-	</Modal>
-{/if}
 
 <div
 	class="{embedded
@@ -4471,9 +3437,7 @@
 		: 'h-screen max-h-[100dvh]'} transition-width duration-200 ease-in-out {$showSidebar &&
 	!embedded
 		? '  md:max-w-[calc(100%-var(--sidebar-width))]'
-		: ' '} {$documentViewerOpen && !embedded
-		? 'md:pr-[50vw]'
-		: ''} w-full max-w-full min-w-0 flex flex-col"
+		: ' '} {$documentViewerOpen && !embedded ? 'md:pr-[50vw]' : ''} w-full max-w-full min-w-0 flex flex-col"
 	id={chatContainerId}
 >
 	<div in:fade={{ duration: 50 }} class="w-full h-full flex flex-col">
@@ -4504,7 +3468,7 @@
 						<Spinner variant="brand" size="page" />
 					</div>
 				{:else}
-					<FilesOverlay show={dragged} />
+					<FilesOverlay show={session.dragged} />
 					{#if embedded}
 						<div
 							class="h-8 shrink-0 flex items-center justify-between gap-2 border-b border-gray-50/80 px-3 pb-1 text-gray-700 dark:border-gray-850/40 dark:text-gray-200"
@@ -4514,23 +3478,25 @@
 									title={embeddedHeaderTitle}
 									chats={embeddedChats}
 									canCreateNew={!!onNewEmbeddedChat &&
-										Object.keys(history?.messages ?? {}).length > 0}
+										Object.keys(session.history?.messages ?? {}).length > 0}
 									{loading}
 									onNewChat={onNewEmbeddedChat}
 									onSelectChat={onSelectEmbeddedChat}
 									onDeleteChat={onDeleteEmbeddedChat}
 								/>
 							</div>
-							{#if onCloseEmbedded}<Tooltip content={$i18n.t('Close')} placement="bottom">
+							{#if onCloseEmbedded}
+								<Tooltip content={$i18n.t('Close')} placement="bottom">
 									<button
 										type="button"
 										class="rounded-md py-1 text-gray-500 transition hover:text-gray-900 dark:hover:text-white px-0"
-										on:click={() => onCloseEmbedded?.()}
+										onclick={() => onCloseEmbedded?.()}
 										aria-label={$i18n.t('Close')}
 									>
 										<XMark className="size-4" strokeWidth="2" />
 									</button>
-								</Tooltip>{/if}
+								</Tooltip>
+							{/if}
 						</div>
 					{:else}
 						<Navbar
@@ -4546,16 +3512,16 @@
 								folder_id: chat?.folder_id,
 								chat: {
 									title: $chatTitle,
-									models: selectedModels,
-									system: $settings.system ?? undefined,
-									params: params,
-									history: history,
+									models: session.selectedModels,
+									system: ($settings as any).system ?? undefined,
+									params: session.params,
+									history: session.history,
 									timestamp: Date.now()
 								}
 							}}
-							{history}
+							history={session.history}
 							title={$chatTitle}
-							shareEnabled={!!history.currentId}
+							shareEnabled={!!session.history.currentId}
 							{initNewChat}
 							scrollToTop={!isNearTop ? scrollToTop : null}
 							{archiveChatHandler}
@@ -4563,60 +3529,55 @@
 							{moveChatHandler}
 							onSaveTempChat={async () => {
 								try {
-									if (!history?.currentId || !Object.keys(history.messages).length) {
+									if (!session.history?.currentId || !Object.keys(session.history.messages).length) {
 										toast.error($i18n.t('No conversation to save'));
 										return;
 									}
-									const messages = createMessagesList(history, history.currentId);
+									const msgs = createMessagesList(session.history, session.history.currentId);
 									const title =
-										messages.find((m) => m.role === 'user')?.content ?? $i18n.t('New Chat');
-
+										msgs.find((m) => m.role === 'user')?.content ?? $i18n.t('New Chat');
 									const savedChat = await createNewChat(
 										localStorage.token,
 										{
 											id: uuidv4(),
 											title: title.length > 50 ? `${title.slice(0, 50)}...` : title,
-											models: selectedModels,
-											params: params,
-											history: history,
-											messages: messages,
+											models: session.selectedModels,
+											params: session.params,
+											history: session.history,
+											messages: msgs,
 											timestamp: Date.now()
 										},
 										null,
-										chatVariables
+										session.chatVariables
 									);
-
 									if (savedChat) {
 										temporaryChatEnabled.set(false);
 										chatId.set(savedChat.id);
 										await refreshChatList(localStorage.token);
-
 										await goto(`/c/${savedChat.id}`);
 										toast.success($i18n.t('Conversation saved successfully'));
 									}
-								} catch (error) {
-									console.error('Failed to save temporary chat:', error);
+								} catch (err) {
+									console.error('Failed to save temporary chat:', err);
 									toast.error($i18n.t('Failed to save conversation'));
 								}
 							}}
 						/>
 					{/if}
+
 					<div id="chat-pane" class="flex flex-col flex-auto z-10 w-full @container overflow-auto">
-						<div class="sr-only" aria-live="polite" aria-atomic="true">
-							{liveStatus}
-						</div>
-						{#if ($settings?.landingPageMode === 'chat' && !$selectedFolder) || createMessagesList(history, history.currentId).length > 0}
+						<div class="sr-only" aria-live="polite" aria-atomic="true">{liveStatus}</div>
+						{#if composerHostMode === 'active'}
 							<div
 								class=" pb-2.5 flex flex-col justify-between w-full flex-auto overflow-auto h-0 max-w-full z-10 scrollbar-hidden"
 								id="messages-container"
 								bind:this={messagesContainerElement}
-								on:scroll={(e) => {
+								onscroll={() => {
 									if (!messagesContainerElement) return;
 									const { scrollTop, scrollHeight, clientHeight } = messagesContainerElement;
-									// Content growing below the viewport must not stop following.
-									autoScroll =
+									session.autoScroll =
 										scrollHeight - scrollTop <= clientHeight + 5 ||
-										(autoScroll && scrollTop >= lastScrollTop);
+										(session.autoScroll && scrollTop >= lastScrollTop);
 									lastScrollTop = scrollTop;
 									isNearTop = scrollTop <= 100;
 								}}
@@ -4628,14 +3589,14 @@
 										user={chatOwner ?? (chat ? { id: chat.user_id } : $user)}
 										readOnly={isShared}
 										shareMode={chat?.chat?.share_mode ?? null}
-										bind:history
-										bind:autoScroll
-										bind:prompt
+										bind:history={session.history}
+										bind:autoScroll={session.autoScroll}
+										bind:prompt={session.prompt}
 										setInputText={(text) => {
-											messageInput?.setTextHandler(text);
+											void session.composer.setTextHandler(text);
 										}}
-										bind:selectedModels
-										{atSelectedModel}
+										bind:selectedModels={session.selectedModels}
+										atSelectedModel={session.atSelectedModel}
 										className={embedded || fullWidthTabs ? 'h-full flex pt-4' : 'h-full flex pt-18'}
 										{sendMessage}
 										{showMessage}
@@ -4648,247 +3609,69 @@
 										allowDelete={!(generating || taskIds?.length)}
 										forkHandler={$temporaryChatEnabled ? null : handleForkChat}
 										topPadding={!embedded && !fullWidthTabs}
-										bottomPadding={files.length > 0}
+										bottomPadding={session.files.length > 0}
 										{onSelect}
 									/>
 								</div>
 							</div>
-
-							{#if isShared && chat?.chat?.share_mode !== 'continue'}
-								{#if canClone}
-									<div
-										class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center gap-2 bg-linear-to-t from-white dark:from-gray-900 to-transparent pb-5 pt-10"
-									>
-										<button
-											class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-2.5 text-xs font-normal text-white transition hover:bg-black disabled:opacity-60 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white pointer-events-auto"
-											disabled={cloning}
-											on:click={cloneSharedChat}
-										>
-											{$i18n.t('Clone Chat')}
-										</button>
-									</div>
-								{/if}
-							{:else}
-								<div
-									id={embedded ? messageInputDropzoneId : undefined}
-									class=" pb-2 {dragged ? 'z-0' : 'z-10'}"
-								>
-									<MessageInput
-										{typingUsers}
-										on:typing={(event) => emitTyping(event.detail)}
-										bind:this={messageInput}
-										{history}
-										{taskIds}
-										bind:selectedModels
-										onModelSelect={saveControls}
-										bind:chatFiles
-										bind:params
-										onParamChange={saveParam}
-										bind:files
-										bind:prompt
-										bind:autoScroll
-										bind:selectedToolIds
-										bind:selectedSkillIds
-										bind:codeInterpreterEnabled
-										{pendingOAuthTools}
-										{oauthRedirectHandler}
-										bind:webSearchEnabled
-										bind:atSelectedModel
-										bind:showCommands
-										bind:dragged
-										dropzoneId={messageInputDropzoneId}
-										chatId={$chatId}
-										{contextUsage}
-										{contextCompactionEnabled}
-										{embedded}
-										compactHandler={handleManualCompact}
-										statusHandler={handleStatusCommand}
-										forkHandler={handleForkChat}
-										{toolApprovalMode}
-										onToolApprovalModeChange={handleToolApprovalModeChange}
-										{generating}
-										{stopResponse}
-										{createMessagePair}
-										{onUpload}
-										{onUpdate}
-										messageQueue={$chatRequestQueues[$chatId] ?? []}
-										{chatTasks}
-										askUser={savedAskUserPrompt ?? socketAskUserPrompt}
-										hitlConfirmation={activeHitlConfirmation}
-										onQueueSendNow={sendQueuedMessageNow}
-										onQueueEdit={editQueuedMessage}
-										onQueueDelete={deleteQueuedMessage}
-										onChange={(data: any) => {
-											if (!$temporaryChatEnabled) {
-												saveDraft(data, getDraftChatId());
-											}
-										}}
-										onWebSearchToggle={handleWebSearchToggle}
-										on:chatVariables={() => {
-											showChatVariablesModal = true;
-										}}
-										on:submit={async (e) => {
-											clearDraft(getDraftChatId());
-											if (e.detail || files.length > 0) {
-												await tick();
-
-												submitHandler(withSelectedText(e.detail));
-											}
-										}}
-									/>
-
-									<div
-										class="absolute bottom-1 text-xs text-gray-500 text-center line-clamp-1 right-0 left-0"
-									>
-										<!-- {$i18n.t('LLMs can make mistakes. Verify important information.')} -->
-									</div>
-								</div>
-							{/if}
-						{:else if embedded}
-							<div class="flex h-full min-h-0 flex-col justify-end">
-								{#if suggestedPrompts.length > 0}
-									<div class="flex flex-1 items-end px-5 pb-8">
-										<div class="w-full">
-											<div class="mb-2 text-[0.75rem] text-gray-300 dark:text-gray-700">
-												{$i18n.t('Suggested prompts')}
-											</div>
-											<div class="flex flex-col">
-												{#each suggestedPrompts as suggestion}
-													<button
-														type="button"
-														class="flex min-h-8 w-full items-center justify-between py-1 text-left text-[0.8125rem] leading-5 text-gray-500 transition hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-300"
-														on:click={async () => {
-															await tick();
-															await submitHandler(withSelectedText(suggestion));
-														}}
-													>
-														<span class="min-w-0 truncate">{suggestion}</span>
-													</button>
-												{/each}
-											</div>
-										</div>
-									</div>
-								{/if}
-								<div id={embedded ? messageInputDropzoneId : undefined} class="pb-2 z-10">
-									<MessageInput
-										{typingUsers}
-										on:typing={(event) => emitTyping(event.detail)}
-										bind:this={messageInput}
-										{history}
-										{taskIds}
-										bind:selectedModels
-										onModelSelect={saveControls}
-										bind:chatFiles
-										bind:params
-										onParamChange={saveParam}
-										bind:files
-										bind:prompt
-										bind:autoScroll
-										bind:selectedToolIds
-										bind:selectedSkillIds
-										bind:codeInterpreterEnabled
-										{pendingOAuthTools}
-										{oauthRedirectHandler}
-										bind:webSearchEnabled
-										bind:atSelectedModel
-										bind:showCommands
-										bind:dragged
-										dropzoneId={messageInputDropzoneId}
-										chatId={$chatId}
-										{contextUsage}
-										{contextCompactionEnabled}
-										{embedded}
-										compactHandler={handleManualCompact}
-										statusHandler={handleStatusCommand}
-										forkHandler={handleForkChat}
-										{toolApprovalMode}
-										onToolApprovalModeChange={handleToolApprovalModeChange}
-										{generating}
-										{stopResponse}
-										{createMessagePair}
-										{onUpload}
-										{onUpdate}
-										messageQueue={$chatRequestQueues[$chatId] ?? []}
-										{chatTasks}
-										askUser={savedAskUserPrompt ?? socketAskUserPrompt}
-										hitlConfirmation={activeHitlConfirmation}
-										onQueueSendNow={sendQueuedMessageNow}
-										onQueueEdit={editQueuedMessage}
-										onQueueDelete={deleteQueuedMessage}
-										onChange={(data: any) => {
-											if (!$temporaryChatEnabled) {
-												saveDraft(data, getDraftChatId());
-											}
-										}}
-										onWebSearchToggle={handleWebSearchToggle}
-										on:chatVariables={() => {
-											showChatVariablesModal = true;
-										}}
-										on:submit={async (e) => {
-											clearDraft(getDraftChatId());
-											if (e.detail || files.length > 0) {
-												await tick();
-												submitHandler(withSelectedText(e.detail));
-											}
-										}}
-									/>
-								</div>
-							</div>
-						{:else}
-							<div class="flex items-center h-full">
-								<Placeholder
-									chatId={$chatId}
-									bind:selectedModelIdx
-									{history}
-									bind:selectedModels
-									onModelSelect={saveControls}
-									bind:chatFiles
-									bind:params
-									onParamChange={saveParam}
-									bind:messageInput
-									bind:files
-									bind:prompt
-									bind:autoScroll
-									bind:selectedToolIds
-									bind:selectedSkillIds
-									bind:codeInterpreterEnabled
-									bind:webSearchEnabled
-									bind:atSelectedModel
-									bind:showCommands
-									bind:dragged
-									{toolApprovalMode}
-									onToolApprovalModeChange={handleToolApprovalModeChange}
-									{pendingOAuthTools}
-									{oauthRedirectHandler}
-									{stopResponse}
-									{createMessagePair}
-									{onSelect}
-									{onUpload}
-									{onUpdate}
-									messageQueue={$chatRequestQueues[$chatId] ?? []}
-									askUser={savedAskUserPrompt ?? socketAskUserPrompt}
-									onQueueSendNow={sendQueuedMessageNow}
-									onQueueEdit={editQueuedMessage}
-									onQueueDelete={deleteQueuedMessage}
-									onWebSearchToggle={handleWebSearchToggle}
-									on:chatVariables={() => {
-										showChatVariablesModal = true;
-									}}
-									onChange={(data: any) => {
-										if (!$temporaryChatEnabled) {
-											saveDraft(data, getDraftChatId());
-										}
-									}}
-									on:submit={async (e) => {
-										clearDraft(getDraftChatId());
-										if (e.detail || files.length > 0) {
-											await tick();
-											submitHandler(withSelectedText(e.detail));
-										}
-									}}
-								/>
-							</div>
 						{/if}
+
+						<ChatComposerHost
+							mode={composerHostMode}
+							chatId={$chatId}
+							{embedded}
+							dropzoneId={messageInputDropzoneId}
+							{isShared}
+							shareMode={chat?.chat?.share_mode ?? null}
+							{canClone}
+							{cloning}
+							onCloneSharedChat={cloneSharedChat}
+							{suggestedPrompts}
+							onSelectSuggestionPrompt={async (suggestion) => {
+								await submitHandler(withSelectedText(suggestion));
+							}}
+							{typingUsers}
+							{taskIds}
+							{pendingOAuthTools}
+							{contextUsage}
+							{contextCompactionEnabled}
+							{toolApprovalMode}
+							{generating}
+							messageQueue={$chatRequestQueues[$chatId] ?? []}
+							{chatTasks}
+							askUser={savedAskUserPrompt ?? socketAskUserPrompt}
+							hitlConfirmation={activeHitlConfirmation}
+							onModelSelect={saveControls}
+							onParamChange={saveParam}
+							onToolApprovalModeChange={handleToolApprovalModeChange}
+							{oauthRedirectHandler}
+							compactHandler={handleManualCompact}
+							statusHandler={handleStatusCommand}
+							forkHandler={handleForkChat}
+							{stopResponse}
+							{createMessagePair}
+							{onSelect}
+							{onUpload}
+							{onUpdate}
+							onChange={(data: any) => {
+								if (!$temporaryChatEnabled) void saveDraft(data, getDraftChatId());
+							}}
+							onWebSearchToggle={handleWebSearchToggle}
+							onQueueSendNow={(id) => requestQueueController.sendNow(id)}
+							onQueueEdit={(id) => requestQueueController.edit(id)}
+							onQueueDelete={(id) => requestQueueController.remove(id)}
+							onTyping={(typing) => typingPresence.emitTyping(typing)}
+							onChatVariables={() => {
+								session.showChatVariablesModal = true;
+							}}
+							onSubmit={async (submittedText) => {
+								void clearDraft(getDraftChatId());
+								if (submittedText || session.files.length > 0) {
+									await tick();
+									void submitHandler(withSelectedText(submittedText));
+								}
+							}}
+						/>
 					</div>
 				{/if}
 			</div>
@@ -4904,14 +3687,16 @@
 					title={$chatTitle || $i18n.t('New Chat')}
 					tabTitleEditor={loading ? undefined : tabTitleEditor}
 					tabActions={loading ? undefined : tabActions}
-					bind:history
+					bind:history={session.history}
 					chatId={$chatId}
 					chatUser={chatOwner}
-					modelId={selectedModelIds?.at(0) ?? null}
-					canSideChat={sideChatAllowed && selectedModels.length === 1 && !!selectedModelIds[0]}
-					systemPrompt={params?.system || $settings.system || ''}
+					modelId={session.selectedModelIds?.at(0) ?? null}
+					canSideChat={sideChatAllowed &&
+						session.selectedModels.length === 1 &&
+						!!session.selectedModelIds[0]}
+					systemPrompt={(session.params as any)?.system || ($settings as any).system || ''}
 					{showMessage}
-					{codeInterpreterEnabled}
+					codeInterpreterEnabled={session.codeInterpreterEnabled}
 				/>
 			{/if}
 		</div>

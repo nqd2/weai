@@ -1,26 +1,37 @@
 <script lang="ts">
-	import { onMount, getContext } from 'svelte';
+	import { getContext } from 'svelte';
 	import { settings } from '$lib/stores';
 
 	import Drawer from './Drawer.svelte';
 	import RichTextInput from './RichTextInput.svelte';
 
-	const i18n: any = getContext('i18n');
+	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 
-	export let id = 'input-modal';
+	interface InputModalProps {
+		id?: string;
+		show?: boolean;
+		value?: any;
+		inputContent?: any;
+		autocomplete?: boolean;
+		generateAutoCompletion?: ((text: string) => Promise<string | null>) | null;
+		onChange?: (content: { html: string; json: any; md: string }) => void;
+		oninput?: ((event: Event) => void) | undefined;
+		onClose?: () => void;
+	}
 
-	export let show = false;
-	export let value = null;
-	export let inputContent = null;
+	let {
+		id = 'input-modal',
+		show = $bindable(false),
+		value = $bindable<any>(null),
+		inputContent = $bindable<any>(null),
+		autocomplete = false,
+		generateAutoCompletion = null,
+		onChange = () => {},
+		oninput = undefined,
+		onClose = () => {}
+	}: InputModalProps = $props();
 
-	export let autocomplete = false;
-	export let generateAutoCompletion = null;
-
-	export let onChange = () => {};
-	export let oninput: ((event: Event) => void) | undefined = undefined;
-	export let onClose = () => {};
-
-	let inputElement;
+	let inputElement = $state<RichTextInput | null>(null);
 </script>
 
 <Drawer bind:show ariaLabel={$i18n.t('Input')}>
@@ -72,7 +83,7 @@
 					floatingMenuPlacement={'top-start'}
 					insertPromptAsRichText={$settings?.insertPromptAsRichText ?? false}
 					{autocomplete}
-					{generateAutoCompletion}
+					generateAutoCompletion={generateAutoCompletion ?? undefined}
 				/>
 			</div>
 		</div>

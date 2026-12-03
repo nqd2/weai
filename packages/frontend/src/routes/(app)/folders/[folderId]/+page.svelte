@@ -9,10 +9,10 @@
 	import { getFolderById } from '$lib/apis/folders';
 	import { selectedFolder } from '$lib/stores';
 
-	let ready = false;
+	let ready = $state(false);
 	let loadedFolderId = '';
 
-	const init = async (folderId) => {
+	const init = async (folderId: string) => {
 		if (!folderId) {
 			await goto('/');
 			return;
@@ -36,16 +36,19 @@
 				return;
 			}
 
-			await selectedFolder.set(folder);
+			selectedFolder.set(folder);
 		}
 
 		ready = true;
 	};
 
-	$: if ($page.params.folderId !== loadedFolderId) {
-		loadedFolderId = $page.params.folderId;
-		init(loadedFolderId);
-	}
+	$effect(() => {
+		const folderId = $page.params.folderId ?? '';
+		if (folderId !== loadedFolderId) {
+			loadedFolderId = folderId;
+			void init(loadedFolderId);
+		}
+	});
 
 	onDestroy(() => {
 		selectedFolder.set(null);
