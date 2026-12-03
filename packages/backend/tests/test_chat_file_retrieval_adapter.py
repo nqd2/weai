@@ -174,7 +174,7 @@ async def test_retrieval_failure_returns_no_sources_and_reports_zero(monkeypatch
     }
 
 
-def test_middleware_keeps_legacy_file_retrieval_handler_import():
-    from weai.utils import middleware
+def test_payload_pipeline_uses_file_retrieval_handler():
+    from weai.utils.chat_runtime import payload_pipeline
 
-    assert middleware.chat_completion_files_handler is chat_completion_files_handler
+    assert payload_pipeline.chat_completion_files_handler is chat_completion_files_handler

@@ -86,7 +86,13 @@ def _find_cycles(graph: dict[str, set[str]]) -> list[list[str]]:
 
 
 def test_resource_modules_do_not_import_chat_entrypoints_or_middleware():
-    forbidden = ('weai.main', 'weai.utils.middleware')
+    forbidden = (
+        'weai.main',
+        'weai.routers.chat_completions',
+        'weai.utils.chat_runtime.payload_pipeline',
+        'weai.utils.chat_runtime.response_finalizer',
+        'weai.utils.chat_runtime.tool_loop',
+    )
     violations = []
     for module_name, path in _application_modules().items():
         for imported in _imports(path, module_name):

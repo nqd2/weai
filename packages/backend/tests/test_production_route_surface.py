@@ -9,9 +9,9 @@ import httpx
 import pytest
 
 from weai.main import app
-from weai import main
 from weai.config import DEFAULT_CONFIG
 from weai.models.chats import Chats
+from weai.routers import app_meta
 from weai.utils.inbox import source_models
 
 
@@ -111,18 +111,18 @@ def test_notification_sources_exclude_retired_products():
 
 @pytest.mark.asyncio
 async def test_client_config_does_not_advertise_retired_products(monkeypatch):
-    monkeypatch.setattr(main, 'decode_token', lambda _: {'id': 'user-1'})
-    monkeypatch.setattr(main, 'is_valid_token', AsyncMock(return_value=True))
-    monkeypatch.setattr(main.Users, 'get_user_by_id', AsyncMock(return_value=SimpleNamespace(id='user-1', role='user')))
-    monkeypatch.setattr(main.Groups, 'get_groups_by_member_id', AsyncMock(return_value=[]))
-    monkeypatch.setattr(main.Config, 'get_many', AsyncMock(return_value={
+    monkeypatch.setattr(app_meta, 'decode_token', lambda _: {'id': 'user-1'})
+    monkeypatch.setattr(app_meta, 'is_valid_token', AsyncMock(return_value=True))
+    monkeypatch.setattr(app_meta.Users, 'get_user_by_id', AsyncMock(return_value=SimpleNamespace(id='user-1', role='user')))
+    monkeypatch.setattr(app_meta.Groups, 'get_groups_by_member_id', AsyncMock(return_value=[]))
+    monkeypatch.setattr(app_meta.Config, 'get_many', AsyncMock(return_value={
         'channels.enable': True, 'channels.encryption.enable': True,
         'apps.enable': True, 'calendar.enable': True, 'automations.enable': True,
         'notes.enable': True, 'comments.enable': True, 'subagents.enable': True,
         'onedrive.enable': True, 'ui.enable_community_sharing': True,
         'ui.enable_user_webhooks': True,
     }))
-    monkeypatch.setattr(main.app.state, 'redis', None, raising=False)
+    monkeypatch.setattr(app.state, 'redis', None, raising=False)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         response = await client.get('/api/config', headers={'Authorization': 'Bearer test-token'})
     assert response.status_code == 200
@@ -140,14 +140,14 @@ async def test_client_config_does_not_advertise_retired_products(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_client_config_does_not_expose_weai_license_data(monkeypatch):
-    monkeypatch.setattr(main, 'decode_token', lambda _: {'id': 'user-1'})
-    monkeypatch.setattr(main, 'is_valid_token', AsyncMock(return_value=True))
-    monkeypatch.setattr(main.Users, 'get_user_by_id', AsyncMock(return_value=SimpleNamespace(id='user-1', role='admin')))
-    monkeypatch.setattr(main.Groups, 'get_groups_by_member_id', AsyncMock(return_value=[]))
-    monkeypatch.setattr(main.Config, 'get_many', AsyncMock(return_value={}))
-    monkeypatch.setattr(main.Users, 'get_num_users', AsyncMock(return_value=100))
-    monkeypatch.setattr(main.app.state, 'redis', None, raising=False)
-    monkeypatch.setattr(main.app.state, 'LICENSE_METADATA', {'type': 'trial', 'seats': 10}, raising=False)
+    monkeypatch.setattr(app_meta, 'decode_token', lambda _: {'id': 'user-1'})
+    monkeypatch.setattr(app_meta, 'is_valid_token', AsyncMock(return_value=True))
+    monkeypatch.setattr(app_meta.Users, 'get_user_by_id', AsyncMock(return_value=SimpleNamespace(id='user-1', role='admin')))
+    monkeypatch.setattr(app_meta.Groups, 'get_groups_by_member_id', AsyncMock(return_value=[]))
+    monkeypatch.setattr(app_meta.Config, 'get_many', AsyncMock(return_value={}))
+    monkeypatch.setattr(app_meta.Users, 'get_num_users', AsyncMock(return_value=100))
+    monkeypatch.setattr(app.state, 'redis', None, raising=False)
+    monkeypatch.setattr(app.state, 'LICENSE_METADATA', {'type': 'trial', 'seats': 10}, raising=False)
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         response = await client.get('/api/config', headers={'Authorization': 'Bearer test-token'})
@@ -161,11 +161,11 @@ async def test_client_config_does_not_expose_weai_license_data(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_client_config_with_invalid_or_stale_token_cookie_returns_200_and_clears_cookie(monkeypatch):
-    monkeypatch.setattr(main, 'decode_token', lambda _: {'id': 'deleted-user'})
-    monkeypatch.setattr(main, 'is_valid_token', AsyncMock(side_effect=HTTPException(401, 'Invalid authentication request.')))
-    monkeypatch.setattr(main.Config, 'get_many', AsyncMock(return_value={}))
-    monkeypatch.setattr(main.Users, 'has_users', AsyncMock(return_value=False))
-    monkeypatch.setattr(main.app.state, 'redis', None, raising=False)
+    monkeypatch.setattr(app_meta, 'decode_token', lambda _: {'id': 'deleted-user'})
+    monkeypatch.setattr(app_meta, 'is_valid_token', AsyncMock(side_effect=HTTPException(401, 'Invalid authentication request.')))
+    monkeypatch.setattr(app_meta.Config, 'get_many', AsyncMock(return_value={}))
+    monkeypatch.setattr(app_meta.Users, 'has_users', AsyncMock(return_value=False))
+    monkeypatch.setattr(app.state, 'redis', None, raising=False)
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test', cookies={'token': 'stale-token'}) as client:
         response = await client.get('/api/config')

@@ -3,8 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from weai.constants import TASKS
-from weai.utils import middleware
-from weai.utils.chat_runtime import background_tasks
+from weai.utils.chat_runtime import background_tasks, response_finalizer
 
 
 @pytest.mark.asyncio
@@ -17,7 +16,7 @@ async def test_temporary_chat_follow_ups_use_completed_assistant_message(monkeyp
     monkeypatch.setattr(background_tasks, 'generate_follow_ups', generate_follow_ups)
     monkeypatch.setattr(background_tasks, 'review_memory_after_turn', review_memory)
 
-    await middleware.background_tasks_handler(
+    await background_tasks.background_tasks_handler(
         {
             'request': object(),
             'form_data': {'model': 'model-1', 'messages': [{'role': 'user', 'content': 'Explain this.'}]},
@@ -49,7 +48,7 @@ async def test_background_tasks_skip_when_saved_chat_was_deleted(monkeypatch):
     monkeypatch.setattr(background_tasks, 'generate_follow_ups', generate_follow_ups)
     monkeypatch.setattr(background_tasks, 'review_memory_after_turn', review_memory)
 
-    await middleware.background_tasks_handler(
+    await background_tasks.background_tasks_handler(
         {
             'request': object(),
             'form_data': {'model': 'model-1', 'messages': [{'role': 'user', 'content': 'Explain this.'}]},
@@ -98,7 +97,7 @@ async def test_saved_chat_persists_generated_follow_ups_title_and_tags(monkeypat
     monkeypatch.setattr(background_tasks, 'generate_chat_tags', generate_tags)
     monkeypatch.setattr(background_tasks, 'review_memory_after_turn', review_memory)
 
-    await middleware.background_tasks_handler(
+    await background_tasks.background_tasks_handler(
         {
             'request': object(),
             'form_data': {'model': 'model-1', 'messages': [{'role': 'user', 'content': 'Summarize the report.'}]},
@@ -147,7 +146,7 @@ async def test_missing_title_result_does_not_create_title_for_existing_chat(monk
     monkeypatch.setattr(background_tasks, 'generate_title', AsyncMock(return_value=None))
     monkeypatch.setattr(background_tasks, 'review_memory_after_turn', AsyncMock())
 
-    await middleware.background_tasks_handler(
+    await background_tasks.background_tasks_handler(
         {
             'request': object(),
             'form_data': {'model': 'model-1', 'messages': []},
@@ -161,5 +160,5 @@ async def test_missing_title_result_does_not_create_title_for_existing_chat(monk
     save_title.assert_not_awaited()
 
 
-def test_middleware_keeps_post_turn_handler_compatibility_import():
-    assert middleware.background_tasks_handler is background_tasks.background_tasks_handler
+def test_response_finalizer_uses_post_turn_background_tasks_handler():
+    assert response_finalizer.background_tasks_handler is background_tasks.background_tasks_handler

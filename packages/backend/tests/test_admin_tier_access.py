@@ -7,7 +7,7 @@ from weai.model_routing import tier_service
 from weai.routers import tasks as tasks_router
 from weai.utils import context_compaction
 
-main_module = importlib.import_module('weai.main')
+models_runtime = importlib.import_module('weai.routers.models_runtime')
 
 
 def test_virtual_catalog_returns_all_four_groups_for_admin():
@@ -53,12 +53,12 @@ def test_get_models_prepends_all_four_tier_models_for_admin(monkeypatch):
         {'id': 'gpt-5.4', 'name': 'GPT 5.4'},
         {'id': 'agent-runtime-free', 'name': 'Duplicate Should Dedupe'},
     ]
-    monkeypatch.setattr(main_module, 'get_all_models', AsyncMock(return_value=raw_models))
-    monkeypatch.setattr(main_module, 'get_filtered_models', AsyncMock(side_effect=lambda models, user: models))
-    monkeypatch.setattr(main_module.Config, 'get', AsyncMock(return_value=[]))
+    monkeypatch.setattr(models_runtime, 'get_all_models', AsyncMock(return_value=raw_models))
+    monkeypatch.setattr(models_runtime, 'get_filtered_models', AsyncMock(side_effect=lambda models, user: models))
+    monkeypatch.setattr(models_runtime.Config, 'get', AsyncMock(return_value=[]))
 
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(MODELS={})))
-    result = asyncio.run(main_module.get_models(request, refresh=False, user=admin))
+    result = asyncio.run(models_runtime.get_models(request, refresh=False, user=admin))
     ids = [m['id'] for m in result['data']]
     assert ids[:4] == list(tier_service.GROUPS.keys())
     assert ids[4:] == ['gpt-5.4']

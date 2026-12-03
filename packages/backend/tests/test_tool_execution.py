@@ -1,20 +1,20 @@
 import pytest
 
 
-def test_chat_middleware_has_a_module_logger_for_error_paths():
+def test_tool_loop_has_a_module_logger_for_error_paths():
     import logging
 
-    from weai.utils import middleware
+    from weai.utils.chat_runtime import tool_loop
 
-    assert isinstance(middleware.log, logging.Logger)
+    assert isinstance(tool_loop.log, logging.Logger)
 
 
 @pytest.mark.asyncio
-async def test_execute_tool_call_filters_arguments_and_keeps_legacy_import():
-    from weai.utils import middleware
+async def test_execute_tool_call_filters_arguments_and_keeps_runtime_import():
+    from weai.utils.chat_runtime import tool_loop
     from weai.utils.chat_runtime.tool_execution import execute_tool_call
 
-    assert middleware.execute_tool_call is execute_tool_call
+    assert tool_loop.execute_tool_call is execute_tool_call
 
     observed = {}
 

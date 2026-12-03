@@ -5,7 +5,7 @@ import pytest
 from starlette.responses import JSONResponse
 
 from weai.routers.retrieval import SearchForm
-from weai.utils import middleware
+from weai.utils.chat_runtime import payload_pipeline
 
 
 @pytest.mark.asyncio
@@ -24,10 +24,10 @@ async def test_chat_web_search_falls_back_to_user_query_and_attaches_results(mon
             'items': [{'title': 'Robotics paper'}],
         }
     )
-    monkeypatch.setattr(middleware, 'generate_queries', generate_queries)
-    monkeypatch.setattr(middleware, 'process_web_search', process_web_search)
+    monkeypatch.setattr(payload_pipeline, 'generate_queries', generate_queries)
+    monkeypatch.setattr(payload_pipeline, 'process_web_search', process_web_search)
 
-    result = await middleware.chat_web_search_handler(
+    result = await payload_pipeline.chat_web_search_handler(
         request,
         form_data,
         {'__event_emitter__': emitter, '__chat_id__': 'chat-1'},

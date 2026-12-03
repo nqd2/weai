@@ -95,9 +95,9 @@ async def test_returns_none_when_chat_history_or_requested_message_is_missing(mo
     assert result is None
 
 
-def test_middleware_keeps_legacy_history_adapter_imports():
-    from weai.utils import middleware
+def test_payload_pipeline_uses_history_adapter():
+    from weai.utils.chat_runtime import payload_pipeline
     from weai.utils.chat_runtime.history import MESSAGE_REPLAY_KEYS
 
-    assert middleware.load_messages_from_db is load_messages_from_db
-    assert middleware.MESSAGE_REPLAY_KEYS == MESSAGE_REPLAY_KEYS
+    assert payload_pipeline.load_messages_from_db is load_messages_from_db
+    assert payload_pipeline.MESSAGE_REPLAY_KEYS == MESSAGE_REPLAY_KEYS

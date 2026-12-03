@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from weai.utils import middleware
+from weai.utils.chat_runtime import response_finalizer
 
 
 def _context(event_emitter, *, continuing=False):
@@ -36,9 +36,9 @@ def _context(event_emitter, *, continuing=False):
 
 
 def _disable_post_turn_work(monkeypatch):
-    monkeypatch.setattr(middleware, 'log_model_usage', lambda *args: None)
-    monkeypatch.setattr(middleware, 'publish_chat_finished_event', AsyncMock())
-    monkeypatch.setattr(middleware, 'background_tasks_handler', AsyncMock())
+    monkeypatch.setattr(response_finalizer, 'log_model_usage', lambda *args: None)
+    monkeypatch.setattr(response_finalizer, 'publish_chat_finished_event', AsyncMock())
+    monkeypatch.setattr(response_finalizer, 'background_tasks_handler', AsyncMock())
 
 
 @pytest.mark.asyncio
@@ -54,7 +54,7 @@ async def test_non_streaming_response_builds_reasoning_and_message_output(monkey
         ]
     }
 
-    await middleware.non_streaming_chat_response_handler(response, _context(event_emitter))
+    await response_finalizer.non_streaming_chat_response_handler(response, _context(event_emitter))
 
     completion = event_emitter.await_args_list[-1].args[0]
     assert completion['type'] == 'chat:completion'
@@ -71,7 +71,7 @@ async def test_non_streaming_continuation_merges_message_content_and_keeps_origi
     response = {'choices': [{'message': {'content': ' more'}, 'finish_reason': 'stop'}]}
     ctx = _context(event_emitter, continuing=True)
 
-    await middleware.non_streaming_chat_response_handler(response, ctx)
+    await response_finalizer.non_streaming_chat_response_handler(response, ctx)
 
     completion = event_emitter.await_args.args[0]
     assert completion['type'] == 'chat:completion'
@@ -92,9 +92,9 @@ async def test_non_streaming_provider_error_is_persisted_and_emitted(monkeypatch
     ctx = _context(event_emitter)
     ctx['metadata'].update({'chat_id': 'saved-chat', 'message_id': 'assistant-1'})
     save_message = AsyncMock()
-    monkeypatch.setattr(middleware.Chats, 'upsert_message_to_chat_by_id_and_message_id', save_message)
+    monkeypatch.setattr(response_finalizer.Chats, 'upsert_message_to_chat_by_id_and_message_id', save_message)
 
-    await middleware.non_streaming_chat_response_handler(
+    await response_finalizer.non_streaming_chat_response_handler(
         {'error': {'detail': 'Provider request rejected'}},
         ctx,
     )
