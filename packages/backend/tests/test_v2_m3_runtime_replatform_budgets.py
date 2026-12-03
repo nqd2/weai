@@ -27,7 +27,7 @@ from weai.persistence.v2.runtime import (
     V2AgentRuntime,
     execute_v2_tool_with_retry,
 )
-from weai.persistence.v2.tools import ToolError
+from weai.persistence.v2.tools.common import ToolError
 
 
 async def make_v2_runtime(

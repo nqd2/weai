@@ -42,11 +42,11 @@ from weai.persistence.v2.models import (
     PublicationState,
     V2Base,
 )
-from weai.persistence.v2.routes import (
+from weai.persistence.v2.routers import router as v2_router
+from weai.persistence.v2.routers.deps import (
     get_current_principal,
     get_v2_db,
     get_v2_store,
-    router as v2_router,
 )
 from weai.persistence.v2.storage import V2ObjectStore
 

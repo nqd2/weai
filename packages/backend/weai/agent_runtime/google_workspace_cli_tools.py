@@ -23,7 +23,7 @@ from weai.utils.mcp.google_workspace_policy import (
 )
 
 from .sandbox import SandboxClient
-from .tools import _sync_workspace_context
+from .tools.sandbox_sync import _sync_workspace_context
 
 log = logging.getLogger(__name__)
 

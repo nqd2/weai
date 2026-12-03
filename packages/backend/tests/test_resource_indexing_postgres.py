@@ -612,7 +612,7 @@ async def test_resource_task_checkpoint_and_revision_resume_validation_in_postgr
 async def test_resource_task_resume_rechecks_revoked_chat_acl_in_postgres(postgres_resource_db, monkeypatch):
     from fastapi import HTTPException
 
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import document_tasks
     from weai.documents.library import set_chat_document_access
 
     document_id = 'pg-acl-resume-document'
@@ -647,10 +647,10 @@ async def test_resource_task_resume_rechecks_revoked_chat_acl_in_postgres(postgr
         async with postgres_resource_db() as db:
             yield db
 
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
+    monkeypatch.setattr(document_tasks, 'get_async_db', open_db)
 
     with pytest.raises(HTTPException) as error:
-        await tools.resume_document_task(
+        await document_tasks.resume_document_task(
             task_id,
             __user__={'id': 'postgres-test', 'role': 'user'},
             __files__=[],

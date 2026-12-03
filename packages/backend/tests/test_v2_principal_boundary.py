@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 
 @pytest.fixture
 def principal_app():
-    source = Path(__file__).parents[1] / 'weai/persistence/v2/routes.py'
+    source = Path(__file__).parents[1] / 'weai/persistence/v2/routers/deps.py'
     tree = ast.parse(source.read_text())
     declaration = next(
         node for node in tree.body
@@ -69,7 +69,7 @@ async def test_document_reads_check_permission_before_loading_content(endpoint):
     import uuid
     from unittest.mock import AsyncMock
 
-    source = Path(__file__).parents[1] / 'weai/persistence/v2/routes.py'
+    source = Path(__file__).parents[1] / 'weai/persistence/v2/routers/documents.py'
     tree = ast.parse(source.read_text())
     declaration = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == endpoint)
     declaration.decorator_list = []
@@ -108,7 +108,7 @@ async def test_spreadsheet_rejects_a_sheet_from_another_build():
     import uuid
     from unittest.mock import AsyncMock
 
-    source = Path(__file__).parents[1] / 'weai/persistence/v2/routes.py'
+    source = Path(__file__).parents[1] / 'weai/persistence/v2/routers/documents.py'
     tree = ast.parse(source.read_text())
     declaration = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)
                        and node.name == 'read_spreadsheet_range_endpoint')

@@ -79,10 +79,10 @@ from weai.persistence.v2.revision import (
     validate_publication_transition,
     verify_committed_revision_bytes,
 )
-from weai.persistence.v2.routes import (
+from weai.persistence.v2.routers import router as v2_router
+from weai.persistence.v2.routers.deps import (
     get_v2_db,
     get_v2_store,
-    router as v2_router,
 )
 from weai.persistence.v2.storage import V2ObjectStore
 

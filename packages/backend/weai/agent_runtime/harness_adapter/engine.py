@@ -48,7 +48,7 @@ from .domain_plugins import (
     WeAIToolGuardPlugin,
 )
 from .provider_plugin import ProviderGatewayConfig, WeAIProviderGatewayPlugin
-from .storage_plugin import WeAIPostgresStoragePlugin
+from .storage.plugin import WeAIPostgresStoragePlugin
 from .transport_plugin import WEAI_TRANSPORT_SERVICE, TransportConfig, WeAISocketIOTransportPlugin
 
 if TYPE_CHECKING:

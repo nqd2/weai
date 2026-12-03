@@ -36,15 +36,17 @@ from weai.agent_runtime.contracts import (
     resolve_engine_binding,
 )
 from weai.agent_runtime.harness_adapter import (
+    WeAIDocumentPlugin,
+    WeAIHarnessEngine,
+    WeAIProviderGatewayPlugin,
+)
+from weai.agent_runtime.harness_adapter.storage.errors import (
     BindingMismatchError,
     IdempotencyConflictError,
     QuarantinedInvocationError,
     StaleFenceError,
-    WeAIDocumentPlugin,
-    WeAIHarnessEngine,
-    WeAIPostgresStoragePlugin,
-    WeAIProviderGatewayPlugin,
 )
+from weai.agent_runtime.harness_adapter.storage.plugin import WeAIPostgresStoragePlugin
 from weai.agent_runtime.models import AgentEvent, Base
 from weai.agent_runtime.repository import AgentRepository
 from weai.agent_runtime.runtime import AgentRuntime

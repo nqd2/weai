@@ -205,16 +205,16 @@ _DOCUMENT_TOOL_SPECS: tuple[tuple[str, str, dict[str, Any], bool, bool], ...] = 
 
 
 def _load_document_tool_fn(name: str) -> Callable[..., Awaitable[Any]]:
-    from .. import tools as doc_tools
+    from ..tools import document_read, document_tasks
 
     if name == 'inspect_document':
         async def _inspect(document_id: str, **kwargs: Any) -> Any:
-            return await doc_tools.read_editable_document(document_id=document_id, offset=0, limit=2000, **kwargs)
+            return await document_read.read_editable_document(document_id=document_id, offset=0, limit=2000, **kwargs)
 
         return _inspect
     if name == 'export_document':
         async def _export(document_id: str, format: str = 'original', **kwargs: Any) -> Any:  # noqa: A002
-            docs = await doc_tools.list_editable_documents(**kwargs)
+            docs = await document_read.list_editable_documents(**kwargs)
             match = next((item for item in docs if item.get('id') == document_id), None)
             if match is None:
                 return {'error': 'Document not found in conversation scope', 'document_id': document_id}
@@ -227,7 +227,15 @@ def _load_document_tool_fn(name: str) -> Callable[..., Awaitable[Any]]:
             }
 
         return _export
-    fn = getattr(doc_tools, name, None)
+    fn_map = {
+        'list_editable_documents': document_read.list_editable_documents,
+        'read_editable_document': document_read.read_editable_document,
+        'search_editable_document': document_read.search_editable_document,
+        'start_document_summary_task': document_tasks.start_document_summary_task,
+        'get_document_task': document_tasks.get_document_task,
+        'propose_document_edit': document_tasks.propose_document_edit,
+    }
+    fn = fn_map.get(name)
     if fn is None:
         raise ValueError(f'Unknown document tool: {name!r}')
     return fn
@@ -746,7 +754,7 @@ class WeAIA2UIPlugin:
     config_schema: type[Any] | None = None
 
     async def apply(self, ctx: Context, config: Any = None) -> None:
-        from harness.plugins.a2ui import A2UIToolPlugin
+        from harness.plugins.a2ui.plugin import A2UIToolPlugin
 
         await ctx.plugin(A2UIToolPlugin(), config, entry_id='weai:a2ui_tool')
 

@@ -36,7 +36,7 @@ def test_translated_file_requires_publication():
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX shell fixture')
 @pytest.mark.asyncio
 async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypatch):
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import publish, sandbox_sync, workspace_exec
     from weai.documents.models import ChatResource, Document
     from weai.internal import db as database
     from weai.models.chats import Chats
@@ -72,8 +72,10 @@ async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypa
         async def read(self, workspace_id, path):
             return await sandbox.read_output(sandbox.ReadRequest(workspace_id=workspace_id, path=path))
 
-    monkeypatch.setattr(tools, 'SandboxClient', Client)
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
+    monkeypatch.setattr(sandbox_sync, 'SandboxClient', Client)
+    monkeypatch.setattr(sandbox_sync, 'get_async_db', open_db)
+    monkeypatch.setattr(publish, 'SandboxClient', Client)
+    monkeypatch.setattr(publish, 'get_async_db', open_db)
     monkeypatch.setattr(Chats, 'get_chat_by_id_and_user_id', owned_chat)
     monkeypatch.setattr(Folders, 'get_folder_by_id', get_folder)
     monkeypatch.setattr(file_access, 'get_owner_accessible_folder_files', entries)
@@ -85,17 +87,17 @@ async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypa
             src.write_text(text)
             await Files.insert_new_file('alice', FileForm(id=name, filename=name, path=str(src)), db=db)
             folder.data['files'].append({'id': name, 'type': 'file'})
-    result = await tools.run_workspace_command('cd work && python main.py', **context)
+    result = await workspace_exec.run_workspace_command('cd work && python main.py', **context)
     assert result['exit_code'] and 'ImportError' in result['stderr']
-    result = await tools.run_workspace_command(
+    result = await workspace_exec.run_workspace_command(
         "cd work && sed -i 's/import missing/import answer/' main.py && python main.py > result.txt "
         "&& python -m zipfile -c ../outputs/result.zip result.txt",
         **context,
     )
     assert result['exit_code'] == 0, result
     assert result['outputs'] == ['outputs/result.zip']
-    receipt = await tools.publish_document_output('outputs/result.zip', **context)
-    assert receipt == await tools.publish_document_output('outputs/result.zip', **context)
+    receipt = await publish.publish_document_output('outputs/result.zip', **context)
+    assert receipt == await publish.publish_document_output('outputs/result.zip', **context)
     assert receipt['download_url'] == f'/api/v1/files/{receipt["file_id"]}/content?attachment=true'
     # This module also defines a route for /content/{file_name}; use the registered /content handler.
     from weai.routers.files import router
@@ -106,9 +108,9 @@ async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypa
             assert archive.read('result.txt') == b'42\n'
     folder.data['files'] = []
     with pytest.raises(HTTPException) as revoked:
-        await tools.publish_document_output('outputs/result.zip', **context)
+        await publish.publish_document_output('outputs/result.zip', **context)
     assert revoked.value.status_code == 409
-    result = await tools.run_workspace_command('ls -A work', **context)
+    result = await workspace_exec.run_workspace_command('ls -A work', **context)
     assert result['exit_code'] == 0 and not result['stdout']
     await engine.dispose()
 

@@ -326,7 +326,7 @@ async def test_publish_rejects_invalid_office_bytes_and_pdf_revision():
 
 @pytest.mark.asyncio
 async def test_agent_execution_mounts_only_chat_scoped_documents(monkeypatch):
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import sandbox_sync, workspace_exec
     from weai.models.chats import Chats
 
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
@@ -362,13 +362,13 @@ async def test_agent_execution_mounts_only_chat_scoped_documents(monkeypatch):
             captured.update(payload)
             return {'exit_code': 0, 'outputs': []}
 
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
-    monkeypatch.setattr(tools, 'ObjectStore', Store)
-    monkeypatch.setattr(tools, 'SandboxClient', Client)
+    monkeypatch.setattr(sandbox_sync, 'get_async_db', open_db)
+    monkeypatch.setattr(sandbox_sync, 'ObjectStore', Store)
+    monkeypatch.setattr(sandbox_sync, 'SandboxClient', Client)
     async def owned_chat(*args, **kwargs):
         return SimpleNamespace(id='chat-1', folder_id=None, chat={'messages': []})
     monkeypatch.setattr(Chats, 'get_chat_by_id_and_user_id', owned_chat)
-    result = await tools.run_document_code(
+    result = await workspace_exec.run_document_code(
         'python', "print('ok')", __user__={'id': 'alice', 'role': 'user'}, __chat_id__='chat-1')
     assert result['exit_code'] == 0
     assert list(captured['inputs']) == ['inputs/allowed/allowed.pdf']
@@ -378,7 +378,7 @@ async def test_agent_execution_mounts_only_chat_scoped_documents(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_agent_edit_creates_preview_until_user_approval(monkeypatch):
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import document_tasks
 
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
     async with engine.begin() as connection:
@@ -405,9 +405,9 @@ async def test_agent_edit_creates_preview_until_user_approval(monkeypatch):
         async with sessions() as db:
             yield db
 
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
-    monkeypatch.setattr(tools, 'ObjectStore', lambda: store)
-    result = await tools.propose_document_edit(
+    monkeypatch.setattr(document_tasks, 'get_async_db', open_db)
+    monkeypatch.setattr(document_tasks, 'ObjectStore', lambda: store)
+    result = await document_tasks.propose_document_edit(
         'doc-1', [{'op': 'replace_text', 'find': 'Before', 'replace': 'After'}],
         __user__={'id': 'alice', 'role': 'user'}, __chat_id__='chat-1')
     assert result['status'] == 'ready'
@@ -534,7 +534,7 @@ async def test_viewer_history_and_source_resolution_check_read_permission(monkey
 
 @pytest.mark.asyncio
 async def test_publish_rejects_output_after_input_is_removed_from_chat(monkeypatch):
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import publish
     from weai.models.chats import Chats
 
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
@@ -561,10 +561,10 @@ async def test_publish_rejects_output_after_input_is_removed_from_chat(monkeypat
                     'input_revisions': {'inputs/old-input/source.pdf': 1}}
 
     monkeypatch.setattr(Chats, 'get_chat_by_id_and_user_id', owned_chat)
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
-    monkeypatch.setattr(tools, 'SandboxClient', Client)
+    monkeypatch.setattr(publish, 'get_async_db', open_db)
+    monkeypatch.setattr(publish, 'SandboxClient', Client)
     with pytest.raises(HTTPException) as revoked:
-        await tools.publish_document_output(
+        await publish.publish_document_output(
             'outputs/result.pdf', __user__={'id': 'alice', 'role': 'user'}, __chat_id__='chat-1')
     assert revoked.value.status_code == 404
     await engine.dispose()

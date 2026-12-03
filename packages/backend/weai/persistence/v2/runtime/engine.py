@@ -25,7 +25,7 @@ from starlette.responses import Response, StreamingResponse
 from weai.agent_runtime.outputs import ToolOutputManager
 from weai.agent_runtime.request_budget import RequestBudgetManager
 from weai.persistence.v2.tools.cursor import CursorValidationError
-from weai.persistence.v2.tools.document_tools import DocumentToolError
+from weai.persistence.v2.tools.common import DocumentToolError
 from weai.persistence.v2.tools.pagination import OutputBudgetTooSmallError
 from weai.utils.json_codec import JSONCodec
 

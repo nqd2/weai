@@ -28,11 +28,11 @@ from weai.persistence.v2.models import (
     WeAIWorkbookCell,
     WeAIWorkbookSheet,
 )
-from weai.persistence.v2.routes import (
+from weai.persistence.v2.routers import router
+from weai.persistence.v2.routers.documents import (
     ReadSpreadsheetRangeRequest,
     inspect_document_endpoint,
     read_spreadsheet_range_endpoint,
-    router,
     sign_cursor,
     verify_cursor,
 )
@@ -210,9 +210,11 @@ async def test_xlsx_vertical_slice_e2e_path(disposable_pg_schema, monkeypatch):
 
     engine = create_async_engine(schema_url)
     session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
-    import weai.persistence.v2.routes as v2_routes
+    import weai.persistence.v2.routers.deps as v2_deps
+    import weai.persistence.v2.routers.documents as v2_documents
 
-    monkeypatch.setattr(v2_routes, "get_v2_session_factory", lambda: session_factory)
+    monkeypatch.setattr(v2_deps, "get_v2_session_factory", lambda: session_factory)
+    monkeypatch.setattr(v2_documents, "get_v2_session_factory", lambda: session_factory)
 
     with tempfile.TemporaryDirectory() as td:
         store = V2ObjectStore(base_dir=td, prefix="v2/")

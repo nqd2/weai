@@ -73,7 +73,7 @@ from weai.documents import (
     revision_service,
     service,
 )
-from weai.agent_runtime import tools
+from weai.agent_runtime.tools import document_read, workspace_exec
 from weai.documents.library import accessible_document
 from weai.documents.models import (
     Document,
@@ -535,7 +535,7 @@ async def test_tc_t2_tls_01_invalid_document_uuid(async_client: httpx.AsyncClien
 @pytest.mark.asyncio
 async def test_tc_t2_tls_02_negative_range_indices():
     """TC-T2-TLS-02: Rejection of negative start or end range cursors in read_editable_document."""
-    res = await tools.read_editable_document(
+    res = await document_read.read_editable_document(
         "doc-any",
         offset=-5,
         limit=100,
@@ -548,7 +548,7 @@ async def test_tc_t2_tls_02_negative_range_indices():
 @pytest.mark.asyncio
 async def test_tc_t2_tls_03_inverted_range_bounds():
     """TC-T2-TLS-03: Rejection of invalid limit or out-of-range bounds in read_document_skill."""
-    res = await tools.read_document_skill(
+    res = await workspace_exec.read_document_skill(
         "docx",
         offset=100,
         limit=0,
@@ -572,7 +572,7 @@ def test_tc_t2_tls_04_malformed_spreadsheet_range(fixtures_dir: Path):
 @pytest.mark.asyncio
 async def test_tc_t2_tls_05_search_query_exceeding_limit():
     """TC-T2-TLS-05: Rejection of empty search query string or limit exceeding ceiling."""
-    res1 = await tools.search_editable_document(
+    res1 = await document_read.search_editable_document(
         "doc-any",
         query="   ",
         limit=8,
@@ -581,7 +581,7 @@ async def test_tc_t2_tls_05_search_query_exceeding_limit():
     assert "error" in res1
     assert "query must be non-empty and limit must be between 1 and 20" in res1["error"]
 
-    res2 = await tools.search_editable_document(
+    res2 = await document_read.search_editable_document(
         "doc-any",
         query="financial",
         limit=25,
@@ -673,7 +673,7 @@ async def test_tc_t2_cov_01_query_incomplete_index_warning(memory_store, db_sess
     async def mock_get_async_db():
         yield db_session
 
-    monkeypatch.setattr(tools, "get_async_db", mock_get_async_db)
+    monkeypatch.setattr(document_read, "get_async_db", mock_get_async_db)
     monkeypatch.setattr(resource_service, "resource_index_worker_enabled", lambda: True)
 
     doc_id = "doc-cov-pending-01"
@@ -690,7 +690,7 @@ async def test_tc_t2_cov_01_query_incomplete_index_warning(memory_store, db_sess
     db_session.add_all([doc, rev, job])
     await db_session.commit()
 
-    res = await tools.search_editable_document(
+    res = await document_read.search_editable_document(
         doc_id,
         "financial report",
         limit=5,

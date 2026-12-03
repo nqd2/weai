@@ -807,13 +807,15 @@ async def get_builtin_tools(
             builtin_functions.extend([list_chat_files, grep_chat_files, view_file, display_file])
             # Resource API readers are request-scoped adapters over the same chat ACL.
             # Expose them here even when the model's global Agent Runtime category is off.
-            from weai.agent_runtime.tools import (
-                cancel_document_task,
-                get_document_task,
+            from weai.agent_runtime.tools.document_read import (
                 list_editable_documents,
                 read_editable_document,
-                resume_document_task,
                 search_editable_document,
+            )
+            from weai.agent_runtime.tools.document_tasks import (
+                cancel_document_task,
+                get_document_task,
+                resume_document_task,
                 start_document_summary_task,
             )
 

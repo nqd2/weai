@@ -5,13 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from harness.plugins.a2ui import (
-    A2UI_PROMPT_GUIDANCE,
-    A2UI_PROTOCOL_VERSION,
-    A2UIValidationError,
-    CompiledA2UISurface,
-    compile_and_validate_a2ui,
-)
+from harness.plugins.a2ui.catalog import A2UI_PROMPT_GUIDANCE, A2UI_PROTOCOL_VERSION
+from harness.plugins.a2ui.compiler import CompiledA2UISurface, compile_and_validate_a2ui
+from harness.plugins.a2ui.validators import A2UIValidationError
 from weai.utils.json_codec import JSONCodec
 
 A2UI_SUMMARY_KEY = '__weai_a2ui_summary__'
