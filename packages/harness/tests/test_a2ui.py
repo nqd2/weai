@@ -9,15 +9,15 @@ import pytest
 
 from harness.bootstrap import build_default_registry
 from harness.kernel import Context
-from harness.plugins.a2ui import (
+from harness.plugins.a2ui.catalog import (
     MAX_COMPONENTS,
     MAX_DEPTH,
     MAX_INLINE_BYTES,
     WEAI_CATALOG_ID,
-    A2UIToolPlugin,
-    A2UIValidationError,
-    compile_and_validate_a2ui,
 )
+from harness.plugins.a2ui.compiler import compile_and_validate_a2ui
+from harness.plugins.a2ui.plugin import A2UIToolPlugin
+from harness.plugins.a2ui.validators import A2UIValidationError
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
 from harness.plugins.storage_sqlite import SqliteStorageConfig, SqliteStoragePlugin

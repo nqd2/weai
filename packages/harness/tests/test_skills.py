@@ -249,7 +249,7 @@ Shared body.
 
 
 async def test_skill_snapshot_version_pins_agent_loop_run_binding(tmp_path: Path) -> None:
-    from harness.plugins.agent_loop import AgentLoopPlugin
+    from harness.plugins.agent_loop.plugin import AgentLoopPlugin
     from harness.plugins.storage_sqlite import SqliteStoragePlugin
     from harness.seams.agent_loop import AGENT_LOOP_SERVICE, StartRunRequest
     from harness.seams.model import MODEL_SERVICE, ModelRequest, ModelStreamChunk, ModelUsage, SerializedRequest

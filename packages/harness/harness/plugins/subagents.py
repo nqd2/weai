@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from harness.plugins.agent_loop import AgentLoopConfig, AgentLoopRuntime
+from harness.plugins.agent_loop.config import AgentLoopConfig
+from harness.plugins.agent_loop.runtime import AgentLoopRuntime
 from harness.plugins.models import count_content_tokens
 from harness.seams.agent_loop import AGENT_LOOP_SERVICE, AgentLoopService, StartRunRequest
 from harness.seams.model import MODEL_SERVICE

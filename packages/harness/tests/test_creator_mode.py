@@ -16,12 +16,10 @@ from harness.config.loader import resolve_4_layers
 from harness.config.registry import ConfigRegistry
 from harness.kernel.context import Context
 from harness.kernel.service import ServiceKey
-from harness.plugins.creator_mode import (
-    CREATOR_MODE_SERVICE,
-    CreatorModePlugin,
-    UnsafePluginError,
-    analyze_python_plugin_source,
-)
+from harness.plugins.creator_mode.ast_safety import analyze_python_plugin_source
+from harness.plugins.creator_mode.plugin import CreatorModePlugin
+from harness.plugins.creator_mode.schemas import UnsafePluginError
+from harness.plugins.creator_mode.service import CREATOR_MODE_SERVICE
 from harness.plugins.mcp_bridge import McpBridgePlugin
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
 from harness.plugins.skills import SkillsPlugin

@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from harness.kernel import Context
-from harness.plugins.agent_loop import AgentLoopPlugin, RunStateConflictError
+from harness.plugins.agent_loop.config import RunStateConflictError
+from harness.plugins.agent_loop.plugin import AgentLoopPlugin
 from harness.plugins.budget_compaction import BudgetCompactionPlugin
 from harness.plugins.models import (
     ModelProviderError,

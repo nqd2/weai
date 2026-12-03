@@ -13,12 +13,12 @@ from harness.config.registry import ConfigRegistry, PluginFactory
 from harness.config.schema import PatchLayer, ProfileSpec, ResolvedConfig
 from harness.kernel.context import Context
 from harness.kernel.scope import ForkScope
-from harness.plugins.a2ui import A2UIToolPlugin
-from harness.plugins.agent_loop import AgentLoopPlugin
+from harness.plugins.a2ui.plugin import A2UIToolPlugin
+from harness.plugins.agent_loop.plugin import AgentLoopPlugin
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.budget_compaction import BudgetCompactionPlugin
 from harness.plugins.core_tools import CoreToolsPlugin
-from harness.plugins.creator_mode import CreatorModePlugin
+from harness.plugins.creator_mode.plugin import CreatorModePlugin
 from harness.plugins.execution import DockerSandboxExecutionPlugin, LocalHostExecutionPlugin
 from harness.plugins.hooks import HookProtocolPlugin
 from harness.plugins.mcp_bridge import McpBridgePlugin

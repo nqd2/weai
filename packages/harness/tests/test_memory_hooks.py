@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.kernel import Context
-from harness.plugins.agent_loop import AgentLoopPlugin
+from harness.plugins.agent_loop.plugin import AgentLoopPlugin
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.hooks import HookEntryConfig, HookProtocolConfig, HookProtocolPlugin
 from harness.plugins.memory import MemoryConfig, MemoryPlugin

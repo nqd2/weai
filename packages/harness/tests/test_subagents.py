@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from harness.kernel import Context
-from harness.plugins.agent_loop import AgentLoopPlugin
+from harness.plugins.agent_loop.plugin import AgentLoopPlugin
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.memory import MemoryPlugin
 from harness.plugins.models import count_content_tokens, deterministic_dumps

@@ -18,7 +18,7 @@ from harness.cli.repl import InputFn, ReplSession, _fetch_sessions
 from harness.config.loader import resolve_4_layers, resolve_config
 from harness.config.registry import ConfigRegistry
 from harness.config.schema import PatchLayer, PluginEntry, ProfileSpec, ResolvedConfig
-from harness.plugins.creator_mode import CREATOR_MODE_SERVICE
+from harness.plugins.creator_mode.service import CREATOR_MODE_SERVICE
 from harness.plugins.models import assert_not_ollama
 from harness.seams.agent_loop import AGENT_LOOP_SERVICE, StartRunRequest
 from harness.seams.skills import SKILL_SERVICE
