@@ -1,8 +1,4 @@
 <script lang="ts">
-	import { marked } from 'marked';
-	import DOMPurify from 'dompurify';
-	import TurndownService from 'turndown';
-	import { gfm } from '@joplin/turndown-plugin-gfm';
 	import { Editor } from '@tiptap/core';
 	import type { SuggestionOptions } from '@tiptap/suggestion';
 	import { onMount, onDestroy, tick, getContext, getAllContexts, untrack } from 'svelte';
@@ -23,95 +19,8 @@
 		selectNextTemplate
 	} from './RichTextInput/editorCommands';
 	import { createRichTextEditorProps, getMentionText } from './RichTextInput/editorDomHandlers';
+	import { createMarkdownCodec } from './RichTextInput/markdownCodec';
 	import { attachReadOnlyPresence } from './RichTextInput/presenceLifecycle';
-
-	marked.use({
-		breaks: true,
-		gfm: true,
-		renderer: {
-			list(body, ordered, start) {
-				if (body.includes('data-checked=')) {
-					return `<ul data-type="taskList">${body}</ul>`;
-				}
-				const type = ordered ? 'ol' : 'ul';
-				const startatt = ordered && start !== 1 ? ` start="${start}"` : '';
-				return `<${type}${startatt}>${body}</${type}>`;
-			},
-			listitem(text, task, checked) {
-				if (task) {
-					return `<li data-type="taskItem" data-checked="${checked ? 'true' : 'false'}">${text}</li>`;
-				}
-				return `<li>${text}</li>`;
-			}
-		}
-	});
-
-	const turndownService = new TurndownService({
-		codeBlockStyle: 'fenced',
-		headingStyle: 'atx'
-	});
-	turndownService.escape = (str) => str;
-
-	turndownService.addRule('singleNewlineParagraphs', {
-		filter: 'p',
-		replacement: (content) => `\n${content}\n`
-	});
-	turndownService.use(gfm);
-	turndownService.addRule('tableHeaders', {
-		filter: 'th',
-		replacement: (content) => content
-	});
-	turndownService.addRule('tables', {
-		filter: 'table',
-		replacement: (content, node) => {
-			const rows = Array.from((node as HTMLTableElement).rows);
-			if (rows.length === 0) return content;
-
-			let markdown = '\n';
-			rows.forEach((row, rowIndex) => {
-				const cells = Array.from(row.cells);
-				const cellContents = cells.map((cell) =>
-					turndownService
-						.turndown(cell.innerHTML)
-						.trim()
-						.replace(/^\n+|\n+$/g, '')
-						.replace(/\n/g, '<br>')
-				);
-				markdown += '| ' + cellContents.join(' | ') + ' |\n';
-				if (rowIndex === 0) {
-					markdown += '| ' + cells.map(() => '---').join(' | ') + ' |\n';
-				}
-			});
-			return markdown + '\n';
-		}
-	});
-	turndownService.addRule('taskItemCheckbox', {
-		filter: (node) => node.nodeName === 'INPUT' && node.getAttribute('type') === 'checkbox',
-		replacement: () => ''
-	});
-	turndownService.addRule('taskListItems', {
-		filter: (node) =>
-			node.nodeName === 'LI' &&
-			(node.getAttribute('data-checked') === 'true' ||
-				node.getAttribute('data-checked') === 'false'),
-		replacement: (content, node) => {
-			const checked = (node as HTMLElement).getAttribute('data-checked') === 'true';
-			return `- [${checked ? 'x' : ' '}] ${content.trim().replace(/\n(?=.)/g, '\n    ')}\n`;
-		}
-	});
-	turndownService.addRule('mentions', {
-		filter: (node) => node.nodeName === 'SPAN' && node.getAttribute('data-type') === 'mention',
-		replacement: (_content, node) => {
-			const el = node as HTMLElement;
-			const id = el.getAttribute('data-id') || '';
-			const ch = el.getAttribute('data-mention-suggestion-char') || '@';
-			return `<${ch === '/' ? '$' : ch}${id}>`;
-		}
-	});
-	turndownService.addRule('underline', {
-		filter: 'u',
-		replacement: (content) => `<u>${content}</u>`
-	});
 
 	interface RichTextInputProps {
 		id?: string;
@@ -260,17 +169,13 @@
 	let pendingUpdate: number | null = null;
 	let destroyed = false;
 
+	const codec = $derived(createMarkdownCodec({ preserveBreaks }));
+
 	const serializeContent = (isRichText: boolean) => {
 		if (!editor) return;
 		htmlValue = editor.getHTML();
 		jsonValue = editor.getJSON();
-		const normalizedHtml = isRichText
-			? htmlValue.replace(/<p><\/p>/g, '<br/>').replace(/ {2,}/g, (m) => m.replace(/ /g, '\u00a0'))
-			: htmlValue
-					.replace(/<p><\/p>/g, '<br/>')
-					.replace(/ {2,}/g, (m) => m.replace(/ /g, '\u00a0'))
-					.replace(/\t/g, '\u00a0\u00a0\u00a0\u00a0');
-		mdValue = turndownService.turndown(normalizedHtml).replace(/\u00a0/g, ' ');
+		mdValue = codec.htmlToMarkdown(htmlValue, { isRichText });
 	};
 
 	const selectTemplate = () => {
@@ -290,14 +195,7 @@
 
 		const editorJsonValue = editor.getJSON();
 		const currentHtml = editor.getHTML();
-		const currentMd = turndownService
-			.turndown(
-				(preserveBreaks ? currentHtml.replace(/<p><\/p>/g, '<br/>') : currentHtml).replace(
-					/ {2,}/g,
-					(m) => m.replace(/ /g, '\u00a0')
-				)
-			)
-			.replace(/\u00a0/g, ' ');
+		const currentMd = codec.htmlToMarkdown(currentHtml, { isRichText: true });
 
 		if (value === '') {
 			editor.commands.clearContent();
@@ -318,7 +216,7 @@
 			editor.commands.setContent(
 				preserveBreaks
 					? value
-					: (marked.parse(String(value).replaceAll('\n<br/>', '<br/>'), { breaks: false }) as string)
+					: codec.parseMarkdown(String(value).replaceAll('\n<br/>', '<br/>'), { breaks: false })
 			);
 			selectTemplate();
 		}
@@ -335,8 +233,7 @@
 			editor,
 			text,
 			insertPromptAsRichText,
-			renderSanitizedHtml: (input) =>
-				DOMPurify.sanitize((marked.parse(input, { breaks: true, gfm: true }) as string).trim())
+			renderSanitizedHtml: codec.renderSanitizedHtml
 		});
 		await tick();
 	};
@@ -352,7 +249,7 @@
 	};
 	export const insertContent = (content: string) => {
 		if (!editor || !editor.view) return;
-		editor.commands.insertContent(marked.parse(content) as string);
+		editor.commands.insertContent(codec.parseMarkdown(content));
 		focus();
 	};
 	export const replaceVariables = (variables: Record<string, unknown>) =>
@@ -415,25 +312,17 @@
 			let initialContent: any = value;
 			if (json) {
 				if (!initialContent) initialContent = html || null;
-			} else {
-				if (preserveBreaks) {
-					turndownService.addRule('preserveBreaks', {
-						filter: 'br',
-						replacement: () => '<br/>'
-					});
-				}
-				if (!raw) {
-					const tryParse = async (val: string, attempts = 3, interval = 100): Promise<string> => {
-						try {
-							return marked.parse(val.replaceAll('\n<br/>', '<br/>'), { breaks: false }) as string;
-						} catch {
-							if (attempts <= 1) return val;
-							await new Promise((resolve) => setTimeout(resolve, interval));
-							return tryParse(val, attempts - 1, interval);
-						}
-					};
-					initialContent = await tryParse(String(value ?? ''));
-				}
+			} else if (!raw) {
+				const tryParse = async (val: string, attempts = 3, interval = 100): Promise<string> => {
+					try {
+						return codec.parseMarkdown(val.replaceAll('\n<br/>', '<br/>'), { breaks: false });
+					} catch {
+						if (attempts <= 1) return val;
+						await new Promise((resolve) => setTimeout(resolve, interval));
+						return tryParse(val, attempts - 1, interval);
+					}
+				};
+				initialContent = await tryParse(String(value ?? ''));
 			}
 
 			if (collaboration && editable && documentId && socket && user) {
