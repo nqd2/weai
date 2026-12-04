@@ -16,6 +16,9 @@ import time
 import zipfile
 from pathlib import Path
 
+# Direct CLI execution also needs the bundled Office package on its import path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_office_common"))
+
 from office.soffice import get_soffice_env, run_soffice
 
 from openpyxl import load_workbook

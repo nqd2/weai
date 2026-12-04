@@ -22,6 +22,9 @@ from pathlib import Path
 
 import defusedxml.minidom
 
+# Direct CLI execution also needs the bundled Office package on its import path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_office_common"))
+
 from office.helpers import SLIDE_REL_TYPE, opc_target, rels_source_part
 
 

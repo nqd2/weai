@@ -61,6 +61,19 @@ def _decode_output(output: bytes | str) -> str:
     return output[:20_000].decode('utf-8', errors='replace')
 
 
+def _subprocess_environment(root: Path, skill: str | None) -> dict[str, str]:
+    environment = {'PATH': os.getenv('PATH', ''), 'HOME': str(root), 'TMPDIR': str(root),
+                   'TEMP': str(root), 'TMP': str(root),
+                   'NODE_PATH': os.getenv('NODE_PATH', ''),
+                   'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': '1',
+                   'PYTHONIOENCODING': 'utf-8'}
+    if skill in {'docx', 'pptx', 'xlsx'}:
+        environment['PYTHONPATH'] = str(Path(__file__).resolve().parents[1] / 'skills' / '_office_common')
+    if os.name == 'nt':
+        environment['SYSTEMROOT'] = os.getenv('SYSTEMROOT', '')
+    return environment
+
+
 async def _run_workspace(root: Path, request: RunRequest) -> dict:
     if request.skill:
         script = _skill_script(request.skill, request.script)
@@ -99,13 +112,8 @@ async def _run_workspace(root: Path, request: RunRequest) -> dict:
         if os.name == 'nt' and source.exists() and not source.is_symlink():
             source.chmod(0o600)
         staged.replace(source)
-    environment = {'PATH': os.getenv('PATH', ''), 'HOME': str(root), 'TMPDIR': str(root),
-                   'TEMP': str(root), 'TMP': str(root),
-                   'NODE_PATH': os.getenv('NODE_PATH', ''),
-                   'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': '1',
-                   'PYTHONIOENCODING': 'utf-8'}
+    environment = _subprocess_environment(root, request.skill)
     if os.name == 'nt':
-        environment['SYSTEMROOT'] = os.getenv('SYSTEMROOT', '')
         try:
             completed = await asyncio.to_thread(
                 subprocess.run, command, cwd=root, env=environment, capture_output=True,
