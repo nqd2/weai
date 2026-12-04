@@ -96,7 +96,8 @@ class Google:
 
 @pytest_asyncio.fixture
 async def workspace(monkeypatch, tmp_path, request):
-    from weai import config
+    import weai.models.config as config_config
+    import weai.config.webui_chat as config_webui_chat
     from weai.integrations.google_workspace import GoogleWorkspaceConnectionService
     from weai.integrations.google_workspace.models import WorkspaceAttempt, WorkspaceConnection
     from weai.internal import db as weai_db
