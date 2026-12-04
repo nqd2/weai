@@ -74,10 +74,10 @@ flowchart TB
 | `STORAGE_SERVICE` & `ARTIFACT_SERVICE` | `WeAIPostgresStoragePlugin` (`storage_plugin.py`) | Wraps `AgentRepository` & `AgentArtifactStore` (`ar_agent_*` tables). |
 | `MODEL_SERVICE` | `WeAIProviderGatewayPlugin` (`provider_plugin.py`) | Wraps `ProviderGateway`, `ContextManager`, `RequestBudgetManager`, `validate_context_budget`. |
 | Event Transport | `WeAISocketIOTransportPlugin` (`transport_plugin.py`) | Forwards durable `session/event` via `get_event_emitter` **after** persistence. |
-| `FILESYSTEM_SERVICE` & `SHELL_SERVICE` | `WeAISandboxPlugin` (`domain_plugins.py`) | Configures `DockerSandboxExecutionPlugin` with `SandboxClient` URL & token. |
-| `TOOL_SERVICE` (Documents) | `WeAIDocumentPlugin` (`domain_plugins.py`) | Exposes read/inspect/search/propose_edit/export + `ResourceRequestPipeline` **only**; `_FORBIDDEN_REVISION_ACTIONS` blocks commit/rollback. |
-| `TOOL_SERVICE` (Google Workspace) | `WeAIGoogleWorkspacePlugin` (`domain_plugins.py`) | Wraps `google_workspace_cli_tools` with per-call RBAC & `valid_proposal` check. |
-| `APPROVAL_SERVICE` | `WeAIApprovalPlugin` (`domain_plugins.py`) | Bridges tool/user pause-resume (`waiting_approval` / `waiting_user_input`), decoupled from `RevisionService`. |
+| `FILESYSTEM_SERVICE` & `SHELL_SERVICE` | `WeAISandboxPlugin` (`plugins/sandbox_plugin.py`) | Configures `DockerSandboxExecutionPlugin` with `SandboxClient` URL & token. |
+| `TOOL_SERVICE` (Documents) | `WeAIDocumentPlugin` (`plugins/document_plugin.py`) | Exposes read/inspect/search/propose_edit/export + `ResourceRequestPipeline` **only**; `_FORBIDDEN_REVISION_ACTIONS` blocks commit/rollback. |
+| `TOOL_SERVICE` (Google Workspace) | `WeAIGoogleWorkspacePlugin` (`plugins/google_workspace_plugin.py`) | Wraps `google_workspace_cli_tools` with per-call RBAC & `valid_proposal` check. |
+| `APPROVAL_SERVICE` | `WeAIApprovalPlugin` (`plugins/approval_plugin.py`) | Bridges tool/user pause-resume (`waiting_approval` / `waiting_user_input`), decoupled from `RevisionService`. |
 
 Engine selection in `packages/backend/weai/agent_runtime/contracts.py` and `runtime.py` defines `HARNESS_ENGINE_TYPE = 'weai.harness'`, `HARNESS_ENGINE_VERSION = 'v1'` as an opt-in engine for new conversations (`WEAI_AGENT_ENGINE=weai.harness`), keeping `weai.agent_runtime:v1` as default and rejecting cross-engine checkpoint/resume with HTTP `409` (`runtime_binding_mismatch`).
 

@@ -19,7 +19,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from weai.agent_runtime.agent_execution import initialize_task_state, record_tool_result
 from weai.agent_runtime.contracts import HARNESS_ENGINE_TYPE, HARNESS_ENGINE_VERSION
-from weai.agent_runtime.harness_adapter.domain_plugins import WeAIApprovalConfig, WeAIApprovalService
+from weai.agent_runtime.harness_adapter.plugins.approval_plugin import (
+    WeAIApprovalConfig,
+    WeAIApprovalService,
+)
 from weai.agent_runtime.harness_adapter.engine import WeAIHarnessEngine
 from weai.agent_runtime.models import Base
 from weai.agent_runtime.repository import AgentRepository

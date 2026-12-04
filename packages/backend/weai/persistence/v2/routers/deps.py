@@ -10,7 +10,7 @@ from weai.utils.auth import get_verified_user
 
 from weai.persistence.v2.db import create_v2_async_engine, create_v2_sessionmaker
 from weai.persistence.v2.models import utcnow
-from weai.persistence.v2.revision import RevisionError
+from weai.persistence.v2.revision.state_machine import RevisionError
 from weai.persistence.v2.storage import V2ObjectStore
 
 _v2_engine = None

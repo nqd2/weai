@@ -11,12 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from weai.persistence.v2.models import WeAIEditPreview, WeAIStagedObject
-from weai.persistence.v2.revision import (
-    RevisionError,
-    RevisionService,
-    verify_current_document_permission,
-    verify_staged_blob_before_commit,
-)
+from weai.persistence.v2.revision.approval import verify_current_document_permission
+from weai.persistence.v2.revision.service import RevisionService
+from weai.persistence.v2.revision.state_machine import RevisionError, verify_staged_blob_before_commit
 from weai.persistence.v2.routers.deps import (
     _get_now_fn,
     _raise_revision_http_error,

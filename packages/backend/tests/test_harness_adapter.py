@@ -36,11 +36,9 @@ from weai.agent_runtime.contracts import (
     ConversationEngineBinding,
     resolve_engine_binding,
 )
-from weai.agent_runtime.harness_adapter import (
-    WeAIDocumentPlugin,
-    WeAIHarnessEngine,
-    WeAIProviderGatewayPlugin,
-)
+from weai.agent_runtime.harness_adapter.engine import WeAIHarnessEngine
+from weai.agent_runtime.harness_adapter.plugins.document_plugin import WeAIDocumentPlugin
+from weai.agent_runtime.harness_adapter.provider_plugin import WeAIProviderGatewayPlugin
 from weai.agent_runtime.harness_adapter.storage.errors import (
     BindingMismatchError,
     IdempotencyConflictError,

@@ -38,15 +38,11 @@ from ..contracts import (
     ConversationEngineBinding as ContractConversationEngineBinding,
 )
 from ..repository import AgentRepository
-from .domain_plugins import (
-    WeAIA2UIPlugin,
-    WeAIApprovalConfig,
-    WeAIApprovalPlugin,
-    WeAIDocumentPlugin,
-    WeAIGoogleWorkspacePlugin,
-    WeAISandboxPlugin,
-    WeAIToolGuardPlugin,
-)
+from .plugins.approval_plugin import WeAIApprovalConfig, WeAIApprovalPlugin
+from .plugins.document_plugin import WeAIDocumentPlugin
+from .plugins.google_workspace_plugin import WeAIGoogleWorkspacePlugin
+from .plugins.guard_and_ui_plugins import WeAIA2UIPlugin, WeAIToolGuardPlugin
+from .plugins.sandbox_plugin import WeAISandboxPlugin
 from .provider_plugin import ProviderGatewayConfig, WeAIProviderGatewayPlugin
 from .storage.plugin import WeAIPostgresStoragePlugin
 from .transport_plugin import WEAI_TRANSPORT_SERVICE, TransportConfig, WeAISocketIOTransportPlugin

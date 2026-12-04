@@ -7,7 +7,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from weai.persistence.v2.revision import RevisionError, RevisionService
+from weai.persistence.v2.revision.service import RevisionService
+from weai.persistence.v2.revision.state_machine import RevisionError
 from weai.persistence.v2.storage import V2ObjectStore
 from weai.persistence.v2.tools.common import (
     ToolError,

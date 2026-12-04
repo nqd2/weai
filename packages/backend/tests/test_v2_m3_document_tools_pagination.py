@@ -33,7 +33,7 @@ from weai.persistence.v2.models.core import (
 )
 from weai.persistence.v2.models.revisions import WeAIDocumentApproval, WeAIEditPreview
 from weai.persistence.v2.models.workers import WeAIDocumentTask, WeAIExportJob
-from weai.persistence.v2.revision import RevisionService
+from weai.persistence.v2.revision.service import RevisionService
 from weai.persistence.v2.storage import V2ObjectStore
 from weai.persistence.v2.tools.common import ToolError
 from weai.persistence.v2.tools.cursor import (
