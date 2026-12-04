@@ -6,7 +6,8 @@ from fastapi import Request
 
 from weai.models.config import Config
 from weai.models.users import UserModel
-from weai.retrieval.utils import filter_source_metadata, get_content_from_url
+from weai.retrieval.source_resolver import filter_source_metadata
+from weai.retrieval.url_content import get_content_from_url
 from weai.retrieval.web_search_service import search_web as _search_web
 from weai.utils.json_codec import JSONCodec
 

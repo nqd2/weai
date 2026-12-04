@@ -11,7 +11,7 @@ from weai.models.config import Config
 from weai.constants import ERROR_MESSAGES
 from weai.retrieval.ingestion import _validate_collection_access
 from weai.retrieval.model_factory import RETRIEVAL_CONFIG_KEYS
-from weai.retrieval.utils import (
+from weai.retrieval.search import (
     query_collection,
     query_collection_with_hybrid_search,
     query_doc,

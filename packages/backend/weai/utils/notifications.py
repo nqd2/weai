@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from weai.events.catalog import EVENT_DEFINITIONS_BY_NAME, NOTIFICATION_EVENTS
 from weai.models.config import Config
 from weai.models.users import Users
-from weai.retrieval.web.utils import validate_url
+from weai.utils.ssrf_http import validate_url
 from weai.utils.webhook import post_webhook
 
 

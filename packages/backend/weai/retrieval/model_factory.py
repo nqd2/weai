@@ -20,7 +20,7 @@ from weai.env import (
     SENTENCE_TRANSFORMERS_MODEL_KWARGS,
     USE_SLIM,
 )
-from weai.retrieval.utils import get_model_path
+from weai.retrieval.embeddings import get_model_path
 
 log = logging.getLogger(__name__)
 

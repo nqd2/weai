@@ -29,7 +29,7 @@ from weai.retrieval.ingestion import (
 )
 from weai.retrieval.loaders.youtube import YoutubeLoader, YoutubeTranscriptError
 from weai.retrieval.model_factory import RETRIEVAL_CONFIG_KEYS
-from weai.retrieval.utils import get_content_from_url, is_youtube_url
+from weai.retrieval.url_content import get_content_from_url, is_youtube_url
 from weai.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
 from weai.retrieval.web_search_service import SearchForm, process_web_search
 from weai.utils.auth import get_verified_user

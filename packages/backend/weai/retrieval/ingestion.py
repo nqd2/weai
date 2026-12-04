@@ -46,15 +46,13 @@ from weai.retrieval.model_factory import (
     get_splitter_length_function,
     get_transformers_tokenizer,
 )
-from weai.retrieval.utils import (
-    build_loader_from_config,
-    filter_accessible_collections,
-    get_embedding_function,
-)
+from weai.retrieval.access import filter_accessible_collections
+from weai.retrieval.embeddings import get_embedding_function
+from weai.retrieval.url_content import build_loader_from_config
 from weai.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
 from weai.retrieval.vector.factory import get_vector_db_client
 from weai.retrieval.vector.utils import filter_metadata
-from weai.retrieval.web.utils import assert_identity_encoding, get_ssrf_safe_session, validate_url
+from weai.utils.ssrf_http import assert_identity_encoding, get_ssrf_safe_session, validate_url
 from weai.storage.provider import Storage
 from weai.utils.access_control import has_permission
 from weai.utils.access_control.files import has_access_to_file

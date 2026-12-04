@@ -7,7 +7,7 @@ from weai.env import (
     AIOHTTP_CLIENT_SESSION_SSL,
     VERSION,
 )
-from weai.retrieval.web.utils import get_ssrf_safe_session, is_identity_encoding, validate_url
+from weai.utils.ssrf_http import get_ssrf_safe_session, is_identity_encoding, validate_url
 from weai.utils.json_codec import JSONCodec
 
 log = logging.getLogger(__name__)

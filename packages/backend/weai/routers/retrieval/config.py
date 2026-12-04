@@ -15,7 +15,8 @@ from weai.retrieval.model_factory import (
     get_rf,
     unload_embedding_model,
 )
-from weai.retrieval.utils import get_embedding_function, get_reranking_function
+from weai.retrieval.embeddings import get_embedding_function
+from weai.retrieval.reranking import get_reranking_function
 from weai.utils.auth import get_admin_user
 
 log = logging.getLogger(__name__)

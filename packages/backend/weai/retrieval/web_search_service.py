@@ -15,7 +15,7 @@ from weai.constants import ERROR_MESSAGES
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, USER_AGENT
 from weai.retrieval.ingestion import save_docs_to_vector_db
 from weai.retrieval.model_factory import RETRIEVAL_CONFIG_KEYS
-from weai.retrieval.utils import get_content_from_url
+from weai.retrieval.url_content import get_content_from_url
 from weai.retrieval.web.azure import search_azure
 from weai.retrieval.web.bing import search_bing
 from weai.retrieval.web.bocha import search_bocha
@@ -45,7 +45,7 @@ from weai.retrieval.web.serpstack import search_serpstack
 from weai.retrieval.web.sougou import search_sougou
 from weai.retrieval.web.staan import search_staan
 from weai.retrieval.web.tavily import search_tavily
-from weai.retrieval.web.utils import get_web_loader
+from weai.retrieval.web.loader_factory import get_web_loader
 from weai.retrieval.web.yacy import search_yacy
 from weai.retrieval.web.yandex import search_yandex
 from weai.retrieval.web.ydc import search_youcom

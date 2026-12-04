@@ -30,7 +30,8 @@ from weai.events.webhooks import migrate_legacy_webhook_config
 from weai.events.bus import publish_event
 from weai.models.config import Config
 from weai.retrieval.model_factory import get_ef, get_rf
-from weai.retrieval.utils import get_embedding_function, get_reranking_function
+from weai.retrieval.embeddings import get_embedding_function
+from weai.retrieval.reranking import get_reranking_function
 from weai.socket.sessions import periodic_session_pool_cleanup, periodic_socket_authentication, periodic_usage_pool_cleanup
 from weai.socket.emitter import redis_event_listener
 import weai.socket.server as _socket_server

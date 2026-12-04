@@ -10,7 +10,7 @@ from weai.env import KNOWLEDGE_GREP_MAX_MATCHES
 from weai.models.config import Config
 from weai.models.groups import Groups
 from weai.models.users import UserModel
-from weai.retrieval.utils import filter_source_metadata
+from weai.retrieval.source_resolver import filter_source_metadata
 from weai.tools.document_resources import _grep_chat_file_models, _has_read_access_to_file
 from weai.utils.json_codec import JSONCodec
 
@@ -642,7 +642,7 @@ async def query_knowledge_files(
         from weai.models.files import Files
         from weai.models.knowledge import Knowledges
         from weai.retrieval.external import retrieve_external_knowledge
-        from weai.retrieval.utils import query_collection
+        from weai.retrieval.search import query_collection
 
         user_id = __user__.get('id')
         user_role = __user__.get('role', 'user')

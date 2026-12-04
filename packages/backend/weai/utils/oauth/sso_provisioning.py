@@ -19,7 +19,7 @@ from weai.events.bus import publish_event
 from weai.models.config import Config
 from weai.models.groups import GroupForm, GroupModel, Groups, GroupUpdateForm
 from weai.models.users import Users
-from weai.retrieval.web.utils import assert_identity_encoding, get_ssrf_safe_session, validate_url
+from weai.utils.ssrf_http import assert_identity_encoding, get_ssrf_safe_session, validate_url
 from weai.utils.json_codec import JSONCodec
 from weai.utils.validate import validate_image_url
 

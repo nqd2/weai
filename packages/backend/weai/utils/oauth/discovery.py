@@ -24,7 +24,7 @@ from weai.integrations.google_workspace.registry import (
     official_google_service,
 )
 from weai.models.config import Config
-from weai.retrieval.web.utils import assert_identity_encoding, get_ssrf_safe_session, validate_url
+from weai.utils.ssrf_http import assert_identity_encoding, get_ssrf_safe_session, validate_url
 from weai.utils.json_codec import JSONCodec
 from weai.utils.oauth.crypto import decrypt_data
 

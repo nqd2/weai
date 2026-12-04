@@ -9,7 +9,7 @@ from weai.env import KNOWLEDGE_GREP_MAX_MATCHES
 from weai.documents.provenance import content_version, evidence_id
 from weai.models.config import Config
 from weai.models.users import UserModel
-from weai.retrieval.utils import filter_source_metadata
+from weai.retrieval.source_resolver import filter_source_metadata
 from weai.utils.json_codec import JSONCodec
 
 log = logging.getLogger(__name__)
@@ -346,7 +346,7 @@ async def _query_chat_file_content(
     accessible: list[tuple[dict, object]],
     count: int | None,
 ) -> str:
-    from weai.retrieval.utils import get_sources_from_items
+    from weai.retrieval.source_resolver import get_sources_from_items
 
     file_items = [{**item} for item, _ in accessible]
     rag_config = await Config.get_many(

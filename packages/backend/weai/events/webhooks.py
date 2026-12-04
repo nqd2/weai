@@ -7,7 +7,7 @@ import time
 import uuid
 from typing import Any
 from weai.models.config import Config
-from weai.retrieval.web.utils import validate_url
+from weai.utils.ssrf_http import validate_url
 from weai.utils.webhook import post_webhook
 
 from weai.events.catalog import (

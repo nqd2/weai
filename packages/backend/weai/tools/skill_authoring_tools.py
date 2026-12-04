@@ -255,7 +255,7 @@ async def create_tool(
         from types import SimpleNamespace
 
         from weai.models.tools import ToolForm
-        from weai.routers.tools import create_new_tools
+        from weai.routers.tools.service import create_tool_from_source
         from weai.utils.access_control import has_permission
 
         if __request__ is None or not __user__:
@@ -264,7 +264,7 @@ async def create_tool(
             __user__['id'], 'workspace.tools', await Config.get('user.permissions')
         ):
             raise ValueError('Tool authoring permission required')
-        result = await create_new_tools(
+        result = await create_tool_from_source(
             __request__,
             ToolForm(id=id, name=name, content=content, meta={'description': description}, access_grants=[]),
             SimpleNamespace(**__user__),

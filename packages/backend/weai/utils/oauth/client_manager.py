@@ -24,7 +24,7 @@ from weai.integrations.google_workspace.registry import (
 )
 from weai.models.config import Config
 from weai.models.oauth_sessions import OAuthSessions
-from weai.retrieval.web.utils import assert_identity_encoding, get_ssrf_safe_session, validate_url
+from weai.utils.ssrf_http import assert_identity_encoding, get_ssrf_safe_session, validate_url
 from weai.utils.auth import get_optional_verified_user_from_request, get_verified_user_by_id
 from weai.utils.json_codec import JSONCodec
 from weai.utils.oauth.crypto import (

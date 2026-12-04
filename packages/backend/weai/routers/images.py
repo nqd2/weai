@@ -26,7 +26,7 @@ from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.chats.repository import Chats
 from weai.models.config import Config
-from weai.retrieval.web.utils import assert_identity_encoding, get_ssrf_safe_session, validate_url
+from weai.utils.ssrf_http import assert_identity_encoding, get_ssrf_safe_session, validate_url
 from weai.routers.files import get_file_content_by_id, upload_file_handler
 from weai.utils.access_control import has_permission
 from weai.utils.auth import get_admin_user, get_verified_user

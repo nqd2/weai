@@ -41,8 +41,8 @@ from weai.models.groups import Groups
 from weai.models.knowledge import Knowledges
 from weai.models.users import Users
 from weai.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
-from weai.routers.audio import transcribe
-from weai.routers.knowledge import check_knowledge_upload_limits
+from weai.routers.audio.stt import transcribe
+from weai.retrieval.knowledge_service import check_knowledge_upload_limits
 from weai.retrieval.ingestion import ProcessFileForm, index_file, process_file
 from weai.storage.provider import Storage
 from weai.utils.auth import get_admin_user, get_verified_user
