@@ -23,10 +23,10 @@ from weai.agent_runtime.harness_adapter.domain_plugins import WeAIApprovalConfig
 from weai.agent_runtime.harness_adapter.engine import WeAIHarnessEngine
 from weai.agent_runtime.models import Base
 from weai.agent_runtime.repository import AgentRepository
-from weai.agent_runtime.runtime import _SAFE_BUILTINS
-from weai.tools import builtin
+from weai.agent_runtime.tool_lifecycle import _SAFE_BUILTINS
+from weai.tools import file_view_tools as builtin
 from weai.utils import tool_approval
-from weai.utils import tools as builtin_tools_mod
+from weai.utils.tools import builtin_registry as builtin_tools_mod
 from weai.utils.chat_runtime import tool_execution
 from weai.utils.chat_runtime.tool_results import process_tool_result
 from weai.utils.misc import convert_output_to_messages

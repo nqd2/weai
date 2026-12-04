@@ -450,7 +450,8 @@ CLI_TOOL_HANDLERS = {
 
 async def build_google_workspace_cli_tools(cli: str, extra_params: dict) -> dict[str, dict]:
     """Build WeAI tool registry entries for one enabled Google Workspace CLI service."""
-    from weai.utils.tools import get_async_tool_function_and_apply_extra_params, get_builtin_tool_spec
+    from weai.utils.tools.aggregator import get_async_tool_function_and_apply_extra_params
+    from weai.utils.tools.schema_compiler import get_builtin_tool_spec
 
     meta = GOOGLE_WORKSPACE_CLI_SERVICES[cli]
     ro_fn, mut_fn = CLI_TOOL_HANDLERS[cli]
@@ -476,7 +477,8 @@ async def build_google_workspace_cli_tools(cli: str, extra_params: dict) -> dict
 
 
 async def build_google_workspace_skill_tool(extra_params: dict) -> dict[str, dict]:
-    from weai.utils.tools import get_async_tool_function_and_apply_extra_params, get_builtin_tool_spec
+    from weai.utils.tools.aggregator import get_async_tool_function_and_apply_extra_params
+    from weai.utils.tools.schema_compiler import get_builtin_tool_spec
 
     spec = get_builtin_tool_spec(read_google_workspace_skill)
     wrapped = await get_async_tool_function_and_apply_extra_params(read_google_workspace_skill, extra_params)

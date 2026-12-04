@@ -42,7 +42,7 @@ def get_agent_tools() -> list[Callable]:
         write_workspace_file,
     )
 
-    from weai.tools.builtin import render_a2ui
+    from weai.tools.file_view_tools import render_a2ui
 
     registry = (
         AgentTool(render_a2ui, permission='documents.read'),

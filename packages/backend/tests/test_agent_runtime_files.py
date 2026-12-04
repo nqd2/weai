@@ -176,7 +176,7 @@ async def test_view_file_uses_object_ranges_after_verified_legacy_migration(tmp_
     from starlette.requests import Request
 
     from weai.models.files import FileModel
-    from weai.tools.builtin import view_file
+    from weai.tools.file_view_tools import view_file
     from weai.utils.json_codec import JSONCodec
 
     engine = create_async_engine(f'sqlite+aiosqlite:///{tmp_path / "agent-file-view.db"}')

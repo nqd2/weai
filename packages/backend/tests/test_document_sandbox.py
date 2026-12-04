@@ -25,7 +25,8 @@ from weai.documents.models import (
     RevisionOutbox,
     SyncJob,
 )
-from weai.agent_runtime.sandbox_service import ReadRequest, RunRequest, app, read_output, run_workspace
+from weai.agent_runtime.sandbox_server.app import app, read_output, run_workspace
+from weai.agent_runtime.sandbox_server.config import ReadRequest, RunRequest
 from weai.documents.service import commit_preview, create_artifact_preview, publish_generated_document
 
 
@@ -574,7 +575,7 @@ async def test_publish_rejects_output_after_input_is_removed_from_chat(monkeypat
 async def test_sandbox_client_authenticates_with_runtime_token(monkeypatch):
     import httpx
     from weai.agent_runtime.sandbox import SandboxClient
-    from weai.agent_runtime.sandbox_service import app
+    from weai.agent_runtime.sandbox_server.app import app
 
     monkeypatch.setenv('AGENT_RUNTIME_SANDBOX_TOKEN', 'local-test-token')
     async_client = httpx.AsyncClient

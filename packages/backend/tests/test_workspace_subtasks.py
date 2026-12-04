@@ -3,7 +3,14 @@ import json
 
 import pytest
 
-from weai.agent_runtime import sandbox_service as sandbox
+from weai.agent_runtime.sandbox_server.app import sync_workspace
+from weai.agent_runtime.sandbox_server.config import (
+    FsListRequest,
+    FsReadRequest,
+    FsWriteRequest,
+    SyncRequest,
+)
+from weai.agent_runtime.sandbox_server.fs import fs_list, fs_read, fs_write
 from weai.agent_runtime.workspace_subtasks import execute_workspace_subtasks
 from weai.documents.resource_tasks import ProviderRequestError
 
@@ -12,8 +19,8 @@ class LocalSandboxClient:
     async def fs_list(
         self, workspace_id: str, path: str = '.', *, max_depth: int = 3, limit: int = 200
     ) -> dict:
-        return await sandbox.fs_list(
-            sandbox.FsListRequest(workspace_id=workspace_id, path=path, max_depth=max_depth, limit=limit)
+        return await fs_list(
+            FsListRequest(workspace_id=workspace_id, path=path, max_depth=max_depth, limit=limit)
         )
 
     async def fs_read(
@@ -27,8 +34,8 @@ class LocalSandboxClient:
         as_image: bool = False,
         raw_text: bool = False,
     ) -> dict:
-        return await sandbox.fs_read(
-            sandbox.FsReadRequest(
+        return await fs_read(
+            FsReadRequest(
                 workspace_id=workspace_id,
                 path=path,
                 start_line=start_line,
@@ -40,14 +47,14 @@ class LocalSandboxClient:
         )
 
     async def fs_write(self, workspace_id: str, path: str, content: str, *, encoding: str = 'utf-8') -> dict:
-        return await sandbox.fs_write(
-            sandbox.FsWriteRequest(workspace_id=workspace_id, path=path, content=content, encoding=encoding)
+        return await fs_write(
+            FsWriteRequest(workspace_id=workspace_id, path=path, content=content, encoding=encoding)
         )
 
 
 async def _init_workspace(tmp_path, monkeypatch, ws: str) -> LocalSandboxClient:
     monkeypatch.setenv('AGENT_RUNTIME_SANDBOX_WORK_ROOT', str(tmp_path))
-    await sandbox.sync_workspace(sandbox.SyncRequest(workspace_id=ws, input_revisions={}, inputs={}))
+    await sync_workspace(SyncRequest(workspace_id=ws, input_revisions={}, inputs={}))
     return LocalSandboxClient()
 
 

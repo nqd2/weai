@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 from harness.plugins.execution import DockerSandboxExecutionPlugin
-from harness.plugins.tool_guard_ledger import GuardedToolService, ToolApprovalRequiredError, ToolGuardLedgerPlugin
+from harness.plugins.tool_guard.config import ToolApprovalRequiredError
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
+from harness.plugins.tool_guard.service import GuardedToolService
 from harness.seams.approval import (
     APPROVAL_SERVICE,
     ApprovalDecision,
