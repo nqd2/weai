@@ -26,8 +26,8 @@ from weai.persistence.v2.runtime import (
     FencingTokenMismatchError,
     V2AgentRepository,
     V2AgentRuntime,
-    execute_v2_tool_with_retry,
 )
+from weai.persistence.v2.runtime.retry_policy import execute_v2_tool_with_retry
 from weai.persistence.v2.tools.common import ToolError
 
 
