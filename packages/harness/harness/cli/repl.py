@@ -10,7 +10,6 @@ import signal
 import sys
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import replace
 from pathlib import Path
 from typing import IO, Any
 
@@ -181,12 +180,10 @@ class ReplApprovalController:
         approval_service = self._app.ctx.try_get(APPROVAL_SERVICE)
         if not isinstance(approval_service, GuardedApprovalService):
             return
-        cfg = approval_service._config
         if allow:
-            if tool_name not in cfg.allow_patterns:
-                approval_service._config = replace(cfg, allow_patterns=(*cfg.allow_patterns, tool_name))
-        elif tool_name not in cfg.deny_patterns:
-            approval_service._config = replace(cfg, deny_patterns=(*cfg.deny_patterns, tool_name))
+            approval_service.update_policy(add_allow=(tool_name,))
+        else:
+            approval_service.update_policy(add_deny=(tool_name,))
 
     def _render_approval_header(self, request: ApprovalRequest) -> None:
         tool_name = request.tool_name or request.action
@@ -380,16 +377,16 @@ class ReplSession:
 
         approval_service = self.app.ctx.try_get(APPROVAL_SERVICE)
         if isinstance(approval_service, GuardedApprovalService):
-            cfg = approval_service._config
+            current_mode = approval_service.config.mode
             if phase == 'plan':
                 if self._saved_guard_mode is None:
-                    self._saved_guard_mode = cfg.mode
-                approval_service._config = replace(cfg, mode='plan')
+                    self._saved_guard_mode = current_mode
+                approval_service.set_permission_mode('plan')
             elif self._saved_guard_mode is not None:
-                approval_service._config = replace(cfg, mode=self._saved_guard_mode)
+                approval_service.set_permission_mode(self._saved_guard_mode)
                 self._saved_guard_mode = None
-            elif cfg.mode == 'plan':
-                approval_service._config = replace(cfg, mode='ask')
+            elif current_mode == 'plan':
+                approval_service.set_permission_mode('ask')
         self._write(_style(f'[phase -> {phase}]\n', ANSI_BLUE, use_color=self._use_color))
 
     async def _cmd_compact(self) -> None:

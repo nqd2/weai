@@ -237,3 +237,45 @@ async def test_ledger_dedup_quarantine_and_dynamic_artifact_bounding(app_ctx: Co
     recovered_status = await storage.get_run_status('run-1', owner_id=_PRINCIPAL.user_id)
     assert recovered_status is not None
     assert recovered_status.status == 'recovering'
+
+
+async def test_guarded_approval_service_public_policy_mutation_api() -> None:
+    from harness.plugins.tool_guard.policy import GuardedApprovalService
+
+    svc = GuardedApprovalService(ToolGuardConfig(mode='ask'))
+    assert svc.config.mode == 'ask'
+
+    req = ApprovalRequest(
+        request_id='req-1',
+        run_id='run-1',
+        session_id='sess-1',
+        owner_id=_PRINCIPAL.user_id,
+        action='write_file',
+        tool_name='write_file',
+        arguments={'path': 'a.txt'},
+    )
+    assert (await svc.evaluate(req)).decision == 'ask'
+
+    svc.set_permission_mode('plan')
+    assert svc.config.mode == 'plan'
+    assert (await svc.evaluate(req)).decision == 'deny'
+
+    # Deduplicates patterns and preserves ordering
+    svc.update_policy(mode='ask', add_allow=('write_file', 'write_file'))
+    assert svc.config.allow_patterns == ('write_file',)
+    assert (await svc.evaluate(req)).decision == 'allow'
+
+    # Deny takes precedence over allow
+    svc.update_policy(add_deny=('write_file',))
+    assert (await svc.evaluate(req)).decision == 'deny'
+
+    # Can update and clear approval_handler explicitly without touching _config
+    def _approve(r: ApprovalRequest) -> ApprovalResolution:
+        return ApprovalResolution(request_id=r.request_id, approved=True, approver_id=_PRINCIPAL.user_id)
+
+    svc.update_policy(deny_patterns=(), allow_patterns=(), approval_handler=_approve)
+    assert (await svc.request_approval(req)).approved is True
+    svc.update_policy(approval_handler=None)
+    res_closed = await svc.request_approval(req)
+    assert res_closed.approved is False
+    assert res_closed.approver_id == 'system:fail_closed'

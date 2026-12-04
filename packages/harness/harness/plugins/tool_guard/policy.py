@@ -4,12 +4,24 @@ from __future__ import annotations
 
 import fnmatch
 import inspect
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
-from harness.plugins.tool_guard.config import ToolGuardConfig
+from harness.plugins.tool_guard.config import ApprovalHandler, PermissionMode, ToolGuardConfig
 from harness.seams.approval import ApprovalDecision, ApprovalRequest, ApprovalResolution, ApprovalService
 from harness.seams.tools import ToolDefinition, ToolExecutionContext
+
+_UNSET: Any = object()
+
+
+def _merge_patterns(existing: tuple[str, ...], additions: Sequence[str]) -> tuple[str, ...]:
+    merged = list(existing)
+    for pat in additions:
+        item = str(pat)
+        if item not in merged:
+            merged.append(item)
+    return tuple(merged)
 
 
 def match_targets(tool_name: str, arguments: Mapping[str, Any]) -> tuple[str, ...]:
@@ -118,6 +130,50 @@ class GuardedApprovalService:
 
     def __init__(self, config: ToolGuardConfig) -> None:
         self._config = config
+
+    @property
+    def config(self) -> ToolGuardConfig:
+        """Return the current immutable ToolGuardConfig policy snapshot."""
+        return self._config
+
+    def set_permission_mode(self, mode: PermissionMode) -> ToolGuardConfig:
+        """Update the active permission mode and return the updated config."""
+        self._config = replace(self._config, mode=mode)
+        return self._config
+
+    def update_policy(
+        self,
+        *,
+        mode: PermissionMode | None = None,
+        allow_patterns: Sequence[str] | None = None,
+        ask_patterns: Sequence[str] | None = None,
+        deny_patterns: Sequence[str] | None = None,
+        add_allow: Sequence[str] = (),
+        add_ask: Sequence[str] = (),
+        add_deny: Sequence[str] = (),
+        approval_handler: ApprovalHandler | None = _UNSET,
+    ) -> ToolGuardConfig:
+        """Update mode, pattern lists, or approval handler and return the updated config."""
+        cfg = self._config
+        next_allow = tuple(str(p) for p in allow_patterns) if allow_patterns is not None else cfg.allow_patterns
+        next_ask = tuple(str(p) for p in ask_patterns) if ask_patterns is not None else cfg.ask_patterns
+        next_deny = tuple(str(p) for p in deny_patterns) if deny_patterns is not None else cfg.deny_patterns
+        if add_allow:
+            next_allow = _merge_patterns(next_allow, add_allow)
+        if add_ask:
+            next_ask = _merge_patterns(next_ask, add_ask)
+        if add_deny:
+            next_deny = _merge_patterns(next_deny, add_deny)
+        next_handler = cfg.approval_handler if approval_handler is _UNSET else approval_handler
+        self._config = replace(
+            cfg,
+            mode=cfg.mode if mode is None else mode,
+            allow_patterns=next_allow,
+            ask_patterns=next_ask,
+            deny_patterns=next_deny,
+            approval_handler=next_handler,
+        )
+        return self._config
 
     async def evaluate(self, request: ApprovalRequest) -> ApprovalDecision:
         """Evaluate whether ``request`` should be allowed, asked, or denied."""
