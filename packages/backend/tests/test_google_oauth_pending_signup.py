@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock
 import pytest
 from starlette.responses import Response
 
-from weai.utils import oauth as oauth_utils
+from weai.utils.oauth import crypto as oauth_crypto
+from weai.utils.oauth import sso_manager as oauth_utils
 
 
 class _FakeGoogleClient:
@@ -69,8 +70,8 @@ async def test_google_oauth_signup_after_bootstrap_creates_pending_user(monkeypa
     monkeypatch.setattr(oauth_utils, 'apply_default_group_assignment', AsyncMock())
     monkeypatch.setattr(oauth_utils, 'publish_event', AsyncMock())
     monkeypatch.setattr(oauth_utils.Config, 'get', AsyncMock(side_effect=lambda k, *_a: 'http://127.0.0.1:8080' if k == 'weai.url' else None))
-    monkeypatch.setattr(oauth_utils, 'CORS_ALLOW_ORIGIN', ['http://127.0.0.1:5173', 'http://localhost:5173'])
-    monkeypatch.setattr(oauth_utils, 'FRONTEND_BUILD_DIR', Path('/nonexistent-frontend-build'))
+    monkeypatch.setattr(oauth_crypto, 'CORS_ALLOW_ORIGIN', ['http://127.0.0.1:5173', 'http://localhost:5173'])
+    monkeypatch.setattr(oauth_crypto, 'FRONTEND_BUILD_DIR', Path('/nonexistent-frontend-build'))
     monkeypatch.setattr(oauth_utils.OAuthSessions, 'get_sessions_by_user_id', AsyncMock(return_value=[]))
     monkeypatch.setattr(
         oauth_utils.OAuthSessions,
@@ -156,8 +157,8 @@ async def test_google_oauth_unverified_email_cannot_auto_signup(monkeypatch):
     insert_mock = AsyncMock()
     monkeypatch.setattr(oauth_utils.Auths, 'insert_new_auth', insert_mock)
     monkeypatch.setattr(oauth_utils.Config, 'get', AsyncMock(return_value='http://127.0.0.1:8080'))
-    monkeypatch.setattr(oauth_utils, 'FRONTEND_BUILD_DIR', Path('/nonexistent-frontend-build'))
-    monkeypatch.setattr(oauth_utils, 'CORS_ALLOW_ORIGIN', ['http://127.0.0.1:5173'])
+    monkeypatch.setattr(oauth_crypto, 'FRONTEND_BUILD_DIR', Path('/nonexistent-frontend-build'))
+    monkeypatch.setattr(oauth_crypto, 'CORS_ALLOW_ORIGIN', ['http://127.0.0.1:5173'])
 
     request = SimpleNamespace(base_url='http://127.0.0.1:8080/', headers={}, session={})
     res = await manager.handle_callback(request, 'google', Response(), db=SimpleNamespace())

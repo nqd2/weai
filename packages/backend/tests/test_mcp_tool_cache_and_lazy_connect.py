@@ -58,7 +58,7 @@ def test_mcp_tool_cache_ttl_isolation_deep_copy_and_invalidation():
 
 @pytest.mark.asyncio
 async def test_connect_mcp_server_uses_cache_and_lazy_connect_while_rechecking_auth(monkeypatch):
-    from weai.utils import tools
+    from weai.utils.tools import mcp_loader as tools
     from weai.utils.mcp.client import MCPClient
     from weai.utils.mcp.tool_cache import mcp_tool_cache
 

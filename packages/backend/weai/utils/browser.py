@@ -3,7 +3,7 @@ from weai.utils.auth import create_token, decode_token, get_verified_user_by_id
 
 
 def browser_ticket(server_id, user_id, chat_id, session, headers=None, cookies=None):
-    from weai.utils.oauth import encrypt_data
+    from weai.utils.oauth.crypto import encrypt_data
 
     relay = encrypt_data(
         {
@@ -36,7 +36,7 @@ async def browser_access(server_id, sid, ticket):
     user = await get_verified_user_by_id(data.get('user'))
     if user is None:
         raise HTTPException(401, 'Browser session expired')
-    from weai.utils.oauth import decrypt_data
+    from weai.utils.oauth.crypto import decrypt_data
 
     data['relay'] = decrypt_data(data['relay'])
     return user, data

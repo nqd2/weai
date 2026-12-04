@@ -14,7 +14,7 @@ from weai.models.config import Config
 from weai.models.groups import Groups
 from weai.models.models import Models
 from weai.models.users import UserModel
-from weai.routers import openai
+from weai.providers import openai_connections
 from weai.socket.utils import RedisDict
 from weai.utils.access_control import has_access, has_base_model_access
 from weai.utils.chat_variables import get_chat_variables_schema
@@ -52,7 +52,7 @@ def public_model_params(params):
 
 
 async def fetch_openai_models(request: Request, user: UserModel = None):
-    openai_response = await openai.get_all_models(request, user=user)
+    openai_response = await openai_connections.get_all_models(request, user=user)
     return openai_response['data']
 
 
@@ -72,7 +72,7 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
         'models.default_params',
     )
     if refresh:
-        await openai.get_all_models.cache.clear()
+        await openai_connections.get_all_models.cache.clear()
         redis = getattr(request.app.state, 'redis', None)
         if redis is not None:
             await redis.delete(BASE_MODELS_CACHE_KEY)
@@ -88,7 +88,7 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
             base_models = JSONCodec.loads(cached_base_models)
             request.app.state.BASE_MODELS = base_models
         else:
-            await openai.get_all_models.cache.clear()
+            await openai_connections.get_all_models.cache.clear()
     elif use_cache and request.app.state.MODELS and request.app.state.BASE_MODELS:
         base_models = request.app.state.BASE_MODELS
 

@@ -96,7 +96,7 @@ def test_prepend_platform_system_prompt_handles_list_content_and_text_helper():
 
 
 def test_openai_chat_completion_prepends_platform_prompt_and_respects_bypass(monkeypatch):
-    openai_router = importlib.import_module('weai.routers.openai')
+    openai_router = importlib.import_module('weai.routers.openai.completions')
 
     captured_payloads = []
 

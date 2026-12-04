@@ -51,8 +51,9 @@ from weai.utils.plugin import (
     resolve_valves_schema_options,
     set_tool_module_in_cache,
 )
-from weai.utils.tools import connect_mcp_server, get_tool_servers
-from weai.utils.tools import get_tool_specs as get_local_tool_specs
+from weai.utils.tools.mcp_loader import connect_mcp_server
+from weai.utils.tools.openapi_servers import get_tool_servers
+from weai.utils.tools.schema_compiler import get_tool_specs as get_local_tool_specs
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -263,7 +264,7 @@ async def get_tool_specs(request: Request, id: str, user=Depends(get_verified_us
     if id.startswith('server:gworkspace:'):
         from weai.agent_runtime.google_workspace_cli_tools import CLI_TOOL_HANDLERS
         from weai.integrations.google_workspace import cli_name_from_tool_id, configured_cli_service
-        from weai.utils.tools import get_builtin_tool_spec
+        from weai.utils.tools.schema_compiler import get_builtin_tool_spec
 
         cli = cli_name_from_tool_id(id)
         connection = await configured_cli_service(cli) if cli else None

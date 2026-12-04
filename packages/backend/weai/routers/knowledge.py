@@ -35,7 +35,7 @@ from weai.models.knowledge import (
 from weai.models.models import ModelForm, Models
 from weai.retrieval.external import retrieve_external_knowledge, retrieve_external_knowledge_for_connection
 from weai.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
-from weai.routers.retrieval import (
+from weai.retrieval.ingestion import (
     BatchProcessFilesForm,
     ProcessFileForm,
     process_file,

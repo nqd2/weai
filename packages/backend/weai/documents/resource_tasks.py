@@ -237,7 +237,8 @@ async def call_provider(messages: list[dict], *, max_tokens: int, temperature: f
         api_type = selected.connection.options.get('api_type', 'chat')
         model = selected.candidate.model_id
     elif target:
-        from weai.routers.openai import get_openai_connection, strip_provider_model_prefix
+        from weai.providers.openai_connections import get_openai_connection
+        from weai.utils.model_ids import strip_provider_model_prefix
 
         base_url, api_key, config = await get_openai_connection(target['index'])
         base_url = base_url.rstrip('/')
@@ -260,7 +261,7 @@ async def call_provider(messages: list[dict], *, max_tokens: int, temperature: f
     if selected:
         selected.apply(payload)
     if target or selected:
-        from weai.routers.openai import (
+        from weai.providers.openai_translators import (
             convert_to_responses_payload, is_openai_new_model, openai_reasoning_model_handler,
         )
 
@@ -322,7 +323,7 @@ async def call_provider(messages: list[dict], *, max_tokens: int, temperature: f
         )
     data = JSONCodec.loads(response.content)
     if api_type == 'responses':
-        from weai.routers.openai import convert_responses_result
+        from weai.providers.openai_translators import convert_responses_result
 
         data = convert_responses_result(data)
     text = str(data['choices'][0]['message'].get('content') or '').strip()

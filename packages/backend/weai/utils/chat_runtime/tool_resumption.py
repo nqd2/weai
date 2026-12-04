@@ -28,7 +28,7 @@ from weai.utils.chat_runtime.tool_results import (
     build_terminal_file_tool_result,
     process_tool_result,
 )
-from weai.utils.oauth import get_system_oauth_token
+from weai.utils.oauth.sso_manager import get_system_oauth_token
 from weai.utils.tool_approval import complete_tool_call, pending_tool_calls
 
 

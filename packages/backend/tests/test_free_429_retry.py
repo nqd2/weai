@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 
 from weai.model_routing import model_routing, tier_service
-from weai.routers import openai as openai_router
+from weai.routers.openai import completions as openai_router
 
 
 def _make_selection(connection_id: str, model_id: str, *, group_id: str = 'agent-runtime-free'):

@@ -439,8 +439,8 @@ async def apply_tool_search(
     if not deferred:
         return set()
 
-    from weai.tools.builtin import search_tools
-    from weai.utils.tools import (
+    from weai.tools.tool_discovery import search_tools
+    from weai.utils.tools.schema_compiler import (
         get_async_tool_function_and_apply_extra_params,
         get_builtin_function_introspection,
         get_builtin_tool_spec,

@@ -2,13 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from weai.tools import builtin, chat_resources
+from weai.tools import chat_resources
 from weai.utils.json_codec import JSONCodec
-
-
-def test_chat_tools_keep_legacy_builtin_imports():
-    for name in ('search_chats', 'view_chat'):
-        assert getattr(builtin, name) is getattr(chat_resources, name)
 
 
 @pytest.mark.asyncio
@@ -35,7 +30,7 @@ async def test_search_chats_excludes_current_chat_and_applies_date_window(monkey
     monkeypatch.setattr(chat_resources, 'chat_search_terms', lambda _query: ['budget', 'report'])
 
     result = JSONCodec.loads(
-        await builtin.search_chats(
+        await chat_resources.search_chats(
             query='budget report',
             count=2,
             start_timestamp=100,
@@ -83,7 +78,7 @@ async def test_view_chat_reconstructs_chronological_branch_and_stops_cycles(monk
 
     monkeypatch.setattr(chat_resources.Chats, 'get_chat_by_id_and_user_id', get_chat)
 
-    result = JSONCodec.loads(await builtin.view_chat('chat-1', __request__=object(), __user__={'id': 'alice'}))
+    result = JSONCodec.loads(await chat_resources.view_chat('chat-1', __request__=object(), __user__={'id': 'alice'}))
 
     assert result == {
         'id': 'chat-1',

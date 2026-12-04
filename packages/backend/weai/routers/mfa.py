@@ -23,13 +23,13 @@ from weai.models.config import Config
 from weai.models.oauth_sessions import OAuthSessions
 from weai.utils import mfa
 from weai.utils.auth import create_session_response, get_human_user
+from weai.utils.mfa import CHALLENGE_COOKIE
 from weai.utils.misc import parse_duration
 from weai.utils.rate_limit import RateLimiter
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 ip_limiter = RateLimiter(limit=100, window=900)
-CHALLENGE_COOKIE = 'mfa_challenge'
 
 
 class MfaRoute(APIRoute):

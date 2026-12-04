@@ -15,11 +15,10 @@ from weai.integrations.google_workspace.registry import configured_official_conn
 from weai.internal.db import get_async_session
 from weai.models.config import Config
 from weai.utils.auth import get_verified_user
-from weai.utils.oauth import (
+from weai.utils.oauth.crypto import decrypt_data, encrypt_data
+from weai.utils.oauth.discovery import (
     OAuthClientInformationFull,
     apply_connection_oauth_options,
-    decrypt_data,
-    encrypt_data,
     get_oauth_client_info_with_dynamic_client_registration,
     get_oauth_client_info_with_static_credentials,
 )

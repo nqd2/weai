@@ -1,24 +1,12 @@
 from types import SimpleNamespace
 
 from weai.documents.provenance import content_version
-from weai.tools import document_resources
-from weai.tools.builtin import (
+from weai.tools.document_resources import (
     _filter_resource_scope,
+    _format_chat_file_sources,
     _grep_chat_file_models,
-    grep_chat_files,
-    list_chat_files,
-    query_chat_files,
 )
-from weai.tools.document_resources import _format_chat_file_sources
 from weai.utils.json_codec import JSONCodec
-
-
-def test_chat_file_tools_keep_legacy_builtin_imports():
-    assert _filter_resource_scope is document_resources._filter_resource_scope
-    assert _grep_chat_file_models is document_resources._grep_chat_file_models
-    assert grep_chat_files is document_resources.grep_chat_files
-    assert list_chat_files is document_resources.list_chat_files
-    assert query_chat_files is document_resources.query_chat_files
 
 
 def test_semantic_chat_file_results_keep_version_and_evidence_provenance():

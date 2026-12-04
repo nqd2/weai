@@ -373,7 +373,7 @@ async def test_google_login_ignores_workspace_scopes_in_stored_config(monkeypatc
 @pytest.mark.asyncio
 async def test_official_mcp_alias_uses_shared_grant_only_for_its_destination(workspace, monkeypatch):
     from weai.integrations.google_workspace import service
-    from weai.utils.oauth import OAuthClientManager
+    from weai.utils.oauth.client_manager import OAuthClientManager
 
     await workspace.finish(await workspace.begin())
     monkeypatch.setattr(service, 'get_google_workspace_service', lambda: workspace.service)
@@ -393,7 +393,7 @@ async def test_official_mcp_alias_uses_shared_grant_only_for_its_destination(wor
 
 @pytest.mark.asyncio
 async def test_official_profile_uses_canonical_credentials_and_restricts_scopes(workspace):
-    from weai.utils.oauth import (
+    from weai.utils.oauth.discovery import (
         apply_connection_oauth_options,
         recover_oauth_client_metadata,
         resolve_oauth_client_info,
@@ -424,7 +424,7 @@ async def test_official_profile_uses_canonical_credentials_and_restricts_scopes(
     ('mcp:custom-docs', 'https://www.googleapis.com/auth/drive'),
 ])
 async def test_retired_google_grants_cannot_be_sent_to_reconfigured_destination(workspace, monkeypatch, client_id, scope):
-    from weai.utils.oauth import OAuthClientManager
+    from weai.utils.oauth.client_manager import OAuthClientManager
     from weai.models.oauth_sessions import OAuthSessions
 
     monkeypatch.setattr(OAuthSessions, 'get_session_by_provider_and_user_id', AsyncMock(return_value=SimpleNamespace(
@@ -641,7 +641,7 @@ async def test_client_change_immediately_requires_reconnect(workspace, monkeypat
 
 @pytest.mark.asyncio
 async def test_current_role_overrides_captured_admin_at_invocation(workspace, monkeypatch):
-    from weai.utils import tools
+    from weai.utils.tools import mcp_loader as tools
     from weai.integrations import google_workspace
     from fastapi import HTTPException
 

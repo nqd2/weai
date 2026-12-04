@@ -1,6 +1,6 @@
 import pytest
 
-from weai.tools import builtin, memory_resources
+from weai.tools import memory_resources
 from weai.utils.json_codec import JSONCodec
 
 
@@ -15,20 +15,6 @@ def _tool_user():
     }
 
 
-def test_memory_tools_keep_legacy_builtin_imports():
-    for name in (
-        'list_memory_paths',
-        'read_memory_path',
-        'search_memories',
-        'add_memory',
-        'update_memory',
-        'replace_memory_content',
-        'delete_memory',
-        'list_memories',
-    ):
-        assert getattr(builtin, name) is getattr(memory_resources, name)
-
-
 @pytest.mark.asyncio
 async def test_list_memory_paths_keeps_form_normalization_and_user_scope(monkeypatch):
     captured = {}
@@ -41,7 +27,7 @@ async def test_list_memory_paths_keeps_form_normalization_and_user_scope(monkeyp
     monkeypatch.setattr(memory_resources, '_list_memory_paths', list_paths)
 
     result = JSONCodec.loads(
-        await builtin.list_memory_paths(
+        await memory_resources.list_memory_paths(
             query='',
             count=8,
             type='unknown',
@@ -63,6 +49,6 @@ async def test_memory_writes_require_request_context_before_calling_service(monk
 
     monkeypatch.setattr(memory_resources, '_add_memory', unexpected_add)
 
-    result = JSONCodec.loads(await builtin.add_memory('remember this', __request__=None, __user__=_tool_user()))
+    result = JSONCodec.loads(await memory_resources.add_memory('remember this', __request__=None, __user__=_tool_user()))
 
     assert result == {'error': 'Request context not available'}

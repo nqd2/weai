@@ -4,7 +4,7 @@ import sys
 from fastapi import HTTPException, Request
 from weai.env import BYPASS_MODEL_ACCESS_CONTROL, GLOBAL_LOG_LEVEL
 from weai.models.users import UserModel
-from weai.routers.openai import embeddings as openai_embeddings
+from weai.providers.openai_connections import embeddings as openai_embeddings
 from weai.utils.models import check_model_access
 
 logging.basicConfig(stream=sys.stdout, level=GLOBAL_LOG_LEVEL)

@@ -20,7 +20,7 @@ from weai.models.chats import Chats
 from weai.models.config import Config
 from weai.models.folders import Folders
 from weai.models.users import UserModel
-from weai.routers.retrieval import SearchForm, process_web_search
+from weai.retrieval.web_search_service import SearchForm, process_web_search
 from weai.routers.tasks import generate_queries
 from weai.socket.main import get_event_call, get_event_emitter
 from weai.utils.access_control import has_permission
@@ -64,7 +64,7 @@ from weai.utils.misc import (
     get_system_message,
     is_raster_image_content_type,
 )
-from weai.utils.oauth import get_system_oauth_token
+from weai.utils.oauth.sso_manager import get_system_oauth_token
 from weai.utils.payload import apply_params_to_form_data, apply_system_prompt_to_body, resolve_system_prompt
 from weai.utils.platform_prompt import (
     get_platform_system_prompt,
@@ -86,15 +86,12 @@ from weai.utils.terminals import (
 )
 from weai.utils.tool_approval import pending_tool_calls
 from weai.utils.tool_search import apply_tool_search
-from weai.utils.tools import (
-    connect_mcp_server,
-    display_file,
-    get_attached_knowledge,
-    get_builtin_tool_spec,
-    get_builtin_tools,
-    get_terminal_tools,
-    get_tools,
-)
+from weai.tools.file_view_tools import display_file
+from weai.utils.tools.aggregator import get_tools
+from weai.utils.tools.builtin_registry import get_attached_knowledge, get_builtin_tools
+from weai.utils.tools.mcp_loader import connect_mcp_server
+from weai.utils.tools.schema_compiler import get_builtin_tool_spec
+from weai.utils.tools.terminal_servers import get_terminal_tools
 
 log = logging.getLogger(__name__)
 

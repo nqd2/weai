@@ -63,7 +63,7 @@ async def test_official_confirmation_cannot_be_disabled_or_model_approved(monkey
 async def test_official_headers_use_current_principal_and_cannot_be_overridden(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
-    from weai.utils import tools
+    from weai.utils.tools import mcp_loader as tools
     from weai.integrations import google_workspace
     from weai.models.users import Users
 
@@ -87,7 +87,7 @@ async def test_official_headers_use_current_principal_and_cannot_be_overridden(m
 async def test_official_static_profile_connects_with_dynamic_shared_auth(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
-    from weai.utils import tools
+    from weai.utils.tools import mcp_loader as tools
 
     connection = {'type': 'mcp', 'url': 'https://drivemcp.googleapis.com/mcp/v1',
                   'auth_type': 'oauth_2.1_static', 'info': {'id': 'google-drive'}, 'config': {'enable': True}}
@@ -133,7 +133,7 @@ async def test_pending_workspace_target_is_frozen_before_user_approval(monkeypat
 async def test_changed_generation_is_blocked_at_outbound_auth(monkeypatch):
     from unittest.mock import AsyncMock
     from types import SimpleNamespace
-    from weai.utils import tools
+    from weai.utils.tools import mcp_loader as tools
     from weai.models.users import Users
     from weai.integrations import google_workspace
     from weai.utils.mcp.client import MCPToolExecutionError

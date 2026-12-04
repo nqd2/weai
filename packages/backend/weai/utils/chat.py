@@ -11,7 +11,7 @@ from aiocache import cached
 from fastapi import HTTPException, Request, status
 from weai.env import BYPASS_MODEL_ACCESS_CONTROL, GLOBAL_LOG_LEVEL, REDIS_KEY_PREFIX
 from weai.models.users import UserModel
-from weai.routers.openai import (
+from weai.routers.openai.completions import (
     generate_chat_completion as generate_openai_chat_completion,
 )
 from weai.socket.main import (

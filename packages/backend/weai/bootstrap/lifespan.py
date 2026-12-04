@@ -30,12 +30,8 @@ from weai.env import (
 )
 from weai.events import EVENTS, migrate_legacy_webhook_config, publish_event
 from weai.models.config import Config
-from weai.routers.retrieval import (
-    get_ef,
-    get_embedding_function,
-    get_reranking_function,
-    get_rf,
-)
+from weai.retrieval.model_factory import get_ef, get_rf
+from weai.retrieval.utils import get_embedding_function, get_reranking_function
 from weai.socket.main import (
     periodic_session_pool_cleanup,
     periodic_socket_authentication,
@@ -47,14 +43,14 @@ from weai.tasks import redis_task_command_listener, redis_task_heartbeat
 from weai.utils.auth import create_admin_user
 from weai.utils.logger import start_logger
 from weai.utils.models import get_all_models
-from weai.utils.oauth import (
+from weai.utils.oauth.discovery import (
     OAuthClientInformationFull,
     apply_connection_oauth_options,
     recover_oauth_client_metadata,
     resolve_oauth_client_info,
 )
 from weai.utils.redis import get_redis_client
-from weai.utils.tools import set_tool_servers
+from weai.utils.tools.openapi_servers import set_tool_servers
 
 log = logging.getLogger(__name__)
 

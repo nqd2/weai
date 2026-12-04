@@ -8,21 +8,23 @@ import pytest
 from fastapi import FastAPI
 
 from weai.routers import openai
+from weai.routers.openai import proxy as openai_proxy
+from weai.utils.auth import get_verified_user
 
 
 @pytest.fixture
 def proxy_app(monkeypatch):
     app = FastAPI()
     app.include_router(openai.router, prefix='/openai')
-    app.dependency_overrides[openai.get_verified_user] = lambda: SimpleNamespace(id='admin-1', role='admin')
+    app.dependency_overrides[get_verified_user] = lambda: SimpleNamespace(id='admin-1', role='admin')
     app.state.OPENAI_MODELS = {}
-    monkeypatch.setattr(openai, 'ENABLE_OPENAI_API_PASSTHROUGH', True)
-    monkeypatch.setattr(openai, 'get_openai_connection', AsyncMock(return_value=('https://provider.invalid/v1', '', {})))
-    monkeypatch.setattr(openai, 'get_headers_and_cookies', AsyncMock(return_value=({}, {})))
-    monkeypatch.setattr(openai, 'cleanup_response', AsyncMock())
+    monkeypatch.setattr(openai_proxy, 'ENABLE_OPENAI_API_PASSTHROUGH', True)
+    monkeypatch.setattr(openai_proxy, 'get_openai_connection', AsyncMock(return_value=('https://provider.invalid/v1', '', {})))
+    monkeypatch.setattr(openai_proxy, 'get_headers_and_cookies', AsyncMock(return_value=({}, {})))
+    monkeypatch.setattr(openai_proxy, 'cleanup_response', AsyncMock())
     response = SimpleNamespace(status=200, headers={}, json=AsyncMock(return_value={'ok': True}))
     session = SimpleNamespace(request=AsyncMock(return_value=response))
-    monkeypatch.setattr(openai, 'get_session', AsyncMock(return_value=session))
+    monkeypatch.setattr(openai_proxy, 'get_session', AsyncMock(return_value=session))
     return app, session
 
 
@@ -99,7 +101,7 @@ async def test_declared_json_invalid_utf8_is_rejected_before_send(proxy_app):
 @pytest.mark.asyncio
 async def test_json_outbound_header_cannot_bypass_limit_with_non_json_input(proxy_app, monkeypatch):
     app, session = proxy_app
-    monkeypatch.setattr(openai, 'get_headers_and_cookies',
+    monkeypatch.setattr(openai_proxy, 'get_headers_and_cookies',
                         AsyncMock(return_value=({'Content-Type': 'application/json'}, {})))
     wire = b'x' * 100001
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:

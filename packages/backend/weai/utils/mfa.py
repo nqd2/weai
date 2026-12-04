@@ -28,6 +28,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 CHALLENGE_SECONDS = 300
+CHALLENGE_COOKIE = 'mfa_challenge'
 LIMIT_SECONDS = 900
 MFA_CONFIG_KEYS = {
     'ENABLE_MFA': 'auth.mfa.enable',

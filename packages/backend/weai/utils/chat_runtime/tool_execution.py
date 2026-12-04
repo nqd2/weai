@@ -11,7 +11,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from weai.utils.chat_id import is_saved_chat_id
 from weai.utils.json_codec import JSONCodec
-from weai.utils.tools import get_updated_tool_function
+from weai.utils.tools.schema_compiler import get_updated_tool_function
 
 log = logging.getLogger(__name__)
 

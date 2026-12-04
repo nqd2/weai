@@ -12,7 +12,7 @@ from weai.env import AIOHTTP_CLIENT_SESSION_SSL
 from weai.model_routing.tier_service import virtual_catalog
 from weai.models.config import Config
 from weai.models.models import Models, normalize_model_tags
-from weai.routers import openai
+from weai.providers.openai_connections import clear_models_cache
 from weai.utils.auth import get_admin_user, get_verified_user
 from weai.utils.embeddings import generate_embeddings
 from weai.utils.headers import get_headers_and_cookies
@@ -143,7 +143,7 @@ async def unload_model(request: Request, form_data: ModelUnloadForm, user=Depend
             except Exception as e:
                 log.exception(f'Failed to unload model via llama.cpp: {e}')
                 raise HTTPException(status_code=500, detail=str(e))
-            await openai.clear_models_cache(request)
+            await clear_models_cache(request)
             return result
         raise HTTPException(
             status_code=400,

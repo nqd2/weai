@@ -33,7 +33,7 @@ from weai.utils.chat_runtime.stream_state import (
 )
 from weai.utils.chat_runtime.tool_loop import run_tool_loop
 from weai.utils.misc import get_output_text
-from weai.utils.oauth import get_system_oauth_token
+from weai.utils.oauth.sso_manager import get_system_oauth_token
 from weai.utils.response import convert_responses_stream_to_chat_completions
 
 log = logging.getLogger(__name__)

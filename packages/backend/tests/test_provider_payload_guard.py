@@ -194,7 +194,7 @@ async def test_anthropic_passthrough_validates_the_serialized_body_before_send(m
     async def cleanup_response(_response):
         return None
 
-    monkeypatch.setattr(anthropic_messages.openai, 'get_anthropic_request_target', request_target)
+    monkeypatch.setattr(anthropic_messages, 'get_anthropic_request_target', request_target)
     monkeypatch.setattr(anthropic_messages, 'get_session', get_session)
     monkeypatch.setattr(anthropic_messages, 'cleanup_response', cleanup_response)
     monkeypatch.setattr(

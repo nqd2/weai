@@ -142,6 +142,8 @@ async def test_approved_provider_dispatches_share_usage_and_reject_bypass(tier_d
 
     from weai.model_routing import model_routing, tier_routes, tier_service
     from weai.routers import openai
+    from weai.routers.openai import completions as openai_completions, proxy as openai_proxy
+    from weai.utils.auth import get_verified_user
     from weai.utils.json_codec import JSONCodec
 
     repo, _ = tier_db
@@ -166,7 +168,7 @@ async def test_approved_provider_dispatches_share_usage_and_reject_bypass(tier_d
     config = model_routing.ModelRoutingConfig(groups=groups)
     monkeypatch.setattr(model_routing, 'get_model_routing_config', AsyncMock(return_value=config))
     monkeypatch.setattr(model_routing, 'get_connections', AsyncMock(return_value={'first': first, 'second': second}))
-    monkeypatch.setattr(openai.Config, 'get', AsyncMock(return_value=True))
+    monkeypatch.setattr(openai_completions.Config, 'get', AsyncMock(return_value=True))
 
     stream_body = (
         b'data: {"model":"private-small","provider":"internal","choices":[{"delta":{"content":"OK"}}]}\n\n'
@@ -197,8 +199,9 @@ async def test_approved_provider_dispatches_share_usage_and_reject_bypass(tier_d
         )
 
     session = SimpleNamespace(request=AsyncMock(side_effect=transport))
-    monkeypatch.setattr(openai, 'get_session', AsyncMock(return_value=session))
-    monkeypatch.setattr(openai, 'ENABLE_OPENAI_API_PASSTHROUGH', True)
+    monkeypatch.setattr(openai_completions, 'get_session', AsyncMock(return_value=session))
+    monkeypatch.setattr(openai_proxy, 'get_session', AsyncMock(return_value=session))
+    monkeypatch.setattr(openai_proxy, 'ENABLE_OPENAI_API_PASSTHROUGH', True)
     app = FastAPI()
     app.include_router(openai.router, prefix='/openai')
     app.include_router(tier_routes.router, prefix='/api/v1/agent-runtime')
@@ -208,7 +211,7 @@ async def test_approved_provider_dispatches_share_usage_and_reject_bypass(tier_d
         raise HTTPException(403)
 
     app.dependency_overrides[tier_routes.get_admin_user] = require_admin
-    app.dependency_overrides[openai.get_verified_user] = lambda: SimpleNamespace(id='u', role='user')
+    app.dependency_overrides[get_verified_user] = lambda: SimpleNamespace(id='u', role='user')
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         denied_plan_change = await client.put(
             '/api/v1/agent-runtime/admin/users/other/plan',

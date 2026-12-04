@@ -120,7 +120,7 @@ async def _provider_target(request, model):
     """Pin an ordinary configured OpenAI connection, never client-provided credentials."""
     if request is None or not model or model.get('direct') or model.get('pipe'):
         return None
-    from weai.routers.openai import get_openai_connection
+    from weai.providers.openai_connections import get_openai_connection
 
     model_id = (model.get('info') or {}).get('base_model_id') or model.get('id')
     provider = (getattr(request.app.state, 'OPENAI_MODELS', None) or {}).get(model_id) or {}

@@ -10,8 +10,10 @@ from starlette.responses import Response, StreamingResponse
 
 from weai.constants import ERROR_MESSAGES
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL
+from weai.events import publish_model_provider_request_failed
 from weai.models.models import Models
-from weai.routers import openai
+from weai.providers.anthropic_proxy import count_anthropic_tokens, get_anthropic_request_target
+from weai.providers.openai_connections import _clean_proxy_headers, get_all_models, get_openai_connection
 from weai.routers.chat_completions import chat_completion
 from weai.utils.anthropic import (
     convert_anthropic_payload_to_chat_completions,
@@ -34,11 +36,11 @@ async def count_message_tokens(
     form_data: dict,
     user=Depends(get_verified_user),
 ):
-    return {'input_tokens': await openai.count_anthropic_tokens(request, form_data, user)}
+    return {'input_tokens': await count_anthropic_tokens(request, form_data, user)}
 
 
 async def passthrough_anthropic_messages(request: Request, form_data: dict, user) -> Response | dict:
-    requested_model, payload, url, key, headers, cookies = await openai.get_anthropic_request_target(
+    requested_model, payload, url, key, headers, cookies = await get_anthropic_request_target(
         request, form_data, user
     )
     request_url = f'{url.rstrip("/")}/messages'
@@ -80,7 +82,7 @@ async def passthrough_anthropic_messages(request: Request, form_data: dict, user
             return StreamingResponse(
                 stream_wrapper(response),
                 status_code=response.status,
-                headers=openai._clean_proxy_headers(response.headers),
+                headers=_clean_proxy_headers(response.headers),
             )
 
         try:
@@ -89,7 +91,7 @@ async def passthrough_anthropic_messages(request: Request, form_data: dict, user
             response_data = await response.text()
 
         if response.status >= 400:
-            await openai.publish_model_provider_request_failed(
+            await publish_model_provider_request_failed(
                 request,
                 actor=user,
                 provider='openai-compatible',
@@ -129,7 +131,7 @@ async def generate_messages(
     request.state.model_id = requested_model
     input_tokens = None
     try:
-        input_tokens = await openai.count_anthropic_tokens(request, form_data, user)
+        input_tokens = await count_anthropic_tokens(request, form_data, user)
     except Exception:
         log.warning('Unable to count Anthropic input tokens for model %s', requested_model, exc_info=True)
 
@@ -141,11 +143,11 @@ async def generate_messages(
     passthrough_params = []
     models = request.app.state.OPENAI_MODELS
     if not models or model_id not in models:
-        await openai.get_all_models(request, user=user)
+        await get_all_models(request, user=user)
         models = request.app.state.OPENAI_MODELS
     model = models.get(model_id)
     if model:
-        url, _, api_config = await openai.get_openai_connection(model['urlIdx'])
+        url, _, api_config = await get_openai_connection(model['urlIdx'])
         if is_anthropic_messages_passthrough(url, api_config):
             return await passthrough_anthropic_messages(request, form_data, user)
         passthrough_params = api_config.get('passthrough_params') or []

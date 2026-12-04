@@ -256,7 +256,10 @@ _GOOGLE_WORKSPACE_SANDBOX_TOOLS = (
 
 async def _inject_workspace_tools_for_cli(tools: dict, extra_params: dict) -> None:
     from weai.agent_runtime.agent_tools import get_agent_tools
-    from weai.utils.tools import get_async_tool_function_and_apply_extra_params, get_builtin_tool_spec
+    from weai.utils.tools.schema_compiler import (
+        get_async_tool_function_and_apply_extra_params,
+        get_builtin_tool_spec,
+    )
 
     handlers = {fn.__name__: fn for fn in get_agent_tools()}
     for name in _GOOGLE_WORKSPACE_SANDBOX_TOOLS:

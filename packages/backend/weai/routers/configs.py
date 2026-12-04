@@ -14,23 +14,22 @@ from weai.models.oauth_sessions import OAuthSessions
 from weai.utils.auth import get_admin_user, get_verified_user
 from weai.utils.headers import bearer_auth_header, get_custom_headers
 from weai.utils.mcp.client import MCPClient
-from weai.utils.oauth import (
+from weai.utils.oauth.crypto import decrypt_data, encrypt_data
+from weai.utils.oauth.discovery import (
     OAuthClientInformationFull,
     apply_connection_oauth_options,
-    decrypt_data,
-    encrypt_data,
     get_discovery_urls,
     get_oauth_client_info_with_dynamic_client_registration,
     get_oauth_client_info_with_static_credentials,
     recover_oauth_client_metadata,
     resolve_oauth_client_info,
 )
-from weai.utils.tools import (
+from weai.utils.tools.openapi_servers import (
     get_tool_server_data,
     get_tool_server_url,
-    set_terminal_servers,
     set_tool_servers,
 )
+from weai.utils.tools.terminal_servers import set_terminal_servers
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 router = APIRouter()

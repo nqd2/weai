@@ -83,7 +83,8 @@ from weai.utils.audit import AuditLevel, AuditLoggingMiddleware
 from weai.utils.auth import get_admin_user
 from weai.utils.dev_wire_log import DevJsonWireMiddleware
 from weai.utils.json_response import apply_orjson_http_json
-from weai.utils.oauth import OAuthClientManager, OAuthManager
+from weai.utils.oauth.client_manager import OAuthClientManager
+from weai.utils.oauth.sso_manager import OAuthManager
 from weai.utils.recurrence import RecurrenceEvaluationTimeout
 
 if SAFE_MODE:

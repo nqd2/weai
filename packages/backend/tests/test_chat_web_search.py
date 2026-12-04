@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 from starlette.responses import JSONResponse
 
-from weai.routers.retrieval import SearchForm
+from weai.retrieval.web_search_service import SearchForm
 from weai.utils.chat_runtime import payload_pipeline
 
 
