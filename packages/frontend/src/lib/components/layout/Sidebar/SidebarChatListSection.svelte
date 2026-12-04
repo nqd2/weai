@@ -6,7 +6,7 @@
 		getChatById,
 		updateChatFolderIdById,
 		importChats
-	} from '$lib/apis/chats';
+	} from '$lib/apis/chats/crud';
 	import { updateFolderParentIdById } from '$lib/apis/folders';
 	import ChatItem from './ChatItem.svelte';
 	import Spinner from '../../common/Spinner.svelte';

@@ -6,7 +6,8 @@
 	import { user, visibleControls } from '$lib/stores';
 	import { refreshSidebar } from '$lib/stores/chatList';
 
-	import { archiveAllChats, deleteAllChats, getAllChats, importChats } from '$lib/apis/chats';
+	import { archiveAllChats, deleteAllChats, importChats } from '$lib/apis/chats/crud';
+	import { getAllChats } from '$lib/apis/chats/queries';
 	import { getImportOrigin, convertOpenAIChats } from '$lib/utils/openaiImport';
 	import { getContext } from 'svelte';
 	import { goto } from '$app/navigation';

@@ -22,12 +22,12 @@
 		archiveChatById,
 		cloneChatById,
 		deleteChatById,
-		getAllTags,
 		getChatById,
 		markChatUnreadById,
 		updateChatById,
 		updateChatFolderIdById
-	} from '$lib/apis/chats';
+	} from '$lib/apis/chats/crud';
+	import { getAllTags } from '$lib/apis/chats/tags';
 	import {
 		chatId,
 		chatTitle as _chatTitle,

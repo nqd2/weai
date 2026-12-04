@@ -40,7 +40,7 @@
 	import { isTemporaryChatId } from '$lib/utils/chatId';
 	import { createMessagesList } from '$lib/utils/history';
 	import { generateTitle } from '$lib/apis/generators';
-	import { updateChatById } from '$lib/apis/chats';
+	import { updateChatById } from '$lib/apis/chats/crud';
 	import { getOutputText } from './Messages/structuredOutput';
 	import { refreshChatList, refreshFolderChatLists } from '$lib/stores/chatList';
 	import ChatParticipants from '$lib/components/common/ChatParticipants.svelte';

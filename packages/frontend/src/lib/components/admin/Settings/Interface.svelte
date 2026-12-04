@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getModels } from '$lib/apis/models';
 	import { getTaskConfig, updateTaskConfig } from '$lib/apis/tasks';
-	import { getChatConfig, updateChatConfig } from '$lib/apis/chats';
+	import { getChatConfig, updateChatConfig } from '$lib/apis/chats/crud';
 	import { onMount, getContext } from 'svelte';
 	import { toast } from 'svelte-sonner';
 

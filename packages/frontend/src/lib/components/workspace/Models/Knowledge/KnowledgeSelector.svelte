@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy, getContext, createEventDispatcher, tick } from 'svelte';
-	import { searchKnowledgeBases, searchKnowledgeFiles } from '$lib/apis/knowledge';
+	import { searchKnowledgeBases } from '$lib/apis/knowledge/base';
+	import { searchKnowledgeFiles } from '$lib/apis/knowledge/files';
 
 	import { decodeString } from '$lib/utils/string';
 

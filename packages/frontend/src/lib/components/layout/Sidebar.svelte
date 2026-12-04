@@ -50,7 +50,8 @@
 	let canImportChats = $derived(
 		$user?.role === 'admin' || ($user?.permissions?.chat?.import ?? true)
 	);
-	import { getAllTags, archiveChatById, deleteChatById, markChatsRead } from '$lib/apis/chats';
+	import { getAllTags } from '$lib/apis/chats/tags';
+	import { archiveChatById, deleteChatById, markChatsRead } from '$lib/apis/chats/crud';
 	import { createNewFolder, getFolders, getSharedFolders } from '$lib/apis/folders';
 	import { updateUserSettings } from '$lib/apis/users';
 	import { WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';

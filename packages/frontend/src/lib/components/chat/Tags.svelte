@@ -3,9 +3,9 @@
 		addTagById,
 		deleteTagById,
 		getAllTags,
-		getTagsById,
-		updateChatById
-	} from '$lib/apis/chats';
+		getTagsById
+	} from '$lib/apis/chats/tags';
+	import { updateChatById } from '$lib/apis/chats/crud';
 	import { tags as _tags } from '$lib/stores';
 	import { createEventDispatcher, onMount } from 'svelte';
 

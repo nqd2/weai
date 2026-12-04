@@ -29,7 +29,7 @@
 	import { v4 as uuidv4 } from 'uuid';
 	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { unescapeHtml } from '$lib/utils/markdown';
-	import { resolveChatMessageToolCall } from '$lib/apis/chats';
+	import { resolveChatMessageToolCall } from '$lib/apis/chats/crud';
 
 	import { WEAI_BASE_URL } from '$lib/constants';
 	import { settings } from '$lib/stores';

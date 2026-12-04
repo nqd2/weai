@@ -11,14 +11,8 @@
 	import { goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 
-	import {
-		archiveChatById,
-		deleteChatById,
-		getAllArchivedChats,
-		getArchivedChatCount,
-		getArchivedChatList,
-		unarchiveAllChats
-	} from '$lib/apis/chats';
+	import { archiveChatById, deleteChatById, unarchiveAllChats } from '$lib/apis/chats/crud';
+	import { getAllArchivedChats, getArchivedChatCount, getArchivedChatList } from '$lib/apis/chats/queries';
 	import { chatId, showSettings, user, visibleControls } from '$lib/stores';
 	import { refreshChatList, refreshSidebar } from '$lib/stores/chatList';
 	import { formatNumber } from '$lib/utils/string';

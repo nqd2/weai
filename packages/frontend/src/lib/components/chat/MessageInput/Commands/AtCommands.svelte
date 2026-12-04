@@ -9,7 +9,8 @@
 	} from '$lib/stores';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import { getFolders } from '$lib/apis/folders';
-	import { searchKnowledgeBases, searchKnowledgeFiles } from '$lib/apis/knowledge';
+	import { searchKnowledgeBases } from '$lib/apis/knowledge/base';
+	import { searchKnowledgeFiles } from '$lib/apis/knowledge/files';
 	import { decodeString } from '$lib/utils/string';
 	import { isValidHttpUrl, isYoutubeUrl } from '$lib/utils/url';
 	import {

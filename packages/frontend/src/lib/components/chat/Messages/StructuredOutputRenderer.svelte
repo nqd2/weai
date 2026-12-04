@@ -4,7 +4,7 @@
 	import Image from '$lib/components/common/Image.svelte';
 	import ToolCallDisplay from '$lib/components/common/ToolCallDisplay.svelte';
 	import ToolOutputFile from './ToolOutputFile.svelte';
-	import { resolveChatMessageToolCall } from '$lib/apis/chats';
+	import { resolveChatMessageToolCall } from '$lib/apis/chats/crud';
 	import { settings } from '$lib/stores';
 	import { toast } from 'svelte-sonner';
 

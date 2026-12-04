@@ -5,7 +5,7 @@ import { toast } from 'svelte-sonner';
 import { goto } from '$app/navigation';
 
 import { getVersion } from '$lib/apis/system';
-import { getAllTags } from '$lib/apis/chats';
+import { getAllTags } from '$lib/apis/chats/tags';
 import { chatCompletion } from '$lib/apis/openai';
 import { WEAI_BASE_URL } from '$lib/constants';
 import {

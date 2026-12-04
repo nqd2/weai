@@ -3,7 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import { user } from '$lib/stores';
 	import { getModelById, updateModelAccessGrants } from '$lib/apis/models';
-	import { getKnowledgeById, updateKnowledgeAccessGrants } from '$lib/apis/knowledge';
+	import { getKnowledgeById, updateKnowledgeAccessGrants } from '$lib/apis/knowledge/base';
 	import { getPromptById, updatePromptAccessGrants } from '$lib/apis/prompts';
 	import { getSkillById, updateSkillAccessGrants } from '$lib/apis/skills';
 	import { getToolById, updateToolAccessGrants } from '$lib/apis/tools';

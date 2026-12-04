@@ -5,7 +5,7 @@
 	import { mobile, models, settings, visibleControls } from '$lib/stores';
 
 	import { generateMoACompletion } from '$lib/apis/generators';
-	import { updateChatById } from '$lib/apis/chats';
+	import { updateChatById } from '$lib/apis/chats/crud';
 	import { createOpenAITextStream } from '$lib/apis/streaming';
 
 	import ResponseMessage from './ResponseMessage.svelte';

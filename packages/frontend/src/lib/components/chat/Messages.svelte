@@ -6,7 +6,7 @@
 	const dispatch = createEventDispatcher();
 
 	import { toast } from 'svelte-sonner';
-	import { deleteChatMessageById, updateChatById } from '$lib/apis/chats';
+	import { deleteChatMessageById, updateChatById } from '$lib/apis/chats/crud';
 	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { extractCurlyBraceWords } from '$lib/utils/promptVariables';
 	import { getDeepestChildId } from '$lib/utils/history';

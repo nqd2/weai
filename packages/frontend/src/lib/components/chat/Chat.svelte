@@ -135,15 +135,14 @@
 		createNewChat,
 		deleteChatById,
 		forkChatById,
-		getAllTags,
 		getChatById,
-		getTagsById,
 		importChats,
 		resolveChatMessageToolCall,
 		updateChatById,
 		updateChatParams,
 		updateChatFolderIdById
-	} from '$lib/apis/chats';
+	} from '$lib/apis/chats/crud';
+	import { getAllTags, getTagsById } from '$lib/apis/chats/tags';
 	import { generateOpenAIChatCompletion, getErrorMessage } from '$lib/apis/openai';
 	import { processUrl } from '$lib/apis/retrieval';
 	import { getAndUpdateUserLocation, getUserInfoById, updateUserSettings } from '$lib/apis/users';

@@ -8,7 +8,8 @@
 
 	import { folders, user } from '$lib/stores';
 	import { getFolders } from '$lib/apis/folders';
-	import { searchKnowledgeBases, searchKnowledgeFiles } from '$lib/apis/knowledge';
+	import { searchKnowledgeBases } from '$lib/apis/knowledge/base';
+	import { searchKnowledgeFiles } from '$lib/apis/knowledge/files';
 	import { removeLastWordFromString, decodeString } from '$lib/utils/string';
 	import { isValidHttpUrl, isYoutubeUrl } from '$lib/utils/url';
 

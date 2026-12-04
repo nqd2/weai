@@ -44,7 +44,7 @@
 	import { getUserPosition } from '$lib/utils/geolocation';
 	import { uploadFile } from '$lib/apis/files';
 	import { generateAutoCompletion } from '$lib/apis/generators';
-	import { getChatById } from '$lib/apis/chats';
+	import { getChatById } from '$lib/apis/chats/crud';
 	import { getFolderById } from '$lib/apis/folders';
 	import { getSessionUser } from '$lib/apis/auths';
 	import { PASTED_TEXT_CHARACTER_LIMIT } from '$lib/constants';

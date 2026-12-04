@@ -9,11 +9,7 @@
 	import DropdownSub from '$lib/components/common/DropdownSub.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Tags from '$lib/components/chat/Tags.svelte';
-	import {
-		getChatById,
-		getChatPinnedStatusById,
-		toggleChatPinnedStatusById
-	} from '$lib/apis/chats';
+	import { getChatById, getChatPinnedStatusById, toggleChatPinnedStatusById } from '$lib/apis/chats/crud';
 	import { chats, folders, settings, theme, user, visibleControls } from '$lib/stores';
 	import { createMessagesList } from '$lib/utils/history';
 	import { getOutputText } from '$lib/components/chat/Messages/structuredOutput';

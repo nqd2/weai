@@ -9,7 +9,7 @@
 		deleteKnowledgeDirectory,
 		moveFileInKnowledge,
 		removeFileFromKnowledgeById
-	} from '$lib/apis/knowledge';
+	} from '$lib/apis/knowledge/files';
 	import { renameFileById, getFileBlobById } from '$lib/apis/files';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';

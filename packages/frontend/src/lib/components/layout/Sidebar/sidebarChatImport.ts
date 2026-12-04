@@ -1,4 +1,4 @@
-import { importChats } from '$lib/apis/chats';
+import { importChats } from '$lib/apis/chats/crud';
 
 export async function importSidebarChats(
 	items: any[],

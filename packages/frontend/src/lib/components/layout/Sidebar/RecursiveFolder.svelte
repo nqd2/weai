@@ -31,13 +31,8 @@
 		getSharedFolderChats,
 		markFolderChatsReadById
 	} from '$lib/apis/folders';
-	import {
-		getChatById,
-		getChatsByFolderId,
-		getChatListByFolderId,
-		updateChatFolderIdById,
-		importChats
-	} from '$lib/apis/chats';
+	import { getChatById, updateChatFolderIdById, importChats } from '$lib/apis/chats/crud';
+	import { getChatsByFolderId, getChatListByFolderId } from '$lib/apis/chats/queries';
 
 	import ChevronDown from './icons/ChevronDown.svelte';
 	import ChevronRight from './icons/ChevronRight.svelte';

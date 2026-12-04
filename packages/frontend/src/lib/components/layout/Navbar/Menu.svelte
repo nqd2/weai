@@ -24,7 +24,7 @@
 		visibleControls
 	} from '$lib/stores';
 
-	import { getChatById } from '$lib/apis/chats';
+	import { getChatById } from '$lib/apis/chats/crud';
 
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';

@@ -17,7 +17,7 @@
 		getRAGConfig,
 		updateRAGConfig
 	} from '$lib/apis/retrieval';
-	import { reindexKnowledgeFiles, reindexKnowledgeMetadata } from '$lib/apis/knowledge';
+	import { reindexKnowledgeFiles, reindexKnowledgeMetadata } from '$lib/apis/knowledge/base';
 	import { reindexMemoryVectors } from '$lib/apis/memories';
 	import { deleteAllFiles } from '$lib/apis/files';
 	import ResetUploadDirConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';

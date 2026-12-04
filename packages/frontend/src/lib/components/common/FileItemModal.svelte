@@ -8,7 +8,7 @@
 	import { safeLinkUrl } from '$lib/utils/url';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import { settings } from '$lib/stores';
-	import { getKnowledgeById } from '$lib/apis/knowledge';
+	import { getKnowledgeById } from '$lib/apis/knowledge/base';
 	import { getFileById, getFileContentById } from '$lib/apis/files';
 	import DocumentViewerShell from './DocumentViewerShell.svelte';
 	import OfficeDocumentPreview from './OfficeDocumentPreview.svelte';

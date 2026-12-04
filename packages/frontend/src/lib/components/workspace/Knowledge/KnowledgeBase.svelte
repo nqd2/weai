@@ -23,15 +23,17 @@
 	import {
 		addFileToKnowledgeById,
 		validateKnowledgeUpload,
+		createKnowledgeDirectory,
+		syncKnowledgeDiff,
+		syncKnowledgeCleanup
+	} from '$lib/apis/knowledge/files';
+	import {
 		getKnowledgeById,
 		resetKnowledgeById,
 		updateKnowledgeById,
-		updateKnowledgeAccessGrants,
-		createKnowledgeDirectory,
-		syncKnowledgeDiff,
-		syncKnowledgeCleanup,
-		testExternalKnowledgeRetrieval
-	} from '$lib/apis/knowledge';
+		updateKnowledgeAccessGrants
+	} from '$lib/apis/knowledge/base';
+	import { testExternalKnowledgeRetrieval } from '$lib/apis/knowledge/externalKnowledge';
 	import { processUrl } from '$lib/apis/retrieval';
 	import { blobToFile } from '$lib/utils/fileExtraction';
 	import { copyToClipboard } from '$lib/utils/clipboard';
