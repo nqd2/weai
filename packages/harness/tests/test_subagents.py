@@ -14,9 +14,10 @@ from harness.plugins.agent_loop.plugin import AgentLoopPlugin
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.memory import MemoryPlugin
 from harness.plugins.models import count_content_tokens, deterministic_dumps
-from harness.plugins.storage_sqlite import SqliteStoragePlugin
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
 from harness.plugins.subagents import SubagentDepthError, SubagentsConfig, SubagentsPlugin
-from harness.plugins.tool_guard_ledger import ToolGuardConfig, ToolGuardLedgerPlugin
+from harness.plugins.tool_guard.config import ToolGuardConfig
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.agent_loop import AGENT_LOOP_SERVICE, StartRunRequest
 from harness.seams.model import (
     MODEL_SERVICE,

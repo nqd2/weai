@@ -15,7 +15,8 @@ from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.core_tools import CoreToolsConfig, CoreToolsPlugin, SsrfBlockedError, UserInputRequiredError
 from harness.plugins.execution import LocalHostConfig, LocalHostExecutionPlugin
 from harness.plugins.prompt_assembler import PromptAssemblerConfig, PromptAssemblerPlugin
-from harness.plugins.tool_guard_ledger import ToolGuardConfig, ToolGuardLedgerPlugin
+from harness.plugins.tool_guard.config import ToolGuardConfig
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.execution import ExecutionPolicy
 from harness.seams.prompt import PROMPT_SERVICE, PromptSection
 from harness.seams.tools import TOOL_SERVICE, ToolExecutionContext

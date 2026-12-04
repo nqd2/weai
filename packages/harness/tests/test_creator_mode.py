@@ -23,7 +23,7 @@ from harness.plugins.creator_mode.service import CREATOR_MODE_SERVICE
 from harness.plugins.mcp_bridge import McpBridgePlugin
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
 from harness.plugins.skills import SkillsPlugin
-from harness.plugins.tool_guard_ledger import ToolGuardLedgerPlugin
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.approval import ApprovalRequest, ApprovalResolution
 from harness.seams.mcp import MCP_SERVICE
 from harness.seams.prompt import PROMPT_SERVICE

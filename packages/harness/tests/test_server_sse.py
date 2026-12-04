@@ -17,7 +17,7 @@ from harness.config.schema import PatchLayer, PluginEntry, ProfileSpec
 from harness.kernel.context import Context
 from harness.kernel.service import ServiceKey
 from harness.plugins.models import count_content_tokens, deterministic_dumps
-from harness.plugins.tool_guard_ledger import ToolOutcomeUnknownError
+from harness.plugins.tool_guard.config import ToolOutcomeUnknownError
 from harness.seams.model import (
     MODEL_SERVICE,
     ModelRequest,

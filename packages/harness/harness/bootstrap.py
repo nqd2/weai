@@ -27,14 +27,11 @@ from harness.plugins.models import AnthropicModelPlugin, ModelRetryPlugin, OpenA
 from harness.plugins.plan_mode import PlanModePlugin
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
 from harness.plugins.skills import SkillsPlugin
-from harness.plugins.storage_sqlite import SqliteStoragePlugin
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
 from harness.plugins.subagents import SubagentsPlugin
-from harness.plugins.tool_guard_ledger import (
-    GuardedApprovalService,
-    PermissionMode,
-    ToolGuardConfig,
-    ToolGuardLedgerPlugin,
-)
+from harness.plugins.tool_guard.config import PermissionMode, ToolGuardConfig
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
+from harness.plugins.tool_guard.policy import GuardedApprovalService
 from harness.seams.approval import APPROVAL_SERVICE
 from harness.seams.artifacts import ARTIFACT_SERVICE
 from harness.seams.execution import FILESYSTEM_SERVICE, SHELL_SERVICE

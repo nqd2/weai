@@ -22,8 +22,10 @@ from harness.plugins.a2ui.plugin import A2UIToolPlugin
 from harness.plugins.a2ui.validators import A2UIValidationError
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
-from harness.plugins.storage_sqlite import SqliteStorageConfig, SqliteStoragePlugin
-from harness.plugins.tool_guard_ledger import ToolGuardConfig, ToolGuardLedgerPlugin
+from harness.plugins.storage_sqlite.errors import SqliteStorageConfig
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
+from harness.plugins.tool_guard.config import ToolGuardConfig
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.prompt import PROMPT_SERVICE
 from harness.seams.storage import STORAGE_SERVICE
 from harness.seams.tools import TOOL_SERVICE, ToolExecutionContext

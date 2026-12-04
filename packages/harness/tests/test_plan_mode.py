@@ -15,8 +15,9 @@ from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.models import count_content_tokens, deterministic_dumps
 from harness.plugins.plan_mode import PlanModeConfig, PlanModePlugin
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
-from harness.plugins.storage_sqlite import SqliteStoragePlugin
-from harness.plugins.tool_guard_ledger import ToolGuardConfig, ToolGuardLedgerPlugin
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
+from harness.plugins.tool_guard.config import ToolGuardConfig
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.agent_loop import AGENT_LOOP_SERVICE, StartRunRequest
 from harness.seams.approval import ApprovalResolution
 from harness.seams.model import (

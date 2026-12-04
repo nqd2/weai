@@ -15,7 +15,7 @@ from harness.plugins.skills import (
     SkillsPlugin,
     parse_frontmatter,
 )
-from harness.plugins.tool_guard_ledger import ToolGuardLedgerPlugin
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.prompt import PROMPT_SERVICE
 from harness.seams.skills import SKILL_SERVICE
 from harness.seams.tools import TOOL_SERVICE, ToolExecutionContext
@@ -250,7 +250,7 @@ Shared body.
 
 async def test_skill_snapshot_version_pins_agent_loop_run_binding(tmp_path: Path) -> None:
     from harness.plugins.agent_loop.plugin import AgentLoopPlugin
-    from harness.plugins.storage_sqlite import SqliteStoragePlugin
+    from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
     from harness.seams.agent_loop import AGENT_LOOP_SERVICE, StartRunRequest
     from harness.seams.model import MODEL_SERVICE, ModelRequest, ModelStreamChunk, ModelUsage, SerializedRequest
     from harness.seams.types import ChatMessage, RunBinding

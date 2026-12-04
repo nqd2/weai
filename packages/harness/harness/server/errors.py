@@ -7,7 +7,7 @@ from typing import NoReturn
 from fastapi import HTTPException
 
 from harness.plugins.agent_loop.config import RunStateConflictError
-from harness.plugins.storage_sqlite import (
+from harness.plugins.storage_sqlite.errors import (
     BindingMismatchError,
     IdempotencyConflictError,
     QuarantinedInvocationError,

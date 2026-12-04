@@ -16,17 +16,17 @@ from harness.plugins.artifacts_local import (
     LocalArtifactPlugin,
     LocalArtifactStore,
 )
-from harness.plugins.storage_sqlite import (
+from harness.plugins.storage_sqlite.errors import (
     BindingMismatchError,
     IdempotencyConflictError,
     LeaseConflictError,
     QuarantinedInvocationError,
     RunNotFoundError,
-    SqliteStoragePlugin,
-    SqliteStorageStore,
     StaleFenceError,
     StorageAccessError,
 )
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
+from harness.plugins.storage_sqlite.store import SqliteStorageStore
 from harness.seams.artifacts import ARTIFACT_SERVICE
 from harness.seams.storage import STORAGE_SERVICE
 from harness.seams.types import (

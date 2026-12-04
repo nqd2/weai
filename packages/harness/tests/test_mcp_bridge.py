@@ -19,7 +19,8 @@ from harness.plugins.mcp_bridge import (
     McpBridgePlugin,
     McpRateLimitError,
 )
-from harness.plugins.tool_guard_ledger import ToolGuardLedgerPlugin, ToolOutcomeUnknownError
+from harness.plugins.tool_guard.config import ToolOutcomeUnknownError
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.mcp import MCP_SERVICE, McpServerConfig
 from harness.seams.tools import TOOL_SERVICE, ToolExecutionContext
 from harness.seams.types import Principal

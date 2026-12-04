@@ -10,13 +10,14 @@ import pytest
 
 from harness.kernel import Context
 from harness.plugins.artifacts_local import LocalArtifactPlugin
-from harness.plugins.storage_sqlite import QuarantinedInvocationError, SqliteStoragePlugin
-from harness.plugins.tool_guard_ledger import (
+from harness.plugins.storage_sqlite.errors import QuarantinedInvocationError
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
+from harness.plugins.tool_guard.config import (
     ToolApprovalRequiredError,
     ToolGuardConfig,
-    ToolGuardLedgerPlugin,
     ToolOutcomeUnknownError,
 )
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.approval import APPROVAL_SERVICE, ApprovalRequest, ApprovalResolution
 from harness.seams.artifacts import ARTIFACT_SERVICE
 from harness.seams.storage import STORAGE_SERVICE

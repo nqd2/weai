@@ -18,7 +18,7 @@ from harness.bootstrap import HarnessApp
 from harness.plugins.budget_compaction import HARD_MAX_PREP_CHARS, HARD_MAX_WIRE_BYTES, compact_complete_older_turns
 from harness.plugins.creator_mode.service import CREATOR_MODE_SERVICE
 from harness.plugins.models import assert_not_ollama
-from harness.plugins.tool_guard_ledger import GuardedApprovalService
+from harness.plugins.tool_guard.policy import GuardedApprovalService
 from harness.seams.agent_loop import AGENT_LOOP_SERVICE, AgentLoopService, StartRunRequest
 from harness.seams.approval import APPROVAL_SERVICE, ApprovalRequest, ApprovalResolution
 from harness.seams.model import MODEL_SERVICE
