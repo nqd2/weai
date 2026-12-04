@@ -125,7 +125,8 @@ def test_a2ui_config_injectable_catalog_and_forbidden_actions() -> None:
 
 
 def test_no_private_approval_config_mutation_in_cli_or_bootstrap() -> None:
-    """Ensure cli/repl.py and bootstrap.py use GuardedApprovalService public API instead of ._config."""
-    for rel in ('cli/repl.py', 'bootstrap.py'):
-        source = (_HARNESS_SRC_ROOT / rel).read_text(encoding='utf-8')
-        assert '._config' not in source, f'Private ._config access found in {rel}'
+    """Ensure the REPL and bootstrap use GuardedApprovalService public API instead of ._config."""
+    repl_files = (_HARNESS_SRC_ROOT / 'cli/repl').glob('*.py')
+    for path in [*repl_files, _HARNESS_SRC_ROOT / 'bootstrap.py']:
+        source = path.read_text(encoding='utf-8')
+        assert '._config' not in source, f'Private ._config access found in {path}'

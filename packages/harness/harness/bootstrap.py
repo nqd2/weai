@@ -17,18 +17,18 @@ from harness.plugins.a2ui.plugin import A2UIToolPlugin
 from harness.plugins.agent_loop.plugin import AgentLoopPlugin
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.budget_compaction import BudgetCompactionPlugin
-from harness.plugins.core_tools import CoreToolsPlugin
+from harness.plugins.core_tools.plugin import CoreToolsPlugin
 from harness.plugins.creator_mode.plugin import CreatorModePlugin
 from harness.plugins.execution import DockerSandboxExecutionPlugin, LocalHostExecutionPlugin
 from harness.plugins.hooks import HookProtocolPlugin
-from harness.plugins.mcp_bridge import McpBridgePlugin
+from harness.plugins.mcp_bridge.plugin import McpBridgePlugin
 from harness.plugins.memory import MemoryPlugin
 from harness.plugins.models import AnthropicModelPlugin, ModelRetryPlugin, OpenAIModelPlugin
 from harness.plugins.plan_mode import PlanModePlugin
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
-from harness.plugins.skills import SkillsPlugin
+from harness.plugins.skills.plugin import SkillsPlugin
 from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
-from harness.plugins.subagents import SubagentsPlugin
+from harness.plugins.subagents.plugin import SubagentsPlugin
 from harness.plugins.tool_guard.config import PermissionMode, ToolGuardConfig
 from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.plugins.tool_guard.policy import GuardedApprovalService

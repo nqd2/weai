@@ -18,8 +18,9 @@ from harness.plugins.creator_mode.schemas import (
     DeclarativeProfilePatchSchema,
     DeclarativeSkillSchema,
 )
-from harness.plugins.mcp_bridge import McpServerConfigSchema
-from harness.plugins.skills import LocalSkillService, build_in_memory_bundle
+from harness.plugins.mcp_bridge.config import McpServerConfigSchema
+from harness.plugins.skills.bundle import build_in_memory_bundle
+from harness.plugins.skills.service import LocalSkillService
 from harness.seams.mcp import MCP_SERVICE
 from harness.seams.skills import SKILL_SERVICE
 

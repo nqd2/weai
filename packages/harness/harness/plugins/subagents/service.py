@@ -1,139 +1,28 @@
-"""Subagent orchestration plugin with SessionContext isolation, depth limits, and memory stripping."""
-
 from __future__ import annotations
 
 import asyncio
-import json
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
-
-from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from harness.plugins.agent_loop.config import AgentLoopConfig
 from harness.plugins.agent_loop.runtime import AgentLoopRuntime
 from harness.plugins.models import count_content_tokens
+from harness.plugins.subagents.config import SubagentBudgetError, SubagentDepthError, SubagentsConfig
+from harness.plugins.subagents.tool_filter import _MUTATING_MEMORY_TOOLS, _FilteredToolService
 from harness.seams.agent_loop import AGENT_LOOP_SERVICE, AgentLoopService, StartRunRequest
 from harness.seams.model import MODEL_SERVICE
 from harness.seams.storage import STORAGE_SERVICE, StorageService
-from harness.seams.subagents import (
-    SUBAGENT_SERVICE,
-    SubagentHandle,
-    SubagentResult,
-    SubagentService,
-    SubagentSpec,
-)
-from harness.seams.tools import TOOL_SERVICE, ToolDefinition, ToolExecutionContext, ToolHandler, ToolService
-from harness.seams.types import (
-    ChatMessage,
-    Principal,
-    RunBinding,
-    RunState,
-    ToolResultBlock,
-    TurnEvent,
-)
+from harness.seams.subagents import SubagentHandle, SubagentResult, SubagentService, SubagentSpec
+from harness.seams.tools import TOOL_SERVICE
+from harness.seams.types import ChatMessage, Principal, RunBinding, RunState, TurnEvent
 
 if TYPE_CHECKING:
     from harness.kernel.context import Context
 
-_MUTATING_MEMORY_TOOLS: frozenset[str] = frozenset(
-    {'remember', 'forget', 'memory_write', 'memory_delete', 'save_memory', 'delete_memory'}
-)
+
 _TERMINAL_STATES: frozenset[RunState] = frozenset({'completed', 'failed', 'cancelled', 'quarantined'})
-
-
-class SubagentDepthError(RuntimeError):
-    """Raised when spawning a child subagent would exceed the allowed max_depth."""
-
-
-class SubagentBudgetError(RuntimeError):
-    """Raised when a subagent exceeds its per-subagent step or token budget."""
-
-
-class SubagentsConfig(BaseModel):
-    """Strict configuration schema for SubagentsPlugin."""
-
-    model_config = ConfigDict(extra='forbid', frozen=True)
-
-    max_depth: int = Field(default=3, ge=0, le=16)
-    max_concurrent: int = Field(default=4, ge=1, le=64)
-    default_timeout_s: float = Field(default=300.0, gt=0.0)
-    default_step_budget: int = Field(default=15, ge=1, le=200)
-    default_token_budget: int = Field(default=32_000, ge=1)
-    stripped_tools: tuple[str, ...] = ()
-    default_model: str = 'gpt-4o-mini'
-
-    @model_validator(mode='before')
-    @classmethod
-    def _coerce_none(cls, data: Any) -> Any:
-        return {} if data is None else data
-
-
-def _resolve_config(config: Any) -> SubagentsConfig:
-    if config is None:
-        return SubagentsConfig()
-    if isinstance(config, SubagentsConfig):
-        return config
-    if isinstance(config, Mapping):
-        return SubagentsConfig.model_validate(dict(config))
-    raise TypeError(f'Unsupported SubagentsPlugin config: {type(config).__name__}')
-
-
-def _is_stripped_tool(defn: ToolDefinition | None, name: str, stripped_names: frozenset[str]) -> bool:
-    if name in stripped_names:
-        return True
-    if defn is not None and not defn.read_only and 'memory' in defn.name.lower():
-        return True
-    return False
-
-
-class _FilteredToolService:
-    """Scoped ToolService wrapper stripping mutating memory tools from child subagents."""
-
-    def __init__(self, inner: ToolService, stripped_names: frozenset[str]) -> None:
-        self._inner = inner
-        self._stripped = stripped_names
-
-    def register(self, definition: ToolDefinition, handler: ToolHandler) -> Callable[[], None]:
-        """Delegate registration to parent ToolService unless tool is stripped."""
-        if _is_stripped_tool(definition, definition.name, self._stripped):
-            return lambda: None
-        return self._inner.register(definition, handler)
-
-    def unregister(self, name: str) -> bool:
-        """Delegate unregister to parent ToolService."""
-        return self._inner.unregister(name)
-
-    def get(self, name: str) -> ToolDefinition | None:
-        """Return tool metadata if visible in this subagent scope."""
-        defn = self._inner.get(name)
-        if defn is None or _is_stripped_tool(defn, name, self._stripped):
-            return None
-        return defn
-
-    def list_schemas(self) -> tuple[ToolDefinition, ...]:
-        """Return non-stripped tool definitions for the subagent."""
-        return tuple(
-            defn for defn in self._inner.list_schemas() if not _is_stripped_tool(defn, defn.name, self._stripped)
-        )
-
-    async def invoke(
-        self,
-        name: str,
-        arguments: Mapping[str, Any],
-        ctx: ToolExecutionContext,
-    ) -> ToolResultBlock:
-        """Deny stripped tools fail-closed; delegate allowed tools."""
-        defn = self._inner.get(name)
-        if _is_stripped_tool(defn, name, self._stripped):
-            return ToolResultBlock(
-                call_id=ctx.call_id,
-                name=name,
-                content=f'Denied: tool {name!r} is stripped from subagent tool set',
-                is_error=True,
-            )
-        return await self._inner.invoke(name, arguments, ctx)
 
 
 @dataclass
@@ -627,189 +516,6 @@ class DefaultSubagentService:
                 rec.task.cancel()
                 await asyncio.gather(rec.task, return_exceptions=True)
             await self._dispose_record_contexts(rec)
-
-
-def _build_subagent_tool_specs(
-    service: DefaultSubagentService,
-    config: SubagentsConfig,
-) -> tuple[tuple[ToolDefinition, ToolHandler], ...]:
-    async def _spawn_subagent(args: Mapping[str, Any], ctx: ToolExecutionContext) -> str:
-        background = bool(args.get('background', False))
-        metadata: dict[str, Any] = {}
-        if args.get('max_steps') is not None:
-            metadata['max_steps'] = int(args['max_steps'])
-        if args.get('max_tokens') is not None:
-            metadata['max_tokens'] = int(args['max_tokens'])
-        spec = SubagentSpec(
-            task=str(args['task']),
-            context=str(args.get('context') or ''),
-            model=str(args['model']) if args.get('model') is not None else None,
-            max_depth=int(args.get('max_depth', config.max_depth)),
-            timeout_s=float(args.get('timeout_s', config.default_timeout_s)),
-            background=background,
-            metadata=metadata,
-        )
-        depth = service.current_depth_for_run(ctx.run_id)
-        handle = await service.spawn(
-            spec,
-            parent_run_id=ctx.run_id,
-            parent_session_id=ctx.session_id,
-            owner_id=ctx.principal.user_id,
-            current_depth=depth,
-        )
-        if background:
-            return json.dumps(
-                {
-                    'subagent_run_id': handle.subagent_run_id,
-                    'parent_run_id': handle.parent_run_id,
-                    'session_id': handle.session_id,
-                    'depth': handle.depth,
-                    'status': handle.status,
-                    'background': True,
-                },
-                ensure_ascii=False,
-            )
-        result = await service.await_result(handle.subagent_run_id, owner_id=ctx.principal.user_id)
-        return json.dumps(
-            {
-                'subagent_run_id': result.subagent_run_id,
-                'session_id': handle.session_id,
-                'depth': handle.depth,
-                'status': result.status,
-                'output_text': result.output_text,
-                'error': result.error,
-                'background': False,
-            },
-            ensure_ascii=False,
-        )
-
-    async def _message_subagent(args: Mapping[str, Any], ctx: ToolExecutionContext) -> str:
-        result = await service.send_message(
-            str(args['subagent_run_id']),
-            owner_id=ctx.principal.user_id,
-            message=str(args['message']),
-        )
-        return json.dumps(
-            {
-                'subagent_run_id': result.subagent_run_id,
-                'status': result.status,
-                'output_text': result.output_text,
-                'error': result.error,
-            },
-            ensure_ascii=False,
-        )
-
-    async def _list_subagents(args: Mapping[str, Any], ctx: ToolExecutionContext) -> str:
-        items = service.list_subagents(
-            owner_id=ctx.principal.user_id,
-            parent_run_id=str(args['parent_run_id']) if args.get('parent_run_id') else None,
-            session_id=str(args['session_id']) if args.get('session_id') else None,
-        )
-        return json.dumps(list(items), ensure_ascii=False)
-
-    async def _kill_subagent(args: Mapping[str, Any], ctx: ToolExecutionContext) -> str:
-        sub_id = str(args['subagent_run_id'])
-        cancelled = await service.cancel(sub_id, owner_id=ctx.principal.user_id)
-        return json.dumps({'subagent_run_id': sub_id, 'cancelled': cancelled}, ensure_ascii=False)
-
-    return (
-        (
-            ToolDefinition(
-                name='spawn_subagent',
-                description='Spawn an isolated child subagent with bounded depth, budget, and stripped memory writes.',
-                parameters_schema={
-                    'type': 'object',
-                    'properties': {
-                        'task': {'type': 'string'},
-                        'context': {'type': 'string'},
-                        'model': {'type': 'string'},
-                        'max_depth': {'type': 'integer', 'minimum': 0},
-                        'timeout_s': {'type': 'number', 'exclusiveMinimum': 0},
-                        'background': {'type': 'boolean'},
-                        'max_steps': {'type': 'integer', 'minimum': 1},
-                        'max_tokens': {'type': 'integer', 'minimum': 100},
-                    },
-                    'required': ['task'],
-                },
-                read_only=False,
-                idempotent=False,
-            ),
-            _spawn_subagent,
-        ),
-        (
-            ToolDefinition(
-                name='message_subagent',
-                description='Send a follow-up message to an existing subagent session.',
-                parameters_schema={
-                    'type': 'object',
-                    'properties': {
-                        'subagent_run_id': {'type': 'string'},
-                        'message': {'type': 'string'},
-                    },
-                    'required': ['subagent_run_id', 'message'],
-                },
-                read_only=False,
-                idempotent=False,
-            ),
-            _message_subagent,
-        ),
-        (
-            ToolDefinition(
-                name='list_subagents',
-                description='List active and completed child subagents owned by the current principal.',
-                parameters_schema={
-                    'type': 'object',
-                    'properties': {
-                        'parent_run_id': {'type': 'string'},
-                        'session_id': {'type': 'string'},
-                    },
-                },
-                read_only=True,
-                idempotent=True,
-            ),
-            _list_subagents,
-        ),
-        (
-            ToolDefinition(
-                name='kill_subagent',
-                description='Cancel a running child subagent and dispose its isolated session.',
-                parameters_schema={
-                    'type': 'object',
-                    'properties': {'subagent_run_id': {'type': 'string'}},
-                    'required': ['subagent_run_id'],
-                },
-                read_only=False,
-                idempotent=True,
-            ),
-            _kill_subagent,
-        ),
-    )
-
-
-class SubagentsPlugin:
-    """Plugin providing SUBAGENT_SERVICE, isolated child spawning, cascading cancel, and tools."""
-
-    name: str = 'subagents'
-    inject: Sequence[Any] = ()
-    optional: Sequence[Any] = ()
-    config_schema: type[Any] | None = SubagentsConfig
-
-    async def apply(self, ctx: Context, config: Any = None) -> None:
-        """Mount DefaultSubagentService, abort/wakeup listeners, and subagent tools."""
-        resolved = _resolve_config(config)
-        service = DefaultSubagentService(ctx, resolved)
-        ctx.scope.effect(service.dispose)
-        ctx.provide(SUBAGENT_SERVICE, service)
-
-        ctx.events.on('agent/turn-aborting', service.on_turn_aborting)
-        ctx.events.on('agent/turn-stopping', service.on_turn_stopping)
-
-        def _mount_tools(tool_ctx: Context) -> None:
-            tools: ToolService = tool_ctx.get(TOOL_SERVICE)
-            for definition, handler in _build_subagent_tool_specs(service, resolved):
-                tool_ctx.scope.effect(tools.register(definition, handler))
-
-        ctx.inject((TOOL_SERVICE,), _mount_tools, name='subagents-tools')
 
 
 assert isinstance(DefaultSubagentService(None, SubagentsConfig()), SubagentService)  # type: ignore[arg-type]

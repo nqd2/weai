@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import IO, Any
 
 from harness.bootstrap import HarnessApp
-from harness.cli.repl import InputFn, ReplSession
+from harness.cli.repl.approvals import InputFn
+from harness.cli.repl.session import ReplSession
 from harness.config.loader import resolve_4_layers, resolve_config
 from harness.config.registry import ConfigRegistry
 from harness.config.schema import PatchLayer, PluginEntry, ProfileSpec, ResolvedConfig

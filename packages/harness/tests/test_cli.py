@@ -11,7 +11,9 @@ from typing import Any
 
 from harness.bootstrap import HarnessApp, build_default_registry
 from harness.cli.main import cli_entry
-from harness.cli.repl import ReplSession, build_edit_file_diff_preview, format_colored_diff
+from harness.cli.repl.ansi import format_colored_diff
+from harness.cli.repl.approvals import build_edit_file_diff_preview
+from harness.cli.repl.session import ReplSession
 from harness.config.loader import resolve_4_layers, resolve_config
 from harness.config.schema import PatchLayer, PluginEntry, ProfileSpec
 from harness.kernel.context import Context

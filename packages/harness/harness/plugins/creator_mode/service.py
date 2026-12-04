@@ -19,7 +19,7 @@ from harness.plugins.creator_mode.schemas import (
     ProposePythonPluginSchema,
     PythonPluginProposal,
 )
-from harness.plugins.mcp_bridge import McpServerConfigSchema
+from harness.plugins.mcp_bridge.config import McpServerConfigSchema
 from harness.seams.approval import ApprovalResolution
 
 if TYPE_CHECKING:

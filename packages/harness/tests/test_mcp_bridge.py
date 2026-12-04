@@ -14,11 +14,8 @@ import pytest
 from mcp.shared.message import SessionMessage
 
 from harness.kernel.context import Context
-from harness.plugins.mcp_bridge import (
-    McpAccessError,
-    McpBridgePlugin,
-    McpRateLimitError,
-)
+from harness.plugins.mcp_bridge.config import McpAccessError, McpRateLimitError
+from harness.plugins.mcp_bridge.plugin import McpBridgePlugin
 from harness.plugins.tool_guard.config import ToolOutcomeUnknownError
 from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.mcp import MCP_SERVICE, McpServerConfig

@@ -20,9 +20,9 @@ from harness.plugins.creator_mode.ast_safety import analyze_python_plugin_source
 from harness.plugins.creator_mode.plugin import CreatorModePlugin
 from harness.plugins.creator_mode.schemas import UnsafePluginError
 from harness.plugins.creator_mode.service import CREATOR_MODE_SERVICE
-from harness.plugins.mcp_bridge import McpBridgePlugin
+from harness.plugins.mcp_bridge.plugin import McpBridgePlugin
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
-from harness.plugins.skills import SkillsPlugin
+from harness.plugins.skills.plugin import SkillsPlugin
 from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.approval import ApprovalRequest, ApprovalResolution
 from harness.seams.mcp import MCP_SERVICE

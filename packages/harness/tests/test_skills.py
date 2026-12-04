@@ -9,12 +9,9 @@ import pytest
 
 from harness.kernel.context import Context
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
-from harness.plugins.skills import (
-    SkillAccessError,
-    SkillNotFoundError,
-    SkillsPlugin,
-    parse_frontmatter,
-)
+from harness.plugins.skills.frontmatter import parse_frontmatter
+from harness.plugins.skills.plugin import SkillsPlugin
+from harness.plugins.skills.service import SkillAccessError, SkillNotFoundError
 from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.prompt import PROMPT_SERVICE
 from harness.seams.skills import SKILL_SERVICE
