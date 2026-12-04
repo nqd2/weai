@@ -16,7 +16,8 @@ from starsessions.stores.redis import RedisStore
 from weai.bootstrap import lifespan as lifespan_bootstrap
 from weai.bootstrap import static_spa
 from weai.config.webui_chat import CORS_ALLOW_ORIGIN, ENABLE_ADMIN_ANALYTICS
-from weai.env import ENV, WEAI_NAME
+import weai.config.paths_storage as paths_storage
+from weai.env import ENV
 from weai.env import (
     AUDIT_EXCLUDED_PATHS,
     AUDIT_INCLUDED_PATHS,
@@ -131,7 +132,7 @@ app.state.oauth_client_manager = oauth_client_manager
 app.state.instance_id = None
 app.state.redis = None
 
-app.state.WEAI_NAME = WEAI_NAME
+app.state.WEAI_NAME = paths_storage.WEAI_NAME
 app.state.EXTERNAL_PWA_MANIFEST_URL = EXTERNAL_PWA_MANIFEST_URL
 
 if ENABLE_OTEL:

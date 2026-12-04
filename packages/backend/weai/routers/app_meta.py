@@ -11,7 +11,8 @@ from sqlalchemy import text
 from starlette.responses import Response
 
 from weai.config.webui_chat import DEFAULT_LOCALE, ENABLE_ADMIN_ANALYTICS, ENABLE_ADMIN_EXPORT, IFRAME_CSP
-from weai.env import ENABLE_ADMIN_CHAT_ACCESS, WEAI_AUTH, WEAI_NAME
+import weai.config.paths_storage as paths_storage
+from weai.env import ENABLE_ADMIN_CHAT_ACCESS, WEAI_AUTH
 from weai.config.retrieval import GOOGLE_DRIVE_API_KEY, GOOGLE_DRIVE_APP_ID
 from weai.config.auth_oauth import OAUTH_PROVIDERS
 from weai.env import (
@@ -145,7 +146,7 @@ async def get_app_config(request: Request, response: Response):
     return {
         **({'onboarding': True} if onboarding else {}),
         'status': True,
-        'name': getattr(request.app.state, 'WEAI_NAME', WEAI_NAME),
+        'name': getattr(request.app.state, 'WEAI_NAME', paths_storage.WEAI_NAME),
         'version': VERSION,
         'default_locale': str(DEFAULT_LOCALE),
         'google_drive': {

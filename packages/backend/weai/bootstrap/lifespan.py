@@ -14,7 +14,7 @@ from starlette.datastructures import Headers
 
 from weai.config.webui_chat import THREAD_POOL_SIZE, THREAD_POOL_THREAD_NAME_PREFIX
 from weai.config.defaults import async_reset_config, seed_registered_defaults
-from weai.config.paths_storage import initialize_config_environment
+import weai.config.paths_storage as paths_storage
 from weai.env import (
     ENABLE_TOOL_SERVERS,
     INSTANCE_ID,
@@ -218,7 +218,8 @@ async def initialize_runtime_config(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    initialize_config_environment()
+    paths_storage.initialize_config_environment()
+    app.state.WEAI_NAME = paths_storage.WEAI_NAME
     # Store reference to main event loop for sync->async calls (e.g., embedding generation)
     app.state.main_loop = asyncio.get_running_loop()
 

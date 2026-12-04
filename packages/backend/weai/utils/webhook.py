@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from weai.env import WEAI_FAVICON_URL
+import weai.config.paths_storage as paths_storage
 from weai.env import (
     AIOHTTP_CLIENT_ALLOW_REDIRECTS,
     AIOHTTP_CLIENT_SESSION_SSL,
@@ -69,7 +69,7 @@ async def post_webhook(name: str, url: str, message: str, event_data: dict, desc
                     {
                         'activityTitle': message,
                         'activitySubtitle': f'{name} ({VERSION}) - {action}',
-                        'activityImage': WEAI_FAVICON_URL,
+                        'activityImage': paths_storage.WEAI_FAVICON_URL,
                         'text': description,
                         'facts': facts,
                         'markdown': True,

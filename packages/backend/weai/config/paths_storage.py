@@ -108,10 +108,12 @@ CUSTOM_NAME = os.getenv('CUSTOM_NAME', '')
 def initialize_config_environment() -> None:
     """Run migrations and prepare writable assets explicitly during application startup."""
     global STATIC_SOURCE_DIR, WEAI_FAVICON_URL, WEAI_NAME
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     if ENABLE_DB_MIGRATIONS:
         run_migrations()
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    STATIC_DIR.mkdir(parents=True, exist_ok=True)
     STATIC_SOURCE_DIR = FRONTEND_BUILD_DIR / 'static'
     if not STATIC_SOURCE_DIR.is_dir():
         STATIC_SOURCE_DIR = FRONTEND_DIR / 'static'

@@ -16,8 +16,9 @@ from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
+from weai.config import paths_storage
 from weai.config.paths_storage import CACHE_DIR, STATIC_DIR
-from weai.env import FRONTEND_BUILD_DIR, WEAI_NAME
+from weai.env import FRONTEND_BUILD_DIR
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL
 from weai.models.config import Config
 from weai.utils.auth import get_verified_user
@@ -139,7 +140,7 @@ async def get_manifest_json(request: Request):
         ) as r:
             r.raise_for_status()
             return await r.json()
-    weai_name = getattr(request.app.state, 'WEAI_NAME', WEAI_NAME)
+    weai_name = getattr(request.app.state, 'WEAI_NAME', paths_storage.WEAI_NAME)
     return {
         'name': weai_name,
         'short_name': weai_name,
@@ -178,7 +179,7 @@ async def get_manifest_json(request: Request):
 @router.get('/opensearch.xml')
 async def get_opensearch_xml(request: Request):
     weai_url = await Config.get('weai.url')
-    weai_name = getattr(request.app.state, 'WEAI_NAME', WEAI_NAME)
+    weai_name = getattr(request.app.state, 'WEAI_NAME', paths_storage.WEAI_NAME)
     xml_content = rf"""
     <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/" xmlns:moz="http://www.mozilla.org/2006/browser/search/">
     <ShortName>{weai_name}</ShortName>
@@ -232,7 +233,7 @@ def mount_static_and_spa(app: FastAPI) -> None:
     # Python before 3.13 only knows .webp from /etc/mime.types, which the Docker image does not ship
     mimetypes.add_type('image/webp', '.webp')
 
-    app.mount('/static', StaticFiles(directory=STATIC_DIR), name='static')
+    app.mount('/static', StaticFiles(directory=STATIC_DIR, check_dir=False), name='static')
     applications.get_swagger_ui_html = swagger_ui_html
 
     if os.path.exists(FRONTEND_BUILD_DIR):
