@@ -16,6 +16,7 @@ from weai.config import (
     THREAD_POOL_SIZE,
     THREAD_POOL_THREAD_NAME_PREFIX,
     async_reset_config,
+    initialize_config_environment,
     seed_registered_defaults,
 )
 from weai.env import (
@@ -222,6 +223,7 @@ async def initialize_runtime_config(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    initialize_config_environment()
     # Store reference to main event loop for sync->async calls (e.g., embedding generation)
     app.state.main_loop = asyncio.get_running_loop()
 

@@ -75,64 +75,11 @@ def run_migrations():
         raise
 
 
-if ENABLE_DB_MIGRATIONS:
-    run_migrations()
 
 
 # Static DIR
 
 STATIC_DIR = Path(os.getenv('STATIC_DIR', WEAI_DIR / 'static')).resolve()
-STATIC_SOURCE_DIR = FRONTEND_BUILD_DIR / 'static'
-if not STATIC_SOURCE_DIR.is_dir():
-    STATIC_SOURCE_DIR = FRONTEND_DIR / 'static'
-if not STATIC_SOURCE_DIR.is_dir():
-    STATIC_SOURCE_DIR = BASE_DIR / 'static' / 'static'
-if not STATIC_SOURCE_DIR.is_dir():
-    raise RuntimeError(f'Static asset source directory not found: {STATIC_SOURCE_DIR}')
-
-try:
-    if STATIC_DIR.exists():
-        for item in STATIC_DIR.iterdir():
-            if item.is_file() or item.is_symlink():
-                try:
-                    item.unlink()
-                except Exception as e:
-                    pass
-except Exception as e:
-    pass
-
-for file_path in STATIC_SOURCE_DIR.glob('**/*'):
-    if file_path.is_file():
-        target_path = STATIC_DIR / file_path.relative_to(STATIC_SOURCE_DIR)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            shutil.copyfile(file_path, target_path)
-        except Exception as e:
-            logging.error(f'An error occurred: {e}')
-
-frontend_favicon = STATIC_SOURCE_DIR / 'favicon.png'
-
-if frontend_favicon.exists():
-    try:
-        shutil.copyfile(frontend_favicon, STATIC_DIR / 'favicon.png')
-    except Exception as e:
-        logging.error(f'An error occurred: {e}')
-
-frontend_splash = STATIC_SOURCE_DIR / 'splash.png'
-
-if frontend_splash.exists():
-    try:
-        shutil.copyfile(frontend_splash, STATIC_DIR / 'splash.png')
-    except Exception as e:
-        logging.error(f'An error occurred: {e}')
-
-frontend_loader = STATIC_SOURCE_DIR / 'loader.js'
-
-if frontend_loader.exists():
-    try:
-        shutil.copyfile(frontend_loader, STATIC_DIR / 'loader.js')
-    except Exception as e:
-        logging.error(f'An error occurred: {e}')
 
 
 # Storage provider
@@ -160,48 +107,106 @@ AZURE_STORAGE_KEY = os.getenv('AZURE_STORAGE_KEY', None)
 # File Upload DIR
 
 UPLOAD_DIR = DATA_DIR / 'uploads'
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # Cache DIR
 
 CACHE_DIR = DATA_DIR / 'cache'
-CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # CUSTOM_NAME (Legacy)
 
 CUSTOM_NAME = os.getenv('CUSTOM_NAME', '')
 
-if CUSTOM_NAME:
+
+
+def initialize_config_environment() -> None:
+    """Run migrations and prepare writable assets explicitly during application startup."""
+    global STATIC_SOURCE_DIR, WEAI_FAVICON_URL, WEAI_NAME
+    if ENABLE_DB_MIGRATIONS:
+        run_migrations()
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    STATIC_SOURCE_DIR = FRONTEND_BUILD_DIR / 'static'
+    if not STATIC_SOURCE_DIR.is_dir():
+        STATIC_SOURCE_DIR = FRONTEND_DIR / 'static'
+    if not STATIC_SOURCE_DIR.is_dir():
+        STATIC_SOURCE_DIR = BASE_DIR / 'static' / 'static'
+    if not STATIC_SOURCE_DIR.is_dir():
+        raise RuntimeError(f'Static asset source directory not found: {STATIC_SOURCE_DIR}')
+
     try:
-        r = requests.get(f'https://api.openwebui.com/api/v1/custom/{CUSTOM_NAME}')
-        data = r.json()
-        if r.ok:
-            if 'logo' in data:
-                WEAI_FAVICON_URL = url = (
-                    f'https://api.openwebui.com{data["logo"]}' if data['logo'][0] == '/' else data['logo']
-                )
-
-                r = requests.get(url, stream=True)
-                if r.status_code == 200:
-                    with open(f'{STATIC_DIR}/favicon.png', 'wb') as f:
-                        r.raw.decode_content = True
-                        shutil.copyfileobj(r.raw, f)
-
-            if 'splash' in data:
-                url = f'https://api.openwebui.com{data["splash"]}' if data['splash'][0] == '/' else data['splash']
-
-                r = requests.get(url, stream=True)
-                if r.status_code == 200:
-                    with open(f'{STATIC_DIR}/splash.png', 'wb') as f:
-                        r.raw.decode_content = True
-                        shutil.copyfileobj(r.raw, f)
-
-            WEAI_NAME = data['name']
+        if STATIC_DIR.exists():
+            for item in STATIC_DIR.iterdir():
+                if item.is_file() or item.is_symlink():
+                    try:
+                        item.unlink()
+                    except Exception as e:
+                        pass
     except Exception as e:
-        log.exception(e)
         pass
+
+    for file_path in STATIC_SOURCE_DIR.glob('**/*'):
+        if file_path.is_file():
+            target_path = STATIC_DIR / file_path.relative_to(STATIC_SOURCE_DIR)
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                shutil.copyfile(file_path, target_path)
+            except Exception as e:
+                logging.error(f'An error occurred: {e}')
+
+    frontend_favicon = STATIC_SOURCE_DIR / 'favicon.png'
+
+    if frontend_favicon.exists():
+        try:
+            shutil.copyfile(frontend_favicon, STATIC_DIR / 'favicon.png')
+        except Exception as e:
+            logging.error(f'An error occurred: {e}')
+
+    frontend_splash = STATIC_SOURCE_DIR / 'splash.png'
+
+    if frontend_splash.exists():
+        try:
+            shutil.copyfile(frontend_splash, STATIC_DIR / 'splash.png')
+        except Exception as e:
+            logging.error(f'An error occurred: {e}')
+
+    frontend_loader = STATIC_SOURCE_DIR / 'loader.js'
+
+    if frontend_loader.exists():
+        try:
+            shutil.copyfile(frontend_loader, STATIC_DIR / 'loader.js')
+        except Exception as e:
+            logging.error(f'An error occurred: {e}')
+    if CUSTOM_NAME:
+        try:
+            r = requests.get(f'https://api.openwebui.com/api/v1/custom/{CUSTOM_NAME}')
+            data = r.json()
+            if r.ok:
+                if 'logo' in data:
+                    WEAI_FAVICON_URL = url = (
+                        f'https://api.openwebui.com{data["logo"]}' if data['logo'][0] == '/' else data['logo']
+                    )
+
+                    r = requests.get(url, stream=True)
+                    if r.status_code == 200:
+                        with open(f'{STATIC_DIR}/favicon.png', 'wb') as f:
+                            r.raw.decode_content = True
+                            shutil.copyfileobj(r.raw, f)
+
+                if 'splash' in data:
+                    url = f'https://api.openwebui.com{data["splash"]}' if data['splash'][0] == '/' else data['splash']
+
+                    r = requests.get(url, stream=True)
+                    if r.status_code == 200:
+                        with open(f'{STATIC_DIR}/splash.png', 'wb') as f:
+                            r.raw.decode_content = True
+                            shutil.copyfileobj(r.raw, f)
+
+                WEAI_NAME = data['name']
+        except Exception as e:
+            log.exception(e)
+            pass
 
 
 # Direct connections
