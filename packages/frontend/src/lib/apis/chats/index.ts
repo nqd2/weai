@@ -1,5 +1,5 @@
 import { WEAI_API_BASE_URL } from '$lib/constants';
-import { getTimeRange } from '$lib/utils';
+import { getTimeRange } from '$lib/utils/dateTime';
 
 const getErrorDetail = (err: any) => {
 	if (Array.isArray(err?.detail)) {

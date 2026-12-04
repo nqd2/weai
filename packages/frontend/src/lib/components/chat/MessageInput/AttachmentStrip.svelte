@@ -2,7 +2,7 @@
 	import { getContext } from 'svelte';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import { models, settings } from '$lib/stores';
-	import { isRasterImageContentType } from '$lib/utils';
+	import { isRasterImageContentType } from '$lib/utils/image';
 	import { resolveLocalizedModelName } from '$lib/utils/localizedContent';
 	import { getChatSessionContext } from '../chatSessionState.svelte';
 	import FileItem from '../../common/FileItem.svelte';

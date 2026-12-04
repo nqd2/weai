@@ -6,7 +6,7 @@
 	import { page } from '$app/stores';
 	import { getGroups } from '$lib/apis/groups';
 	import { getUsers } from '$lib/apis/users';
-	import { formatNumber } from '$lib/utils';
+	import { formatNumber } from '$lib/utils/string';
 
 	import UserList from './Users/UserList.svelte';
 	import Groups from './Users/Groups.svelte';

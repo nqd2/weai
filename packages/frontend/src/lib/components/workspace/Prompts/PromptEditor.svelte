@@ -15,7 +15,9 @@
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import AccessControlModal from '../common/AccessControlModal.svelte';
 	import { user, settings } from '$lib/stores';
-	import { slugify, formatDate, copyToClipboard } from '$lib/utils';
+	import { slugify } from '$lib/utils/string';
+	import { formatDate } from '$lib/utils/dateTime';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import ChevronLeft from '$lib/components/icons/ChevronLeft.svelte';

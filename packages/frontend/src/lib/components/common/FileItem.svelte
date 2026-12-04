@@ -2,7 +2,8 @@
 	import { createEventDispatcher, getContext } from 'svelte';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 
-	import { formatFileSize, safeLinkUrl } from '$lib/utils';
+	import { formatFileSize } from '$lib/utils/string';
+	import { safeLinkUrl } from '$lib/utils/url';
 	import { settings } from '$lib/stores';
 
 	import FileItemModal from './FileItemModal.svelte';

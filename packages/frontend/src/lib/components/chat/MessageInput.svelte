@@ -35,27 +35,15 @@
 		temporaryChatEnabled,
 		sideChatRequest
 	} from '$lib/stores';
-	import {
-		convertHeicToJpeg,
-		isHeicImage,
-		normalizeImageFile,
-		compressImage,
-		createMessagesList,
-		extractContentFromFile,
-		extractCurlyBraceWords,
-		extractInputVariables,
-		getAge,
-		getCurrentDateTime,
-		getFormattedDate,
-		getFormattedTime,
-		getUsageTokenCount,
-		getUserPosition,
-		getUserTimezone,
-		getWeekday,
-		isRasterImageContentType
-	} from '$lib/utils';
+	import { convertHeicToJpeg, isHeicImage, normalizeImageFile, compressImage, isRasterImageContentType } from '$lib/utils/image';
+	import { createMessagesList } from '$lib/utils/history';
+	import { extractContentFromFile } from '$lib/utils/fileExtraction';
+	import { extractCurlyBraceWords, extractInputVariables } from '$lib/utils/promptVariables';
+	import { getAge, getCurrentDateTime, getFormattedDate, getFormattedTime, getUserTimezone, getWeekday } from '$lib/utils/dateTime';
+	import { getUsageTokenCount } from '$lib/utils/tokens';
+	import { getUserPosition } from '$lib/utils/geolocation';
 	import { uploadFile } from '$lib/apis/files';
-	import { generateAutoCompletion } from '$lib/apis';
+	import { generateAutoCompletion } from '$lib/apis/generators';
 	import { getChatById } from '$lib/apis/chats';
 	import { getFolderById } from '$lib/apis/folders';
 	import { getSessionUser } from '$lib/apis/auths';

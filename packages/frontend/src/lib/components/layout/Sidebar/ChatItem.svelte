@@ -60,8 +60,8 @@
 	import SparklesIcon from './icons/Sparkles.svelte';
 	import ArchiveBoxIcon from '$lib/components/icons/ArchiveBox.svelte';
 	import GarbageBinIcon from '$lib/components/icons/GarbageBin.svelte';
-	import { generateTitle } from '$lib/apis';
-	import { createMessagesList } from '$lib/utils';
+	import { generateTitle } from '$lib/apis/generators';
+	import { createMessagesList } from '$lib/utils/history';
 	import { getOutputText } from '$lib/components/chat/Messages/structuredOutput';
 
 	dayjs.extend(relativeTime);

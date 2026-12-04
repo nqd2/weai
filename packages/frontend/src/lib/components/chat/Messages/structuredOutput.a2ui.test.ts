@@ -5,7 +5,7 @@ import {
 	extractA2UIEmbedsFromOutput,
 	type OutputItem
 } from './structuredOutput';
-import { processResponseContent, replaceOutsideCode, replaceTokens } from '$lib/utils';
+import { processResponseContent, replaceOutsideCode, replaceTokens } from '$lib/utils/markdown';
 
 const sampleSurfaceMessage = {
 	version: '1.0',

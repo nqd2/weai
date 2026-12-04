@@ -6,7 +6,8 @@
 	import ToolkitEditor from '$lib/components/workspace/Tools/ToolkitEditor.svelte';
 	import { WEAI_VERSION } from '$lib/constants';
 	import { tools } from '$lib/stores';
-	import { compareVersion, extractFrontmatter } from '$lib/utils';
+	import { compareVersion } from '$lib/utils/version';
+	import { extractFrontmatter } from '$lib/utils/promptVariables';
 	import { onMount, getContext } from 'svelte';
 	import { toast } from 'svelte-sonner';
 

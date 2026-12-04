@@ -3,7 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import { v4 as uuidv4 } from 'uuid';
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { getModels } from '$lib/apis';
+	import { getModels } from '$lib/apis/models';
 	import ModelHistory from './ModelHistory.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import DiffEditorModal from '$lib/components/common/DiffEditorModal.svelte';
@@ -47,7 +47,8 @@
 	import Photo from '$lib/components/icons/Photo.svelte';
 	import AccessControlModal from '../common/AccessControlModal.svelte';
 	import AccessButton from '$lib/components/common/AccessButton.svelte';
-	import { copyToClipboard, extractInputVariables } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { extractInputVariables } from '$lib/utils/promptVariables';
 	import {
 		modelControlTranslationSource,
 		pruneEmptyLocaleEntries,

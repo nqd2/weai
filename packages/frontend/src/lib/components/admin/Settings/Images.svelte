@@ -4,7 +4,7 @@
 	import { createEventDispatcher, onMount, getContext } from 'svelte';
 	import { config as backendConfig, user } from '$lib/stores';
 
-	import { getBackendConfig } from '$lib/apis';
+	import { getBackendConfig } from '$lib/apis/system';
 	import {
 		getImageGenerationModels,
 		getImageGenerationConfig,

@@ -1,5 +1,5 @@
 import equal from 'fast-deep-equal';
-import { createMessagesList } from '$lib/utils';
+import { createMessagesList } from '$lib/utils/history';
 import { formatA2UIActionMessage, isForbiddenA2UIAction, parseA2UIPayload } from './A2UI/parser';
 import type { A2UISurfaceRegistry, A2UIUserActionEvent } from './A2UI/types';
 

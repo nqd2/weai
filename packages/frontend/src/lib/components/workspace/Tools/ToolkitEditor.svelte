@@ -11,7 +11,8 @@
 	import { user } from '$lib/stores';
 	import { updateToolAccessGrants } from '$lib/apis/tools';
 
-	import { extractFrontmatter, formatSkillName, nameToId } from '$lib/utils';
+	import { extractFrontmatter } from '$lib/utils/promptVariables';
+	import { formatSkillName, nameToId } from '$lib/utils/string';
 	import CodeEditor from '$lib/components/common/CodeEditor.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import ChevronLeft from '$lib/components/icons/ChevronLeft.svelte';

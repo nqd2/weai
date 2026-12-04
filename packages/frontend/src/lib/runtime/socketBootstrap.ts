@@ -4,7 +4,7 @@ import { io } from 'socket.io-client';
 import { toast } from 'svelte-sonner';
 import { goto } from '$app/navigation';
 
-import { getVersion } from '$lib/apis';
+import { getVersion } from '$lib/apis/system';
 import { getAllTags } from '$lib/apis/chats';
 import { chatCompletion } from '$lib/apis/openai';
 import { WEAI_BASE_URL } from '$lib/constants';
@@ -23,7 +23,8 @@ import {
 	temporaryChatEnabled
 } from '$lib/stores';
 import { refreshChatList } from '$lib/stores/chatList';
-import { cleanText, removeAllDetails } from '$lib/utils';
+import { cleanText } from '$lib/utils/string';
+import { removeAllDetails } from '$lib/utils/markdown';
 import { isTemporaryChatId } from '$lib/utils/chatId';
 import { getOutputText } from '$lib/components/chat/Messages/structuredOutput';
 import NotificationToast from '$lib/components/NotificationToast.svelte';

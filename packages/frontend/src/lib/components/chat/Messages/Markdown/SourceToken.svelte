@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { LinkPreview } from 'bits-ui';
-	import { decodeString } from '$lib/utils';
+	import { decodeString } from '$lib/utils/string';
 	import Source from './Source.svelte';
 
 	// svelte-ignore export_let_unused

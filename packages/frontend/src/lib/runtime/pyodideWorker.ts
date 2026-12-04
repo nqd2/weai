@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { createPyodideWorker } from '$lib/pyodide/createPyodideWorker';
 import { getFileContentById } from '$lib/apis/files';
-import { executeToolServer } from '$lib/apis';
+import { executeToolServer } from '$lib/apis/toolServers';
 import { config, pyodideWorker, settings, toolServers } from '$lib/stores';
 
 const PACKAGE_PATTERNS: Array<[RegExp, string]> = [

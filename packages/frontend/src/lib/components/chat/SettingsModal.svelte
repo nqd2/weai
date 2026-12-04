@@ -12,7 +12,8 @@
 	import { config, mobile, models, settings, user, visibleControls } from '$lib/stores';
 	import type { SettingsModalRequest } from '$lib/stores';
 	import { getUserSettings, updateUserSettings } from '$lib/apis/users';
-	import { getBackendConfig, getModels as _getModels } from '$lib/apis';
+	import { getBackendConfig } from '$lib/apis/system';
+	import { getModels as _getModels } from '$lib/apis/models';
 
 	import Modal from '../common/Modal.svelte';
 	import Account from './Settings/Account.svelte';

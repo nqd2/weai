@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
-	import { decodeString } from '$lib/utils';
+	import { decodeString } from '$lib/utils/string';
 
 	const i18n = getContext('i18n');
 

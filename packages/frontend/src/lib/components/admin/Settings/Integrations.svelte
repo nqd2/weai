@@ -2,7 +2,8 @@
 	import { toast } from 'svelte-sonner';
 	import { createEventDispatcher, onMount, getContext, tick } from 'svelte';
 	import { v4 as uuidv4 } from 'uuid';
-	import { getBackendConfig, getModels as _getModels } from '$lib/apis';
+	import { getBackendConfig } from '$lib/apis/system';
+	import { getModels as _getModels } from '$lib/apis/models';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 

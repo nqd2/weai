@@ -7,7 +7,7 @@
 	import EditPencil from '$lib/components/icons/EditPencil.svelte';
 	import ArrowForward from '$lib/components/icons/ArrowForward.svelte';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
-	import { isRasterImageContentType } from '$lib/utils';
+	import { isRasterImageContentType } from '$lib/utils/image';
 
 	const i18n = getContext<any>('i18n');
 

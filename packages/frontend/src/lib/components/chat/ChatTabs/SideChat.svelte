@@ -12,7 +12,7 @@
 	} from '$lib/stores';
 	import { createTemporaryChatId } from '$lib/utils/chatId';
 	import { generateOpenAIChatCompletion, getErrorMessage } from '$lib/apis/openai';
-	import { resumeTemporaryChat, stopTasksByChatId } from '$lib/apis';
+	import { resumeTemporaryChat, stopTasksByChatId } from '$lib/apis/tasks';
 	import { applyResponseStreamEvent } from '../Messages/structuredOutput';
 	import Messages from '../Messages.svelte';
 	import MessageInput from '../MessageInput.svelte';
@@ -37,7 +37,7 @@
 		summarizeToolArguments,
 		type HITLConfirmationItem
 	} from '../hitlDock';
-	import { isRasterImageContentType } from '$lib/utils';
+	import { isRasterImageContentType } from '$lib/utils/image';
 	import { ChatSessionState, setChatSessionContext } from '../chatSessionState.svelte';
 
 	interface SideChatProps {

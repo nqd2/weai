@@ -9,7 +9,8 @@
     updateOpenAIConfig,
     getOpenAIModels,
   } from "$lib/apis/openai";
-  import { getModels as _getModels, getBackendConfig } from "$lib/apis";
+  import { getModels as _getModels } from "$lib/apis/models";
+  import { getBackendConfig } from "$lib/apis/system";
   import {
     getConnectionsConfig,
     setConnectionsConfig,

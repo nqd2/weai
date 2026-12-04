@@ -21,7 +21,7 @@
 	} from '$lib/apis/chats';
 	import { chatId, showSettings, user, visibleControls } from '$lib/stores';
 	import { refreshChatList, refreshSidebar } from '$lib/stores/chatList';
-	import { formatNumber } from '$lib/utils';
+	import { formatNumber } from '$lib/utils/string';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';

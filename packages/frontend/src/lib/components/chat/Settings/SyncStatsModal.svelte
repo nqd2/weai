@@ -4,7 +4,7 @@
 	import { getContext, onMount, onDestroy, tick } from 'svelte';
 
 	import { exportChatStats, exportSingleChatStats, downloadChatStats } from '$lib/apis/chats';
-	import { getVersion } from '$lib/apis';
+	import { getVersion } from '$lib/apis/system';
 	import { settings } from '$lib/stores';
 	import { COMMUNITY_ORIGINS } from '$lib/constants';
 

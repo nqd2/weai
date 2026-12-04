@@ -4,7 +4,7 @@
 
 	import { mobile, models, settings, visibleControls } from '$lib/stores';
 
-	import { generateMoACompletion } from '$lib/apis';
+	import { generateMoACompletion } from '$lib/apis/generators';
 	import { updateChatById } from '$lib/apis/chats';
 	import { createOpenAITextStream } from '$lib/apis/streaming';
 
@@ -19,11 +19,8 @@
 	import ProfileImage from './ProfileImage.svelte';
 	import { WEAI_BASE_URL } from '$lib/constants';
 	import equal from 'fast-deep-equal';
-	import {
-		formatMessageTimestamp,
-		formatMessageTimestampFull,
-		getDeepestChildId
-	} from '$lib/utils';
+	import { formatMessageTimestamp, formatMessageTimestampFull } from '$lib/utils/dateTime';
+	import { getDeepestChildId } from '$lib/utils/history';
 	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 
 	export let chatId;

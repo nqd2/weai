@@ -9,12 +9,9 @@
 
 	import { models, settings } from '$lib/stores';
 	import { user as _user } from '$lib/stores';
-	import {
-		copyToClipboard as _copyToClipboard,
-		formatMessageTimestamp,
-		formatMessageTimestampFull,
-		isRasterImageContentType
-	} from '$lib/utils';
+	import { copyToClipboard as _copyToClipboard } from '$lib/utils/clipboard';
+	import { formatMessageTimestamp, formatMessageTimestampFull } from '$lib/utils/dateTime';
+	import { isRasterImageContentType } from '$lib/utils/image';
 	import { WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';
 	import equal from 'fast-deep-equal';
 

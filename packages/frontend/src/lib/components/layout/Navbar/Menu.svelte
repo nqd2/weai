@@ -5,7 +5,8 @@
 	import fileSaver from 'file-saver';
 	const { saveAs } = fileSaver;
 
-	import { copyToClipboard, createMessagesList } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { createMessagesList } from '$lib/utils/history';
 	import { getOutputText } from '$lib/components/chat/Messages/structuredOutput';
 
 	import {

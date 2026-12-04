@@ -16,8 +16,8 @@
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Switch from '$lib/components/common/Switch.svelte';
 	import Tags from './common/Tags.svelte';
-	import { getToolServerData } from '$lib/apis';
-	import { slugify } from '$lib/utils';
+	import { getToolServerData } from '$lib/apis/toolServers';
+	import { slugify } from '$lib/utils/string';
 	import { WEAI_BASE_URL } from '$lib/constants';
 	import {
 		verifyToolServerConnection,

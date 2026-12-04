@@ -27,7 +27,8 @@
 
 	import { type Token, type Tokens } from 'marked';
 	import { v4 as uuidv4 } from 'uuid';
-	import { copyToClipboard, unescapeHtml } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { unescapeHtml } from '$lib/utils/markdown';
 	import { resolveChatMessageToolCall } from '$lib/apis/chats';
 
 	import { WEAI_BASE_URL } from '$lib/constants';

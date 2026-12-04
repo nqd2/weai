@@ -7,7 +7,8 @@
 	import { getContext } from 'svelte';
 	const i18n = getContext('i18n');
 
-	import { copyToClipboard, sanitizeSvg } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { sanitizeSvg } from '$lib/utils/diagrams';
 
 	import PanzoomContainer from './PanzoomContainer.svelte';
 	import Tooltip from './Tooltip.svelte';

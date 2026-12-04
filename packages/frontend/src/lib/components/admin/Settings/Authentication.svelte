@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getBackendConfig } from '$lib/apis';
+	import { getBackendConfig } from '$lib/apis/system';
 	import {
 		getAdminConfig,
 		getOAuthConfig,

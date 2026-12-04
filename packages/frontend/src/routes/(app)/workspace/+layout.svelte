@@ -20,7 +20,7 @@
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Sidebar from '$lib/components/icons/Sidebar.svelte';
 	import SplitCreateButton from '$lib/components/common/SplitCreateButton.svelte';
-	import { formatNumber } from '$lib/utils';
+	import { formatNumber } from '$lib/utils/string';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 

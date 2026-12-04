@@ -8,13 +8,9 @@
 
 	import { createPyodideWorker } from '$lib/pyodide/createPyodideWorker';
 	import { executeCode } from '$lib/apis/utils';
-	import {
-		copyToClipboard,
-		initMermaid,
-		renderMermaidDiagram,
-		renderVegaVisualization,
-		unescapeHtml
-	} from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { initMermaid, renderMermaidDiagram, renderVegaVisualization } from '$lib/utils/diagrams';
+	import { unescapeHtml } from '$lib/utils/markdown';
 
 	import 'highlight.js/styles/github-dark.min.css';
 	import equal from 'fast-deep-equal';

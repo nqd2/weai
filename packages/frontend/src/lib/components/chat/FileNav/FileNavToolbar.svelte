@@ -10,7 +10,7 @@
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import Icon from './Icon.svelte';
 	import Check from '$lib/components/icons/Check.svelte';
-	import { formatFileSize } from '$lib/utils';
+	import { formatFileSize } from '$lib/utils/string';
 
 	export let dragType = 'application/x-terminal-file-move';
 	const i18n: any = getContext('i18n');

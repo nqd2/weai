@@ -27,10 +27,10 @@
 		updateModelAccessGrants,
 		importModels
 	} from '$lib/apis/models';
-	import { copyToClipboard } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { updateUserSettings } from '$lib/apis/users';
 
-	import { getModels } from '$lib/apis';
+	import { getModels } from '$lib/apis/models';
 	import { getModelsConfig, setModelsConfig } from '$lib/apis/configs';
 	import { isTextGenerationModel } from '$lib/utils/textModels';
 	import Search from '$lib/components/icons/Search.svelte';

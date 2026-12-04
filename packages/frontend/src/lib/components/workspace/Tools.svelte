@@ -34,7 +34,7 @@
 		getTools,
 		toggleToolById
 	} from '$lib/apis/tools';
-	import { capitalizeFirstLetter } from '$lib/utils';
+	import { capitalizeFirstLetter } from '$lib/utils/string';
 
 	import Tooltip from '../common/Tooltip.svelte';
 	import Switch from '../common/Switch.svelte';

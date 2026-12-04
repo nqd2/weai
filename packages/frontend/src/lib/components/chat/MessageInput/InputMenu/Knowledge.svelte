@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, getContext } from 'svelte';
 
-	import { decodeString } from '$lib/utils';
+	import { decodeString } from '$lib/utils/string';
 	import { searchKnowledgeBases, searchKnowledgeFilesById } from '$lib/apis/knowledge';
 
 	import Tooltip from '$lib/components/common/Tooltip.svelte';

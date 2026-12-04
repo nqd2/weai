@@ -38,11 +38,12 @@
 		updateModelById
 	} from '$lib/apis/models';
 
-	import { getModels } from '$lib/apis';
+	import { getModels } from '$lib/apis/models';
 	import { getGroups } from '$lib/apis/groups';
 	import { updateUserSettings } from '$lib/apis/users';
 
-	import { capitalizeFirstLetter, copyToClipboard } from '$lib/utils';
+	import { capitalizeFirstLetter } from '$lib/utils/string';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import {
 		resolveLocalizedModelDescription,
 		resolveLocalizedModelName

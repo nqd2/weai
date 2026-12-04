@@ -13,7 +13,7 @@
 		type Model
 	} from '$lib/stores';
 	import { refreshChatList, refreshFolderChatLists } from '$lib/stores/chatList';
-	import { sanitizeResponseContent } from '$lib/utils';
+	import { sanitizeResponseContent } from '$lib/utils/markdown';
 	import {
 		resolveLocalizedModelDescription,
 		resolveLocalizedModelName,

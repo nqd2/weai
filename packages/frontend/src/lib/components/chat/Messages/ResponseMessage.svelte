@@ -23,15 +23,9 @@
 		user,
 		visibleControls
 	} from '$lib/stores';
-	import {
-		copyToClipboard as _copyToClipboard,
-		approximateToHumanReadable,
-		sanitizeResponseContent,
-		formatMessageTimestamp,
-		formatMessageTimestampFull,
-		removeDetails,
-		removeAllDetails
-	} from '$lib/utils';
+	import { copyToClipboard as _copyToClipboard } from '$lib/utils/clipboard';
+	import { approximateToHumanReadable, formatMessageTimestamp, formatMessageTimestampFull } from '$lib/utils/dateTime';
+	import { sanitizeResponseContent, removeDetails, removeAllDetails } from '$lib/utils/markdown';
 	import { WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';
 	import { resolveLocalizedModelName } from '$lib/utils/localizedContent';
 	import { formatModelNameWithProvider } from '$lib/utils/providerTag';

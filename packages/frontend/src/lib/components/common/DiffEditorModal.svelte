@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '$lib/utils/codemirror';
 	import { getContext } from 'svelte';
-	import { copyToClipboard } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { basicSetup, EditorView } from 'codemirror';
 	import { Compartment, EditorState, type Text } from '@codemirror/state';
 	import { keymap, type ViewUpdate } from '@codemirror/view';

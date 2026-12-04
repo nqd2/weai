@@ -6,7 +6,7 @@
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import { toast } from 'svelte-sonner';
 	import { importSkillBundles, skillError } from '$lib/apis/skills';
-	import { formatFileSize } from '$lib/utils';
+	import { formatFileSize } from '$lib/utils/string';
 
 	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 	export let show = false;

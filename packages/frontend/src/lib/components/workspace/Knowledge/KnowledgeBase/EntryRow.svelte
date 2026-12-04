@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getContext, tick } from 'svelte';
-	import { formatFileSize } from '$lib/utils';
+	import { formatFileSize } from '$lib/utils/string';
 	import FileTypeIcon from '$lib/components/chat/FileNav/FileTypeIcon.svelte';
 	import Icon from '$lib/components/chat/FileNav/Icon.svelte';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';

@@ -21,7 +21,7 @@
 	} from '$lib/apis/knowledge';
 
 	import { goto } from '$app/navigation';
-	import { capitalizeFirstLetter } from '$lib/utils';
+	import { capitalizeFirstLetter } from '$lib/utils/string';
 
 	import DeleteConfirmDialog from '../common/ConfirmDialog.svelte';
 	import ItemMenu from './Knowledge/ItemMenu.svelte';

@@ -38,8 +38,8 @@
 	import SplitPanel from '../icons/SplitPanel.svelte';
 	import Sparkles from '$lib/components/layout/Sidebar/icons/Sparkles.svelte';
 	import { isTemporaryChatId } from '$lib/utils/chatId';
-	import { createMessagesList } from '$lib/utils';
-	import { generateTitle } from '$lib/apis';
+	import { createMessagesList } from '$lib/utils/history';
+	import { generateTitle } from '$lib/apis/generators';
 	import { updateChatById } from '$lib/apis/chats';
 	import { getOutputText } from './Messages/structuredOutput';
 	import { refreshChatList, refreshFolderChatLists } from '$lib/stores/chatList';

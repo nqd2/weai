@@ -19,7 +19,7 @@ import { createLowlight } from 'lowlight';
 import hljs from 'highlight.js';
 import { toast } from 'svelte-sonner';
 
-import { copyToClipboard } from '$lib/utils';
+import { copyToClipboard } from '$lib/utils/clipboard';
 import { AIAutocompletion } from './AutoCompletion.js';
 import Image from './Image/index.js';
 import FileAttachment from './FileAttachment';

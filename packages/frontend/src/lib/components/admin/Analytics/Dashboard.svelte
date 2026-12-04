@@ -24,7 +24,7 @@
 	import SessionExplorer from './SessionExplorer.svelte';
 	import ProfilePreview from '$lib/components/common/ProfilePreview.svelte';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
-	import { formatNumber } from '$lib/utils';
+	import { formatNumber } from '$lib/utils/string';
 
 	const i18n = getContext<any>('i18n');
 

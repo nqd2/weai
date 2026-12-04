@@ -11,7 +11,7 @@
 		getFileById,
 		getFileBlobById
 	} from '$lib/apis/files';
-	import { formatFileSize } from '$lib/utils';
+	import { formatFileSize } from '$lib/utils/string';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Loader from '$lib/components/common/Loader.svelte';

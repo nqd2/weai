@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
 	import { embed, showTabs, showEmbeds } from '$lib/stores';
-	import { isValidHttpUrl } from '$lib/utils';
+	import { isValidHttpUrl } from '$lib/utils/url';
 
 	import CitationModal from './Citations/CitationModal.svelte';
 

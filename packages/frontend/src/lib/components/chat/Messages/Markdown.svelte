@@ -32,7 +32,7 @@
 
 <script>
 	import { onDestroy, setContext } from 'svelte';
-	import { replaceTokens, processResponseContent } from '$lib/utils';
+	import { replaceTokens, processResponseContent } from '$lib/utils/markdown';
 	import { user } from '$lib/stores';
 
 	import MarkdownTokens from './Markdown/MarkdownTokens.svelte';

@@ -12,7 +12,7 @@
 	import { models } from '$lib/stores';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
-	import { formatNumber } from '$lib/utils';
+	import { formatNumber } from '$lib/utils/string';
 
 	import UserSettingSection from './UserSettingSection.svelte';
 	import UserSettingRow from './UserSettingRow.svelte';

@@ -119,21 +119,15 @@
 	} from '$lib/stores';
 	import { refreshChatList, refreshFolderChatLists } from '$lib/stores/chatList';
 	import { documentViewerOpen } from '$lib/stores/documentViewerDock';
-	import {
-		convertMessagesToHistory,
-		copyToClipboard,
-		createMessagesList,
-		getDeepestChildId,
-		sanitizeHistory,
-		getPromptVariables,
-		processDetails,
-		removeAllDetails,
-		getCodeBlockContents,
-		getUsageTokenCount,
-		isRasterImageContentType
-	} from '$lib/utils';
+	import { convertMessagesToHistory, createMessagesList, getDeepestChildId, sanitizeHistory } from '$lib/utils/history';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { getPromptVariables } from '$lib/utils/promptVariables';
+	import { processDetails, removeAllDetails, getCodeBlockContents } from '$lib/utils/markdown';
+	import { getUsageTokenCount } from '$lib/utils/tokens';
+	import { isRasterImageContentType } from '$lib/utils/image';
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
-	import { resumeTemporaryChat, stopTask, stopTasksByChatId, getTaskIdsByChatId, generateMoACompletion } from '$lib/apis';
+	import { resumeTemporaryChat, stopTask, stopTasksByChatId, getTaskIdsByChatId } from '$lib/apis/tasks';
+	import { generateMoACompletion } from '$lib/apis/generators';
 	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
 	import {
 		archiveChatById,

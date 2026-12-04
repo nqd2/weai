@@ -14,7 +14,7 @@
 		deleteUserAPIKeyById
 	} from '$lib/apis/users';
 	import { getUserPlan, saveUserPlan, type Plan, type Tier } from '$lib/apis/model-routing/tiers';
-	import { copyToClipboard } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 
 	import Modal from '$lib/components/common/Modal.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';

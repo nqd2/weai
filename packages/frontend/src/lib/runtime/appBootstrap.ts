@@ -5,7 +5,8 @@ import { toast } from 'svelte-sonner';
 import { goto } from '$app/navigation';
 import { page } from '$app/stores';
 
-import { getBackendConfig, getModels } from '$lib/apis';
+import { getBackendConfig } from '$lib/apis/system';
+import { getModels } from '$lib/apis/models';
 import { getSessionUser, updateUserTimezone, userSignOut } from '$lib/apis/auths';
 import { COMMUNITY_ORIGINS, WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';
 import { changeLanguage, getLanguages, initI18n } from '$lib/i18n';
@@ -23,7 +24,8 @@ import {
 	theme,
 	user
 } from '$lib/stores';
-import { bestMatchingLanguage, getUserTimezone } from '$lib/utils';
+import { bestMatchingLanguage } from '$lib/utils/locale';
+import { getUserTimezone } from '$lib/utils/dateTime';
 import { addOpenAIConnection, removeOpenAIConnection } from '$lib/utils/connections';
 import {
 	applyThemeClasses,

@@ -1,4 +1,4 @@
-import type { ModelControl } from '$lib/apis';
+import type { ModelControl } from '$lib/apis/models';
 
 type LocaleEntry = Record<string, any>;
 type LocalizedMap = Record<string, LocaleEntry>;

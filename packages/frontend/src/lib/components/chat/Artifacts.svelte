@@ -11,7 +11,8 @@
 		showArtifacts,
 		artifactContents
 	} from '$lib/stores';
-	import { copyToClipboard, createMessagesList } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { createMessagesList } from '$lib/utils/history';
 	import { injectCsp } from '$lib/utils/csp';
 
 	import Icon from './FileNav/Icon.svelte';

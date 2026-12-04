@@ -21,7 +21,7 @@
   import { onMount, getContext, tick } from "svelte";
 
   import { deleteModelById } from "$lib/apis/models";
-  import { unloadModel } from "$lib/apis";
+  import { unloadModel } from "$lib/apis/models";
   import {
     downloadProviderModel,
     getErrorMessage,
@@ -41,11 +41,9 @@
     visibleControls,
   } from "$lib/stores";
   import { toast } from "svelte-sonner";
-  import {
-    capitalizeFirstLetter,
-    sanitizeResponseContent,
-    splitStream,
-  } from "$lib/utils";
+  import { capitalizeFirstLetter } from "$lib/utils/string";
+  import { sanitizeResponseContent } from "$lib/utils/markdown";
+  import { splitStream } from "$lib/utils/async";
   import {
     resolveLocalizedModelDescription,
     resolveLocalizedModelName,
@@ -55,7 +53,7 @@
     getProviderTag,
   } from "$lib/utils/providerTag";
   import { isTextGenerationModel } from "$lib/utils/textModels";
-  import { getModels } from "$lib/apis";
+  import { getModels } from "$lib/apis/models";
 
   import ChevronDown from "$lib/components/icons/ChevronDown.svelte";
   import ModelIcon from "$lib/components/common/ModelIcon.svelte";

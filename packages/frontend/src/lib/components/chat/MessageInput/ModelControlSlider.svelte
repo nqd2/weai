@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { createEventDispatcher, getContext } from 'svelte';
-	import type { ModelControl } from '$lib/apis';
+	import type { ModelControl } from '$lib/apis/models';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 
 	const i18n: any = getContext('i18n');

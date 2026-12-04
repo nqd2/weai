@@ -5,7 +5,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { config as appConfig } from '$lib/stores';
-	import { getBackendConfig } from '$lib/apis';
+	import { getBackendConfig } from '$lib/apis/system';
 	import { getSubagentsConfig, setSubagentsConfig } from '$lib/apis/configs';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Switch from '$lib/components/common/Switch.svelte';

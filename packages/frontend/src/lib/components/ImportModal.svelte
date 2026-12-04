@@ -6,7 +6,8 @@
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
-	import { extractFrontmatter, nameToId } from '$lib/utils';
+	import { extractFrontmatter } from '$lib/utils/promptVariables';
+	import { nameToId } from '$lib/utils/string';
 
 	export let show = false;
 

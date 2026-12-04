@@ -4,7 +4,8 @@
 
 	import { getContext, onDestroy, tick } from 'svelte';
 
-	import { formatFileSize, getLineCount, safeLinkUrl } from '$lib/utils';
+	import { formatFileSize, getLineCount } from '$lib/utils/string';
+	import { safeLinkUrl } from '$lib/utils/url';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import { settings } from '$lib/stores';
 	import { getKnowledgeById } from '$lib/apis/knowledge';

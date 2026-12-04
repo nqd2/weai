@@ -29,7 +29,8 @@
 	} from '$lib/apis/knowledge';
 	import { processUrl } from '$lib/apis/retrieval';
 
-	import { blobToFile, copyToClipboard } from '$lib/utils';
+	import { blobToFile } from '$lib/utils/fileExtraction';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { computeFileHash } from '$lib/utils/hash';
 
 	import Spinner from '$lib/components/common/Spinner.svelte';

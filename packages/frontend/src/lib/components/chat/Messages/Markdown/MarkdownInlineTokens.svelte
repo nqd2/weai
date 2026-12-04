@@ -21,7 +21,9 @@
 
 	import { WEAI_BASE_URL } from '$lib/constants';
 	import { skills } from '$lib/stores';
-	import { copyToClipboard, safeLinkUrl, unescapeHtml } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { safeLinkUrl } from '$lib/utils/url';
+	import { unescapeHtml } from '$lib/utils/markdown';
 
 	import Image from '$lib/components/common/Image.svelte';
 	import KatexRenderer from './KatexRenderer.svelte';

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WEAI_BASE_URL } from '$lib/constants';
 import { generateOpenAIChatCompletion } from '$lib/apis/openai';
-import { getTaskIdsByChatId, resumeTemporaryChat } from '$lib/apis';
+import { getTaskIdsByChatId, resumeTemporaryChat } from '$lib/apis/tasks';
 
 afterEach(() => vi.unstubAllGlobals());
 

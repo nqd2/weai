@@ -1,4 +1,4 @@
-import { resolveDefaultModelIds } from '$lib/utils';
+import { resolveDefaultModelIds } from '$lib/utils/modelSelection';
 
 export interface PendingOAuthTool {
 	id: string;

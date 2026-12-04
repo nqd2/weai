@@ -15,7 +15,7 @@
 		toggleChatPinnedStatusById
 	} from '$lib/apis/chats';
 	import { chats, folders, settings, theme, user, visibleControls } from '$lib/stores';
-	import { createMessagesList } from '$lib/utils';
+	import { createMessagesList } from '$lib/utils/history';
 	import { getOutputText } from '$lib/components/chat/Messages/structuredOutput';
 	import ArchiveBoxIcon from '$lib/components/icons/ArchiveBox.svelte';
 	import CopyIcon from './icons/Copy.svelte';
