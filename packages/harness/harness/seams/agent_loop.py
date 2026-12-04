@@ -4,10 +4,22 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from harness.kernel.service import ServiceKey
 from harness.seams.types import ChatMessage, EventPage, RunBinding, RunStatus, TurnEvent
+
+if TYPE_CHECKING:
+    from harness.kernel.context import Context
+
+
+@dataclass(frozen=True, slots=True)
+class ChildLoopOptions:
+    """Per-child limits and model selection. An explicit model overrides the parent's default."""
+
+    max_steps: int
+    model: str | None
+    fallback_model: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +39,10 @@ class StartRunRequest:
 @runtime_checkable
 class AgentLoopService(Protocol):
     """Concrete agent loop contract exposed to transports and subagent orchestrators."""
+
+    def create_child_loop(self, ctx: Context, options: ChildLoopOptions) -> AgentLoopService:
+        """Create an isolated loop using the child's capabilities and bind its cleanup to the child scope."""
+        ...
 
     async def start(self, request: StartRunRequest) -> RunStatus:
         """Start a run idempotently or return the existing run matching ``idempotency_key``."""

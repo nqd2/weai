@@ -290,3 +290,27 @@ async def test_mcp_reload_rollback_credentials_rate_limit_timeout_and_owner_isol
         )
 
     await ctx.dispose()
+
+
+async def test_transport_enter_and_exit_run_in_same_session_owner_task(app_ctx: Context) -> None:
+    owners: list[asyncio.Task[Any] | None] = []
+
+    @asynccontextmanager
+    async def transport(cfg: McpServerConfig, creds: Mapping[str, str]) -> AsyncIterator[_FakeMcpSession]:
+        owners.append(asyncio.current_task())
+        try:
+            yield _FakeMcpSession([])
+        finally:
+            owners.append(asyncio.current_task())
+
+    await app_ctx.plugin(
+        McpBridgePlugin(),
+        {
+            'servers': [{'server_id': 'local', 'name': 'Local', 'transport': 'stdio', 'endpoint_or_command': 'mock'}],
+            'transport_factory': transport,
+        },
+    )
+    assert await app_ctx.get(MCP_SERVICE).unmount_server('local')
+    assert len(owners) == 2
+    assert owners[0] is owners[1]
+    assert owners[0] is not asyncio.current_task()

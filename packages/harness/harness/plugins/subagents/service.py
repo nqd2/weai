@@ -2,16 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from harness.plugins.agent_loop.config import AgentLoopConfig
-from harness.plugins.agent_loop.runtime import AgentLoopRuntime
 from harness.plugins.models import count_content_tokens
 from harness.plugins.subagents.config import SubagentBudgetError, SubagentDepthError, SubagentsConfig
 from harness.plugins.subagents.tool_filter import _MUTATING_MEMORY_TOOLS, _FilteredToolService
-from harness.seams.agent_loop import AGENT_LOOP_SERVICE, AgentLoopService, StartRunRequest
+from harness.seams.agent_loop import AGENT_LOOP_SERVICE, AgentLoopService, ChildLoopOptions, StartRunRequest
 from harness.seams.model import MODEL_SERVICE
 from harness.seams.storage import STORAGE_SERVICE, StorageService
 from harness.seams.subagents import SubagentHandle, SubagentResult, SubagentService, SubagentSpec
@@ -86,9 +84,15 @@ def _compute_usage_tokens(usage: Any, checkpoint: Any) -> int:
 class DefaultSubagentService:
     """SubagentService implementing SessionContext isolation, depth/concurrency/budget limits, and wakeup."""
 
-    def __init__(self, ctx: Context, config: SubagentsConfig) -> None:
+    def __init__(
+        self,
+        ctx: Context,
+        config: SubagentsConfig,
+        default_child_loop: Callable[[Context, ChildLoopOptions], AgentLoopService],
+    ) -> None:
         self._ctx = ctx
         self._config = config
+        self._default_child_loop = default_child_loop
         self._semaphore = asyncio.Semaphore(config.max_concurrent)
         self._records: dict[str, _SubagentRecord] = {}
         self._run_depths: dict[str, int] = {}
@@ -126,32 +130,27 @@ class DefaultSubagentService:
             child_ctx.provide(TOOL_SERVICE, _FilteredToolService(parent_tools, stripped))
         return child_ctx, owner_scope_ctx
 
-    def _resolve_child_loop(
-        self,
-        child_ctx: Context,
-        spec: SubagentSpec,
-        step_budget: int,
-    ) -> AgentLoopService:
+    async def _create_child_loop(
+        self, owner_id: str, session_id: str, spec: SubagentSpec,
+    ) -> tuple[Context, Context | None, AgentLoopService]:
+        options = ChildLoopOptions(
+            max_steps=int(spec.metadata.get('max_steps', self._config.default_step_budget)),
+            model=spec.model,
+            fallback_model=self._config.default_model,
+        )
         parent_loop = self._ctx.try_get(AGENT_LOOP_SERVICE)
-        model_service = child_ctx.try_get(MODEL_SERVICE)
-        storage = child_ctx.try_get(STORAGE_SERVICE)
-        if model_service is not None and storage is not None and (
-            parent_loop is None or isinstance(parent_loop, AgentLoopRuntime)
-        ):
-            base_cfg = parent_loop._config if isinstance(parent_loop, AgentLoopRuntime) else AgentLoopConfig()
-            cfg = AgentLoopConfig(
-                max_steps=step_budget,
-                lease_ttl_seconds=base_cfg.lease_ttl_seconds,
-                heartbeat_interval_s=base_cfg.heartbeat_interval_s,
-                default_model=spec.model or base_cfg.default_model or self._config.default_model,
-                default_tool_output_budget_chars=base_cfg.default_tool_output_budget_chars,
-                engine_type=base_cfg.engine_type,
-                engine_version=base_cfg.engine_version,
-            )
-            return AgentLoopRuntime(child_ctx, cfg)
         if parent_loop is not None:
-            return parent_loop
-        raise RuntimeError('Neither MODEL_SERVICE+STORAGE_SERVICE nor AGENT_LOOP_SERVICE is mounted')
+            factory = parent_loop.create_child_loop
+        elif self._ctx.try_get(MODEL_SERVICE) is not None and self._ctx.try_get(STORAGE_SERVICE) is not None:
+            factory = self._default_child_loop
+        else:
+            raise RuntimeError('Neither MODEL_SERVICE+STORAGE_SERVICE nor AGENT_LOOP_SERVICE is mounted')
+        child_ctx, owner_ctx = self._create_child_contexts(owner_id, session_id, self._stripped_names(spec))
+        try:
+            return child_ctx, owner_ctx, factory(child_ctx, options)
+        except BaseException:
+            await (owner_ctx or child_ctx).dispose()
+            raise
 
     async def spawn(
         self,
@@ -172,12 +171,8 @@ class DefaultSubagentService:
 
         subagent_run_id = f'sub-{uuid.uuid4().hex[:12]}'
         child_session_id = f'{parent_session_id}:sub:{subagent_run_id}'
-        stripped = self._stripped_names(spec)
-        child_ctx, owner_scope_ctx = self._create_child_contexts(owner_id, child_session_id, stripped)
-
-        step_budget = int(spec.metadata.get('max_steps', self._config.default_step_budget))
         token_budget = int(spec.metadata.get('max_tokens', self._config.default_token_budget))
-        child_loop = self._resolve_child_loop(child_ctx, spec, step_budget)
+        child_ctx, owner_scope_ctx, child_loop = await self._create_child_loop(owner_id, child_session_id, spec)
 
         messages = _build_initial_messages(spec)
         record = _SubagentRecord(
@@ -414,12 +409,9 @@ class DefaultSubagentService:
         if record.task is not None and not record.task.done():
             await record.task
         if record.child_ctx is None or record.child_ctx.scope.disposed:
-            stripped = self._stripped_names(record.spec)
-            record.child_ctx, record.owner_scope_ctx = self._create_child_contexts(
-                owner_id, record.session_id, stripped
+            record.child_ctx, record.owner_scope_ctx, record.child_loop = await self._create_child_loop(
+                owner_id, record.session_id, record.spec,
             )
-            step_budget = int(record.spec.metadata.get('max_steps', self._config.default_step_budget))
-            record.child_loop = self._resolve_child_loop(record.child_ctx, record.spec, step_budget)
 
         follow_run_id = f'sub-{uuid.uuid4().hex[:12]}'
         record.history.append(ChatMessage(role='user', content=message))
@@ -518,4 +510,4 @@ class DefaultSubagentService:
             await self._dispose_record_contexts(rec)
 
 
-assert isinstance(DefaultSubagentService(None, SubagentsConfig()), SubagentService)  # type: ignore[arg-type]
+assert issubclass(DefaultSubagentService, SubagentService)

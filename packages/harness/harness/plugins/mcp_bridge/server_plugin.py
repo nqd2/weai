@@ -199,7 +199,9 @@ class _McpServerPlugin:
         timeout_s: float,
     ) -> Any:
         transport_cm = await build_transport(self._bridge._config, stack, cfg, creds, timeout_s)
-        opened = await asyncio.wait_for(stack.enter_async_context(transport_cm), timeout=timeout_s)
+        # Anyio transports must enter and exit their cancel scopes in this owner task.
+        async with asyncio.timeout(timeout_s):
+            opened = await stack.enter_async_context(transport_cm)
 
         if hasattr(opened, 'list_tools') and hasattr(opened, 'call_tool'):
             if hasattr(opened, 'initialize'):

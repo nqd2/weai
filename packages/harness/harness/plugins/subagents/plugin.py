@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from harness.plugins.agent_loop.runtime import create_scoped_child_loop
 from harness.plugins.subagents.config import SubagentsConfig, _resolve_config
 from harness.plugins.subagents.service import DefaultSubagentService
 from harness.plugins.subagents.tools import _build_subagent_tool_specs
@@ -24,7 +25,7 @@ class SubagentsPlugin:
     async def apply(self, ctx: Context, config: Any = None) -> None:
         """Mount DefaultSubagentService, abort/wakeup listeners, and subagent tools."""
         resolved = _resolve_config(config)
-        service = DefaultSubagentService(ctx, resolved)
+        service = DefaultSubagentService(ctx, resolved, create_scoped_child_loop)
         ctx.scope.effect(service.dispose)
         ctx.provide(SUBAGENT_SERVICE, service)
 

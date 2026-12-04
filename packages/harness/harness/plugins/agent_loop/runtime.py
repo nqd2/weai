@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from harness.plugins.agent_loop.codec import (
@@ -23,7 +24,7 @@ from harness.plugins.agent_loop.config import (
 from harness.plugins.agent_loop.model_step import run_model_step
 from harness.plugins.agent_loop.stream_hub import StreamHub
 from harness.plugins.agent_loop.tool_runner import ToolStepRunner
-from harness.seams.agent_loop import AgentLoopService, StartRunRequest
+from harness.seams.agent_loop import AgentLoopService, ChildLoopOptions, StartRunRequest
 from harness.seams.model import ModelUsage
 from harness.seams.skills import SKILL_SERVICE
 from harness.seams.storage import STORAGE_SERVICE, StorageService
@@ -46,6 +47,20 @@ if TYPE_CHECKING:
     from harness.kernel.context import Context
 
 
+def create_scoped_child_loop(
+    ctx: Context, options: ChildLoopOptions, *, config: AgentLoopConfig = AgentLoopConfig()
+) -> AgentLoopService:
+    """Create a child with inherited engine settings and a scope-bound lifecycle."""
+    child_config = replace(
+        config,
+        max_steps=options.max_steps,
+        default_model=options.model or config.default_model or options.fallback_model,
+    )
+    child = AgentLoopRuntime(ctx, child_config)
+    ctx.scope.effect(child.dispose)
+    return child
+
+
 class AgentLoopRuntime(AgentLoopService):
     """Concrete AgentLoopService orchestrating durable runs, hooks, leases, and replay."""
 
@@ -63,6 +78,9 @@ class AgentLoopRuntime(AgentLoopService):
             check_cancelled=self._check_cancelled,
             finalize_cancelled=self._finalize_cancelled,
         )
+
+    def create_child_loop(self, ctx: Context, options: ChildLoopOptions) -> AgentLoopService:
+        return create_scoped_child_loop(ctx, options, config=self._config)
 
     def _storage(self) -> StorageService:
         return self._ctx.get(STORAGE_SERVICE)
