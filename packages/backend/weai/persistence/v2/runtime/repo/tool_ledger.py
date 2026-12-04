@@ -16,7 +16,7 @@ from weai.persistence.v2.models.runtime import (
     WeAIToolInvocation,
 )
 
-from .common import _same_json_value, canonical_parameters_hash, to_uuid
+from .common import _same_json_value, begin_run_write, canonical_parameters_hash, to_uuid
 
 
 class V2ToolLedgerRepoMixin:
@@ -52,85 +52,85 @@ class V2ToolLedgerRepoMixin:
         idem_key = idempotency_key or f"{r_uuid}:{call_id}"
         param_hash = canonical_parameters_hash(arguments)
 
-        async with self._lock_for_run(r_uuid):
-            async with self._session_factory() as db:
-                run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
-                if run is None:
-                    raise HTTPException(status_code=404, detail="Agent run not found.")
-                await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
+        async with self._session_factory() as db:
+            await begin_run_write(db)
+            run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
+            if run is None:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
+            await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
 
-                stmt_existing = select(WeAIToolInvocation).where(
-                    WeAIToolInvocation.run_id == r_uuid,
-                    (WeAIToolInvocation.call_id == call_id) | (WeAIToolInvocation.idempotency_key == idem_key),
-                ).with_for_update()
-                existing = await db.scalar(stmt_existing)
+            stmt_existing = select(WeAIToolInvocation).where(
+                WeAIToolInvocation.run_id == r_uuid,
+                (WeAIToolInvocation.call_id == call_id) | (WeAIToolInvocation.idempotency_key == idem_key),
+            ).with_for_update()
+            existing = await db.scalar(stmt_existing)
 
-                stored_args = {
-                    "arguments": arguments,
-                    "_meta": {"retry_safe": bool(retry_safe)},
-                }
+            stored_args = {
+                "arguments": arguments,
+                "_meta": {"retry_safe": bool(retry_safe)},
+            }
 
-                if existing is not None:
-                    existing_args = (existing.arguments_json or {}).get("arguments", existing.arguments_json)
-                    if existing.tool_name != tool_name or not _same_json_value(existing_args, arguments):
-                        raise HTTPException(
-                            status_code=409,
-                            detail={
-                                "code": "tool_idempotency_conflict",
-                                "message": "Tool call_id or idempotency_key reused with different tool or arguments.",
-                            },
-                        )
-                    if existing.quarantined or existing.status == "unknown":
-                        raise HTTPException(
-                            status_code=409,
-                            detail={
-                                "code": "EXTERNAL_OUTCOME_UNKNOWN",
-                                "message": "Tool invocation outcome is unknown and quarantined for reconciliation.",
-                            },
-                        )
-                    if existing.status in ("completed", "succeeded", "running"):
-                        return existing, False
-                    if existing.status == "pending" and retry_safe:
-                        existing.status = "running"
-                        await db.commit()
-                        return existing, True
+            if existing is not None:
+                existing_args = (existing.arguments_json or {}).get("arguments", existing.arguments_json)
+                if existing.tool_name != tool_name or not _same_json_value(existing_args, arguments):
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "tool_idempotency_conflict",
+                            "message": "Tool call_id or idempotency_key reused with different tool or arguments.",
+                        },
+                    )
+                if existing.quarantined or existing.status == "unknown":
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "EXTERNAL_OUTCOME_UNKNOWN",
+                            "message": "Tool invocation outcome is unknown and quarantined for reconciliation.",
+                        },
+                    )
+                if existing.status in ("completed", "succeeded", "running"):
                     return existing, False
+                if existing.status == "pending" and retry_safe:
+                    existing.status = "running"
+                    await db.commit()
+                    return existing, True
+                return existing, False
 
-                now = utcnow()
-                invocation = WeAIToolInvocation(
-                    id=uuid.uuid4(),
-                    run_id=r_uuid,
-                    call_id=str(call_id),
-                    tool_name=str(tool_name),
-                    idempotency_key=str(idem_key),
-                    parameters_hash=param_hash,
-                    arguments_json=stored_args,
-                    status="running",
-                    quarantined=False,
-                    quarantine_reason=None,
-                    result_excerpt=None,
-                    artifact_id=None,
-                    created_at=now,
-                )
-                seq = int(run.next_event_sequence)
-                run.next_event_sequence = seq + 1
-                ev = WeAIRunEvent(
-                    id=uuid.uuid4(),
-                    run_id=r_uuid,
-                    sequence=seq,
-                    event_type="tool.started",
-                    payload_json={
-                        "call_id": call_id,
-                        "tool_name": tool_name,
-                        "idempotency_key": idem_key,
-                        "retry_safe": bool(retry_safe),
-                    },
-                    created_at=now,
-                )
-                db.add(invocation)
-                db.add(ev)
-                await db.commit()
-                return invocation, True
+            now = utcnow()
+            invocation = WeAIToolInvocation(
+                id=uuid.uuid4(),
+                run_id=r_uuid,
+                call_id=str(call_id),
+                tool_name=str(tool_name),
+                idempotency_key=str(idem_key),
+                parameters_hash=param_hash,
+                arguments_json=stored_args,
+                status="running",
+                quarantined=False,
+                quarantine_reason=None,
+                result_excerpt=None,
+                artifact_id=None,
+                created_at=now,
+            )
+            seq = int(run.next_event_sequence)
+            run.next_event_sequence = seq + 1
+            ev = WeAIRunEvent(
+                id=uuid.uuid4(),
+                run_id=r_uuid,
+                sequence=seq,
+                event_type="tool.started",
+                payload_json={
+                    "call_id": call_id,
+                    "tool_name": tool_name,
+                    "idempotency_key": idem_key,
+                    "retry_safe": bool(retry_safe),
+                },
+                created_at=now,
+            )
+            db.add(invocation)
+            db.add(ev)
+            await db.commit()
+            return invocation, True
 
     async def complete_tool_call(
         self,
@@ -144,49 +144,49 @@ class V2ToolLedgerRepoMixin:
     ) -> WeAIToolInvocation:
         """Marks a tool invocation completed and appends tool.completed event."""
         r_uuid = to_uuid(run_id, "run")
-        async with self._lock_for_run(r_uuid):
-            async with self._session_factory() as db:
-                run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
-                if run is None:
-                    raise HTTPException(status_code=404, detail="Agent run not found.")
-                await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
+        async with self._session_factory() as db:
+            await begin_run_write(db)
+            run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
+            if run is None:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
+            await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
 
-                inv = await db.scalar(
-                    select(WeAIToolInvocation)
-                    .where(WeAIToolInvocation.run_id == r_uuid, WeAIToolInvocation.call_id == call_id)
-                    .with_for_update()
-                )
-                if inv is None:
-                    raise HTTPException(status_code=404, detail="Tool invocation not found.")
+            inv = await db.scalar(
+                select(WeAIToolInvocation)
+                .where(WeAIToolInvocation.run_id == r_uuid, WeAIToolInvocation.call_id == call_id)
+                .with_for_update()
+            )
+            if inv is None:
+                raise HTTPException(status_code=404, detail="Tool invocation not found.")
 
-                now = utcnow()
-                excerpt = (
-                    result_data
-                    if isinstance(result_data, str)
-                    else json.dumps(result_data, ensure_ascii=False, default=str)
-                )
-                inv.status = "completed"
-                inv.result_excerpt = excerpt[:8192]
-                inv.artifact_id = to_uuid(artifact_id, "artifact") if artifact_id else None
-                inv.completed_at = now
+            now = utcnow()
+            excerpt = (
+                result_data
+                if isinstance(result_data, str)
+                else json.dumps(result_data, ensure_ascii=False, default=str)
+            )
+            inv.status = "completed"
+            inv.result_excerpt = excerpt[:8192]
+            inv.artifact_id = to_uuid(artifact_id, "artifact") if artifact_id else None
+            inv.completed_at = now
 
-                seq = int(run.next_event_sequence)
-                run.next_event_sequence = seq + 1
-                ev = WeAIRunEvent(
-                    id=uuid.uuid4(),
-                    run_id=r_uuid,
-                    sequence=seq,
-                    event_type="tool.completed",
-                    payload_json={
-                        "call_id": call_id,
-                        "tool_name": inv.tool_name,
-                        "artifact_id": str(inv.artifact_id) if inv.artifact_id else None,
-                    },
-                    created_at=now,
-                )
-                db.add(ev)
-                await db.commit()
-                return inv
+            seq = int(run.next_event_sequence)
+            run.next_event_sequence = seq + 1
+            ev = WeAIRunEvent(
+                id=uuid.uuid4(),
+                run_id=r_uuid,
+                sequence=seq,
+                event_type="tool.completed",
+                payload_json={
+                    "call_id": call_id,
+                    "tool_name": inv.tool_name,
+                    "artifact_id": str(inv.artifact_id) if inv.artifact_id else None,
+                },
+                created_at=now,
+            )
+            db.add(ev)
+            await db.commit()
+            return inv
 
     async def fail_tool_call(
         self,
@@ -204,73 +204,73 @@ class V2ToolLedgerRepoMixin:
         r_uuid = to_uuid(run_id, "run")
         err_dict = {"message": error} if isinstance(error, str) else dict(error or {})
 
-        async with self._lock_for_run(r_uuid):
-            async with self._session_factory() as db:
-                run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
-                if run is None:
-                    raise HTTPException(status_code=404, detail="Agent run not found.")
-                await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
+        async with self._session_factory() as db:
+            await begin_run_write(db)
+            run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
+            if run is None:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
+            await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
 
-                inv = await db.scalar(
-                    select(WeAIToolInvocation)
-                    .where(WeAIToolInvocation.run_id == r_uuid, WeAIToolInvocation.call_id == call_id)
-                    .with_for_update()
-                )
-                if inv is None:
-                    raise HTTPException(status_code=404, detail="Tool invocation not found.")
+            inv = await db.scalar(
+                select(WeAIToolInvocation)
+                .where(WeAIToolInvocation.run_id == r_uuid, WeAIToolInvocation.call_id == call_id)
+                .with_for_update()
+            )
+            if inv is None:
+                raise HTTPException(status_code=404, detail="Tool invocation not found.")
 
-                now = utcnow()
-                seq = int(run.next_event_sequence)
-                run.next_event_sequence = seq + 1
+            now = utcnow()
+            seq = int(run.next_event_sequence)
+            run.next_event_sequence = seq + 1
 
-                if uncertain:
-                    inv.status = "unknown"
-                    inv.quarantined = True
-                    inv.quarantine_reason = str(err_dict.get("message") or "Ambiguous external side-effect outcome")
-                    run.status = "paused"
-                    run.error_json = {
-                        "code": "EXTERNAL_OUTCOME_UNKNOWN",
+            if uncertain:
+                inv.status = "unknown"
+                inv.quarantined = True
+                inv.quarantine_reason = str(err_dict.get("message") or "Ambiguous external side-effect outcome")
+                run.status = "paused"
+                run.error_json = {
+                    "code": "EXTERNAL_OUTCOME_UNKNOWN",
+                    "call_id": call_id,
+                    "tool_name": inv.tool_name,
+                    **err_dict,
+                }
+                lease = await db.get(WeAIExecutionLease, r_uuid)
+                if lease is not None:
+                    lease.expires_at = now
+                ev = WeAIRunEvent(
+                    id=uuid.uuid4(),
+                    run_id=r_uuid,
+                    sequence=seq,
+                    event_type="tool.outcome_unknown",
+                    payload_json={
                         "call_id": call_id,
                         "tool_name": inv.tool_name,
-                        **err_dict,
-                    }
-                    lease = await db.get(WeAIExecutionLease, r_uuid)
-                    if lease is not None:
-                        lease.expires_at = now
-                    ev = WeAIRunEvent(
-                        id=uuid.uuid4(),
-                        run_id=r_uuid,
-                        sequence=seq,
-                        event_type="tool.outcome_unknown",
-                        payload_json={
-                            "call_id": call_id,
-                            "tool_name": inv.tool_name,
-                            "quarantined": True,
-                            "error": err_dict,
-                        },
-                        created_at=now,
-                    )
-                else:
-                    inv.status = "failed"
-                    inv.completed_at = now
-                    inv.result_excerpt = json.dumps(err_dict, ensure_ascii=False)
-                    ev = WeAIRunEvent(
-                        id=uuid.uuid4(),
-                        run_id=r_uuid,
-                        sequence=seq,
-                        event_type="tool.failed",
-                        payload_json={
-                            "call_id": call_id,
-                            "tool_name": inv.tool_name,
-                            "error": err_dict,
-                        },
-                        created_at=now,
-                    )
+                        "quarantined": True,
+                        "error": err_dict,
+                    },
+                    created_at=now,
+                )
+            else:
+                inv.status = "failed"
+                inv.completed_at = now
+                inv.result_excerpt = json.dumps(err_dict, ensure_ascii=False)
+                ev = WeAIRunEvent(
+                    id=uuid.uuid4(),
+                    run_id=r_uuid,
+                    sequence=seq,
+                    event_type="tool.failed",
+                    payload_json={
+                        "call_id": call_id,
+                        "tool_name": inv.tool_name,
+                        "error": err_dict,
+                    },
+                    created_at=now,
+                )
 
-                run.updated_at = now
-                db.add(ev)
-                await db.commit()
-                return inv
+            run.updated_at = now
+            db.add(ev)
+            await db.commit()
+            return inv
 
     async def reconcile_tool_invocation(
         self,
@@ -287,58 +287,58 @@ class V2ToolLedgerRepoMixin:
             raise ValueError(f"Invalid reconciliation decision: {decision}")
 
         r_uuid = to_uuid(run_id, "run")
-        async with self._lock_for_run(r_uuid):
-            async with self._session_factory() as db:
-                run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
-                if run is None:
-                    raise HTTPException(status_code=404, detail="Agent run not found.")
+        async with self._session_factory() as db:
+            await begin_run_write(db)
+            run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
+            if run is None:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
 
-                inv = await db.scalar(
-                    select(WeAIToolInvocation)
-                    .where(WeAIToolInvocation.run_id == r_uuid, WeAIToolInvocation.call_id == call_id)
-                    .with_for_update()
+            inv = await db.scalar(
+                select(WeAIToolInvocation)
+                .where(WeAIToolInvocation.run_id == r_uuid, WeAIToolInvocation.call_id == call_id)
+                .with_for_update()
+            )
+            if inv is None:
+                raise HTTPException(status_code=404, detail="Tool invocation not found.")
+
+            now = utcnow()
+            inv.status = "completed" if decision in ("completed", "succeeded") else decision
+            inv.quarantined = False
+            inv.quarantine_reason = f"Reconciled as {decision} by {reconciled_by}: {notes or ''}".strip()
+            if result_excerpt is not None:
+                inv.result_excerpt = result_excerpt
+            inv.completed_at = now
+
+            remaining = await db.scalar(
+                select(func.count())
+                .select_from(WeAIToolInvocation)
+                .where(
+                    WeAIToolInvocation.run_id == r_uuid,
+                    WeAIToolInvocation.id != inv.id,
+                    (WeAIToolInvocation.quarantined.is_(True)) | (WeAIToolInvocation.status == "unknown"),
                 )
-                if inv is None:
-                    raise HTTPException(status_code=404, detail="Tool invocation not found.")
+            )
+            if not remaining and run.status == "paused":
+                run.status = "interrupted"
+                run.error_json = None
 
-                now = utcnow()
-                inv.status = "completed" if decision in ("completed", "succeeded") else decision
-                inv.quarantined = False
-                inv.quarantine_reason = f"Reconciled as {decision} by {reconciled_by}: {notes or ''}".strip()
-                if result_excerpt is not None:
-                    inv.result_excerpt = result_excerpt
-                inv.completed_at = now
-
-                remaining = await db.scalar(
-                    select(func.count())
-                    .select_from(WeAIToolInvocation)
-                    .where(
-                        WeAIToolInvocation.run_id == r_uuid,
-                        WeAIToolInvocation.id != inv.id,
-                        (WeAIToolInvocation.quarantined.is_(True)) | (WeAIToolInvocation.status == "unknown"),
-                    )
-                )
-                if not remaining and run.status == "paused":
-                    run.status = "interrupted"
-                    run.error_json = None
-
-                seq = int(run.next_event_sequence)
-                run.next_event_sequence = seq + 1
-                ev = WeAIRunEvent(
-                    id=uuid.uuid4(),
-                    run_id=r_uuid,
-                    sequence=seq,
-                    event_type="tool.reconciled",
-                    payload_json={
-                        "call_id": call_id,
-                        "tool_name": inv.tool_name,
-                        "decision": decision,
-                        "reconciled_by": reconciled_by,
-                        "notes": notes,
-                    },
-                    created_at=now,
-                )
-                run.updated_at = now
-                db.add(ev)
-                await db.commit()
-                return inv
+            seq = int(run.next_event_sequence)
+            run.next_event_sequence = seq + 1
+            ev = WeAIRunEvent(
+                id=uuid.uuid4(),
+                run_id=r_uuid,
+                sequence=seq,
+                event_type="tool.reconciled",
+                payload_json={
+                    "call_id": call_id,
+                    "tool_name": inv.tool_name,
+                    "decision": decision,
+                    "reconciled_by": reconciled_by,
+                    "notes": notes,
+                },
+                created_at=now,
+            )
+            run.updated_at = now
+            db.add(ev)
+            await db.commit()
+            return inv

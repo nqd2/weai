@@ -15,7 +15,7 @@ from weai.persistence.v2.models.runtime import (
     WeAIRunBinding,
 )
 
-from .common import V2_ENGINE_TYPE, V2_ENGINE_VERSION, to_uuid
+from .common import V2_ENGINE_TYPE, V2_ENGINE_VERSION, begin_run_write, to_uuid
 
 
 class V2CheckpointRepoMixin:
@@ -32,40 +32,40 @@ class V2CheckpointRepoMixin:
     ) -> WeAICheckpoint:
         """Saves a monotonically versioned V2 checkpoint in ar_checkpoints."""
         r_uuid = to_uuid(run_id, "run")
-        async with self._lock_for_run(r_uuid):
-            async with self._session_factory() as db:
-                run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
-                if run is None:
-                    raise HTTPException(status_code=404, detail="Agent run not found.")
-                await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
-                binding = await db.get(WeAIRunBinding, r_uuid)
+        async with self._session_factory() as db:
+            await begin_run_write(db)
+            run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
+            if run is None:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
+            await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
+            binding = await db.get(WeAIRunBinding, r_uuid)
 
-                max_ver = await db.scalar(
-                    select(func.max(WeAICheckpoint.version)).where(WeAICheckpoint.run_id == r_uuid)
-                )
-                next_ver = int(max_ver or 0) + 1
+            max_ver = await db.scalar(
+                select(func.max(WeAICheckpoint.version)).where(WeAICheckpoint.run_id == r_uuid)
+            )
+            next_ver = int(max_ver or 0) + 1
 
-                enriched_state = {
-                    "schema_version": 2,
-                    "engine_type": binding.engine_type if binding else V2_ENGINE_TYPE,
-                    "engine_version": binding.engine_version if binding else V2_ENGINE_VERSION,
-                    "run_id": str(r_uuid),
-                    "conversation_id": str(run.conversation_id),
-                    "tool_snapshot_hash": binding.tool_snapshot_hash if binding else None,
-                    "skill_snapshot_hash": binding.skill_snapshot_hash if binding else None,
-                    **dict(state_graph or {}),
-                }
-                cp = WeAICheckpoint(
-                    id=uuid.uuid4(),
-                    run_id=r_uuid,
-                    version=next_ver,
-                    state_graph_json=enriched_state,
-                    memory_frame_json=dict(memory_frame or {}),
-                    created_at=utcnow(),
-                )
-                db.add(cp)
-                await db.commit()
-                return cp
+            enriched_state = {
+                "schema_version": 2,
+                "engine_type": binding.engine_type if binding else V2_ENGINE_TYPE,
+                "engine_version": binding.engine_version if binding else V2_ENGINE_VERSION,
+                "run_id": str(r_uuid),
+                "conversation_id": str(run.conversation_id),
+                "tool_snapshot_hash": binding.tool_snapshot_hash if binding else None,
+                "skill_snapshot_hash": binding.skill_snapshot_hash if binding else None,
+                **dict(state_graph or {}),
+            }
+            cp = WeAICheckpoint(
+                id=uuid.uuid4(),
+                run_id=r_uuid,
+                version=next_ver,
+                state_graph_json=enriched_state,
+                memory_frame_json=dict(memory_frame or {}),
+                created_at=utcnow(),
+            )
+            db.add(cp)
+            await db.commit()
+            return cp
 
     async def latest_checkpoint(self, run_id: str | uuid.UUID) -> WeAICheckpoint | None:
         r_uuid = to_uuid(run_id, "run")

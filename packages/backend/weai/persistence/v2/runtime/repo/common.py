@@ -9,9 +9,22 @@ import uuid
 from typing import Any
 
 from fastapi import HTTPException
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 V2_ENGINE_TYPE = "weai.agent_runtime"
 V2_ENGINE_VERSION = "v2"
+
+
+async def begin_run_write(db: AsyncSession) -> None:
+    """Serialize SQLite writers before reading; PostgreSQL uses row-level FOR UPDATE.
+
+    Call before any query in a fresh session. SQLite ignores FOR UPDATE, so an
+    immediate transaction must acquire its database write lock before state is
+    read. The caller commits state and events together or rolls back on exit.
+    """
+    if db.get_bind().dialect.name == "sqlite":
+        await db.execute(text("BEGIN IMMEDIATE"))
 
 
 class FencingTokenMismatchError(HTTPException):

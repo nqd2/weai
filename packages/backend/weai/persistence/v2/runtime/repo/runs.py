@@ -22,7 +22,7 @@ from weai.persistence.v2.models.runtime import (
     WeAIToolInvocation,
 )
 
-from .common import V2_ENGINE_TYPE, V2_ENGINE_VERSION, _same_json_value, to_uuid
+from .common import V2_ENGINE_TYPE, V2_ENGINE_VERSION, _same_json_value, begin_run_write, to_uuid
 
 
 class V2RunRepoMixin:
@@ -204,39 +204,39 @@ class V2RunRepoMixin:
         fencing_token: int | None = None,
     ) -> WeAIRun:
         r_uuid = to_uuid(run_id, "run")
-        async with self._lock_for_run(r_uuid):
-            async with self._session_factory() as db:
-                run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
-                if run is None:
-                    raise HTTPException(status_code=404, detail="Agent run not found.")
-                await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
+        async with self._session_factory() as db:
+            await begin_run_write(db)
+            run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
+            if run is None:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
+            await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
 
-                now = utcnow()
-                run.status = status
-                run.updated_at = now
-                if error_json is not None:
-                    run.error_json = error_json
-                if status in ("completed", "failed", "cancelled"):
-                    run.completed_at = now
-                    lease = await db.get(WeAIExecutionLease, r_uuid)
-                    if lease is not None:
-                        lease.expires_at = now
+            now = utcnow()
+            run.status = status
+            run.updated_at = now
+            if error_json is not None:
+                run.error_json = error_json
+            if status in ("completed", "failed", "cancelled"):
+                run.completed_at = now
+                lease = await db.get(WeAIExecutionLease, r_uuid)
+                if lease is not None:
+                    lease.expires_at = now
 
-                if event_type:
-                    seq = int(run.next_event_sequence)
-                    run.next_event_sequence = seq + 1
-                    ev = WeAIRunEvent(
-                        id=uuid.uuid4(),
-                        run_id=r_uuid,
-                        sequence=seq,
-                        event_type=event_type,
-                        payload_json=dict(payload or {"run_id": str(r_uuid), "status": status}),
-                        created_at=now,
-                    )
-                    db.add(ev)
+            if event_type:
+                seq = int(run.next_event_sequence)
+                run.next_event_sequence = seq + 1
+                ev = WeAIRunEvent(
+                    id=uuid.uuid4(),
+                    run_id=r_uuid,
+                    sequence=seq,
+                    event_type=event_type,
+                    payload_json=dict(payload or {"run_id": str(r_uuid), "status": status}),
+                    created_at=now,
+                )
+                db.add(ev)
 
-                await db.commit()
-                return run
+            await db.commit()
+            return run
 
     async def request_cancel_run(
         self,
@@ -247,68 +247,68 @@ class V2RunRepoMixin:
     ) -> WeAIRun:
         """Idempotently requests or completes run cancellation while preserving unknown tool outcomes."""
         r_uuid = to_uuid(run_id, "run")
-        async with self._lock_for_run(r_uuid):
-            async with self._session_factory() as db:
-                run = await db.scalar(
-                    select(WeAIRun).where(WeAIRun.id == r_uuid, WeAIRun.owner_id == owner_id).with_for_update()
-                )
-                if run is None:
-                    raise HTTPException(status_code=404, detail="Agent run not found.")
+        async with self._session_factory() as db:
+            await begin_run_write(db)
+            run = await db.scalar(
+                select(WeAIRun).where(WeAIRun.id == r_uuid, WeAIRun.owner_id == owner_id).with_for_update()
+            )
+            if run is None:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
 
-                req_payload = dict(run.request_payload or {})
-                meta = dict(req_payload.get("_meta") or {})
-                already_requested = bool(meta.get("cancel_requested"))
-                meta["cancel_requested"] = True
-                if idempotency_key:
-                    meta["cancel_idempotency_key"] = idempotency_key
-                req_payload["_meta"] = meta
-                run.request_payload = req_payload
+            req_payload = dict(run.request_payload or {})
+            meta = dict(req_payload.get("_meta") or {})
+            already_requested = bool(meta.get("cancel_requested"))
+            meta["cancel_requested"] = True
+            if idempotency_key:
+                meta["cancel_idempotency_key"] = idempotency_key
+            req_payload["_meta"] = meta
+            run.request_payload = req_payload
 
-                now = utcnow()
-                if not already_requested:
-                    seq = int(run.next_event_sequence)
-                    run.next_event_sequence = seq + 1
-                    db.add(
-                        WeAIRunEvent(
-                            id=uuid.uuid4(),
-                            run_id=r_uuid,
-                            sequence=seq,
-                            event_type="run.cancel_requested",
-                            payload_json={"run_id": str(r_uuid), "owner_id": owner_id},
-                            created_at=now,
-                        )
-                    )
-
-                # Check if any tool invocation has unknown outcome (never discard unknown external outcomes!)
-                quarantined = await db.scalar(
-                    select(func.count())
-                    .select_from(WeAIToolInvocation)
-                    .where(
-                        WeAIToolInvocation.run_id == r_uuid,
-                        (WeAIToolInvocation.quarantined.is_(True)) | (WeAIToolInvocation.status == "unknown"),
+            now = utcnow()
+            if not already_requested:
+                seq = int(run.next_event_sequence)
+                run.next_event_sequence = seq + 1
+                db.add(
+                    WeAIRunEvent(
+                        id=uuid.uuid4(),
+                        run_id=r_uuid,
+                        sequence=seq,
+                        event_type="run.cancel_requested",
+                        payload_json={"run_id": str(r_uuid), "owner_id": owner_id},
+                        created_at=now,
                     )
                 )
-                if quarantined and quarantined > 0:
-                    run.status = "paused"
-                elif run.status in ("pending", "waiting_approval", "interrupted"):
-                    run.status = "cancelled"
-                    run.completed_at = now
-                    seq2 = int(run.next_event_sequence)
-                    run.next_event_sequence = seq2 + 1
-                    db.add(
-                        WeAIRunEvent(
-                            id=uuid.uuid4(),
-                            run_id=r_uuid,
-                            sequence=seq2,
-                            event_type="run.cancelled",
-                            payload_json={"run_id": str(r_uuid)},
-                            created_at=now,
-                        )
-                    )
 
-                run.updated_at = now
-                await db.commit()
-                return run
+            # Check if any tool invocation has unknown outcome (never discard unknown external outcomes!)
+            quarantined = await db.scalar(
+                select(func.count())
+                .select_from(WeAIToolInvocation)
+                .where(
+                    WeAIToolInvocation.run_id == r_uuid,
+                    (WeAIToolInvocation.quarantined.is_(True)) | (WeAIToolInvocation.status == "unknown"),
+                )
+            )
+            if quarantined and quarantined > 0:
+                run.status = "paused"
+            elif run.status in ("pending", "waiting_approval", "interrupted"):
+                run.status = "cancelled"
+                run.completed_at = now
+                seq2 = int(run.next_event_sequence)
+                run.next_event_sequence = seq2 + 1
+                db.add(
+                    WeAIRunEvent(
+                        id=uuid.uuid4(),
+                        run_id=r_uuid,
+                        sequence=seq2,
+                        event_type="run.cancelled",
+                        payload_json={"run_id": str(r_uuid)},
+                        created_at=now,
+                    )
+                )
+
+            run.updated_at = now
+            await db.commit()
+            return run
 
     async def get_run_status(self, run_id: str | uuid.UUID, *, owner_id: str) -> dict[str, Any] | None:
         """Returns owner-scoped status snapshot with latest sequence, binding, and quarantine flags."""

@@ -19,7 +19,7 @@ from weai.persistence.v2.models.runtime import (
     WeAIToolInvocation,
 )
 
-from .common import FencingTokenMismatchError, V2_ENGINE_VERSION, _ensure_aware, to_uuid
+from .common import FencingTokenMismatchError, V2_ENGINE_VERSION, _ensure_aware, begin_run_write, to_uuid
 
 
 class V2LeaseRepoMixin:
@@ -82,102 +82,102 @@ class V2LeaseRepoMixin:
     ) -> tuple[WeAIRun, WeAIExecutionLease]:
         """Acquires or re-acquires execution lease with monotonically increasing fencing_token."""
         r_uuid = to_uuid(run_id, "run")
-        async with self._lock_for_run(r_uuid):
-            async with self._session_factory() as db:
-                run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
-                if run is None:
-                    raise HTTPException(status_code=404, detail="Agent run not found.")
+        async with self._session_factory() as db:
+            await begin_run_write(db)
+            run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
+            if run is None:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
 
-                conv = await db.get(WeAIConversationEngineBinding, run.conversation_id)
-                binding = await db.get(WeAIRunBinding, run.id)
-                if (
-                    conv is None
-                    or binding is None
-                    or conv.engine_type != binding.engine_type
-                    or conv.engine_version != binding.engine_version
-                    or binding.engine_version != V2_ENGINE_VERSION
-                ):
-                    raise HTTPException(
-                        status_code=409,
-                        detail={
-                            "code": "runtime_binding_mismatch",
-                            "message": "Run binding or engine version mismatch prevents claiming run.",
-                        },
-                    )
-
-                quarantined_count = await db.scalar(
-                    select(func.count())
-                    .select_from(WeAIToolInvocation)
-                    .where(
-                        WeAIToolInvocation.run_id == r_uuid,
-                        (WeAIToolInvocation.quarantined.is_(True)) | (WeAIToolInvocation.status == "unknown"),
-                    )
-                )
-                if quarantined_count and quarantined_count > 0:
-                    raise HTTPException(
-                        status_code=409,
-                        detail={
-                            "code": "quarantine_active",
-                            "message": "An unknown external tool outcome is quarantined and blocks execution until reconciled.",
-                        },
-                    )
-
-                now = utcnow()
-                lease = await db.scalar(
-                    select(WeAIExecutionLease).where(WeAIExecutionLease.run_id == r_uuid).with_for_update()
+            conv = await db.get(WeAIConversationEngineBinding, run.conversation_id)
+            binding = await db.get(WeAIRunBinding, run.id)
+            if (
+                conv is None
+                or binding is None
+                or conv.engine_type != binding.engine_type
+                or conv.engine_version != binding.engine_version
+                or binding.engine_version != V2_ENGINE_VERSION
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "runtime_binding_mismatch",
+                        "message": "Run binding or engine version mismatch prevents claiming run.",
+                    },
                 )
 
-                if run.status == "running" and lease is not None:
-                    exp = _ensure_aware(lease.expires_at)
-                    if exp is not None and exp > now and lease.worker_id != worker_id:
-                        raise HTTPException(
-                            status_code=409,
-                            detail="Agent run cannot be claimed in its current state.",
-                        )
+            quarantined_count = await db.scalar(
+                select(func.count())
+                .select_from(WeAIToolInvocation)
+                .where(
+                    WeAIToolInvocation.run_id == r_uuid,
+                    (WeAIToolInvocation.quarantined.is_(True)) | (WeAIToolInvocation.status == "unknown"),
+                )
+            )
+            if quarantined_count and quarantined_count > 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "quarantine_active",
+                        "message": "An unknown external tool outcome is quarantined and blocks execution until reconciled.",
+                    },
+                )
 
-                if run.status not in ("pending", "waiting_approval", "interrupted", "paused", "running"):
+            now = utcnow()
+            lease = await db.scalar(
+                select(WeAIExecutionLease).where(WeAIExecutionLease.run_id == r_uuid).with_for_update()
+            )
+
+            if run.status == "running" and lease is not None:
+                exp = _ensure_aware(lease.expires_at)
+                if exp is not None and exp > now and lease.worker_id != worker_id:
                     raise HTTPException(
                         status_code=409,
                         detail="Agent run cannot be claimed in its current state.",
                     )
 
-                expires = now + dt.timedelta(seconds=max(1, int(lease_seconds)))
-                if lease is None:
-                    lease = WeAIExecutionLease(
-                        run_id=r_uuid,
-                        worker_id=worker_id,
-                        fencing_token=1,
-                        heartbeat_at=now,
-                        expires_at=expires,
-                    )
-                    db.add(lease)
-                else:
-                    lease.fencing_token = int(lease.fencing_token) + 1
-                    lease.worker_id = worker_id
-                    lease.heartbeat_at = now
-                    lease.expires_at = expires
-                    run.current_turn = int(run.current_turn) + 1
-
-                run.status = "running"
-                run.updated_at = now
-                seq = int(run.next_event_sequence)
-                run.next_event_sequence = seq + 1
-
-                started_event = WeAIRunEvent(
-                    id=uuid.uuid4(),
-                    run_id=r_uuid,
-                    sequence=seq,
-                    event_type="run.started",
-                    payload_json={
-                        "run_id": str(r_uuid),
-                        "worker_id": worker_id,
-                        "fencing_token": int(lease.fencing_token),
-                    },
-                    created_at=now,
+            if run.status not in ("pending", "waiting_approval", "interrupted", "paused", "running"):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Agent run cannot be claimed in its current state.",
                 )
-                db.add(started_event)
-                await db.commit()
-                return run, lease
+
+            expires = now + dt.timedelta(seconds=max(1, int(lease_seconds)))
+            if lease is None:
+                lease = WeAIExecutionLease(
+                    run_id=r_uuid,
+                    worker_id=worker_id,
+                    fencing_token=1,
+                    heartbeat_at=now,
+                    expires_at=expires,
+                )
+                db.add(lease)
+            else:
+                lease.fencing_token = int(lease.fencing_token) + 1
+                lease.worker_id = worker_id
+                lease.heartbeat_at = now
+                lease.expires_at = expires
+                run.current_turn = int(run.current_turn) + 1
+
+            run.status = "running"
+            run.updated_at = now
+            seq = int(run.next_event_sequence)
+            run.next_event_sequence = seq + 1
+
+            started_event = WeAIRunEvent(
+                id=uuid.uuid4(),
+                run_id=r_uuid,
+                sequence=seq,
+                event_type="run.started",
+                payload_json={
+                    "run_id": str(r_uuid),
+                    "worker_id": worker_id,
+                    "fencing_token": int(lease.fencing_token),
+                },
+                created_at=now,
+            )
+            db.add(started_event)
+            await db.commit()
+            return run, lease
 
     async def heartbeat_lease(
         self,
@@ -207,6 +207,7 @@ class V2LeaseRepoMixin:
         recovered_count = 0
 
         async with self._session_factory() as db:
+            await begin_run_write(db)
             stmt = (
                 select(WeAIRun, WeAIExecutionLease)
                 .join(WeAIExecutionLease, WeAIRun.id == WeAIExecutionLease.run_id)

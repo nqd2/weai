@@ -11,7 +11,7 @@ from sqlalchemy import select
 from weai.persistence.v2.models.base import utcnow
 from weai.persistence.v2.models.runtime import WeAIRun, WeAIRunEvent
 
-from .common import to_uuid
+from .common import begin_run_write, to_uuid
 
 
 class V2EventRepoMixin:
@@ -28,29 +28,29 @@ class V2EventRepoMixin:
     ) -> WeAIRunEvent:
         """Appends a monotonically sequenced durable event to ar_run_events before publish."""
         r_uuid = to_uuid(run_id, "run")
-        async with self._lock_for_run(r_uuid):
-            async with self._session_factory() as db:
-                run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
-                if run is None:
-                    raise HTTPException(status_code=404, detail="Agent run not found.")
-                await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
+        async with self._session_factory() as db:
+            await begin_run_write(db)
+            run = await db.scalar(select(WeAIRun).where(WeAIRun.id == r_uuid).with_for_update())
+            if run is None:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
+            await self._verify_fencing(db, run, worker_id=worker_id, fencing_token=fencing_token)
 
-                seq = int(run.next_event_sequence)
-                run.next_event_sequence = seq + 1
-                now = utcnow()
-                run.updated_at = now
+            seq = int(run.next_event_sequence)
+            run.next_event_sequence = seq + 1
+            now = utcnow()
+            run.updated_at = now
 
-                event_record = WeAIRunEvent(
-                    id=uuid.uuid4(),
-                    run_id=r_uuid,
-                    sequence=seq,
-                    event_type=str(event_type)[:64],
-                    payload_json=dict(payload or {}),
-                    created_at=now,
-                )
-                db.add(event_record)
-                await db.commit()
-                return event_record
+            event_record = WeAIRunEvent(
+                id=uuid.uuid4(),
+                run_id=r_uuid,
+                sequence=seq,
+                event_type=str(event_type)[:64],
+                payload_json=dict(payload or {}),
+                created_at=now,
+            )
+            db.add(event_record)
+            await db.commit()
+            return event_record
 
     async def mark_event_published(self, event_id: str | uuid.UUID) -> None:
         e_uuid = to_uuid(event_id, "event")

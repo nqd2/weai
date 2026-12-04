@@ -13,9 +13,6 @@ Replatforms AgentRuntime persistence onto:
 
 from __future__ import annotations
 
-import asyncio
-import uuid
-
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .repo import (
@@ -58,11 +55,3 @@ class V2AgentRepository(
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]):
         self._session_factory = session_factory
-        self._append_locks: dict[uuid.UUID, asyncio.Lock] = {}
-
-    def _lock_for_run(self, run_uuid: uuid.UUID) -> asyncio.Lock:
-        lock = self._append_locks.get(run_uuid)
-        if lock is None:
-            lock = asyncio.Lock()
-            self._append_locks[run_uuid] = lock
-        return lock
