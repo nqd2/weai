@@ -56,7 +56,7 @@ def _origin(url):
 
 
 def _return_url(request, settings, return_to):
-    from weai.config import CORS_ALLOW_ORIGIN
+    from weai.config.webui_chat import CORS_ALLOW_ORIGIN
 
     base = _origin(settings.get('weai.url')) or _origin(settings.get('oauth.google.redirect_uri'))
     allowed = {origin for url in [base, *CORS_ALLOW_ORIGIN] if (origin := _origin(url))}

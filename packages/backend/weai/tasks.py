@@ -10,7 +10,7 @@ from redis.exceptions import RedisError
 
 from weai.env import REDIS_KEY_PREFIX, REDIS_RESPONSE_STREAM_TTL, REDIS_TASK_TTL
 from weai.utils.json_codec import JSONCodec, dumps_bytes
-from weai.utils.misc import get_output_text
+from weai.utils.message_tree import get_output_text
 from weai.utils.response import get_response_delta_key, handle_responses_streaming_event
 
 log = logging.getLogger(__name__)

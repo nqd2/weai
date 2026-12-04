@@ -39,7 +39,7 @@ async def execute_code(
         code = sanitize_code(code)
 
         # Import blocked modules from config (same as middleware)
-        from weai.config import CODE_INTERPRETER_BLOCKED_MODULES
+        from weai.config.webui_chat import CODE_INTERPRETER_BLOCKED_MODULES
 
         # Add import blocking code if there are blocked modules
         if CODE_INTERPRETER_BLOCKED_MODULES:

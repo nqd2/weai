@@ -160,7 +160,7 @@ async def _sync_workspace_context(
     workspace_id = _workspace_id(user, chat_id)
     async with get_async_db() as db:
         if is_saved_chat_id(chat_id):
-            from weai.models.chats import Chats
+            from weai.models.chats.repository import Chats
 
             chat = await Chats.get_chat_by_id_and_user_id(chat_id, user['id'], db=db)
             if not chat:

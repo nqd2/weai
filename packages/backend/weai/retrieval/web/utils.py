@@ -35,12 +35,8 @@ from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
-from weai.config import (
-    DEFAULT_CONFIG,
-    ENABLE_LOCAL_WEB_FETCH,
-    MICROSOFT_WEB_IQ_API_BASE_URL,
-    WEB_FETCH_FILTER_LIST,
-)
+from weai.config.defaults import DEFAULT_CONFIG
+from weai.config.retrieval import ENABLE_LOCAL_WEB_FETCH, MICROSOFT_WEB_IQ_API_BASE_URL, WEB_FETCH_FILTER_LIST
 from weai.constants import ERROR_MESSAGES
 from weai.env import (
     AIOHTTP_CLIENT_ALLOW_REDIRECTS,
@@ -54,7 +50,7 @@ from weai.retrieval.loaders.external_web import ExternalWebLoader
 from weai.retrieval.loaders.microsoft_web_iq import MicrosoftWebIQLoader
 from weai.retrieval.loaders.tavily import TavilyLoader
 from weai.retrieval.web.firecrawl import scrape_firecrawl_url
-from weai.utils.misc import is_host_allowed, is_host_blocked
+from weai.utils.network_policy import is_host_allowed, is_host_blocked
 
 log = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from starlette.responses import StreamingResponse
 
-from weai.config import CODE_INTERPRETER_BLOCKED_MODULES
+from weai.config.webui_chat import CODE_INTERPRETER_BLOCKED_MODULES
 from weai.models.config import Config
 from weai.utils.audit import log_model_usage
 from weai.utils.chat import generate_chat_completion
@@ -25,7 +25,8 @@ from weai.utils.chat_runtime.stream_state import (
 )
 from weai.utils.code_interpreter import execute_code_jupyter
 from weai.utils.files import get_image_url_from_base64
-from weai.utils.misc import convert_output_to_messages, get_response_error_detail
+from weai.utils.message_tree import convert_output_to_messages
+from weai.utils.text_utils import get_response_error_detail
 from weai.utils.sanitize import sanitize_code
 
 log = logging.getLogger(__name__)

@@ -10,11 +10,12 @@ from typing import Any
 from fastapi import Request
 from starlette.responses import StreamingResponse
 
-from weai.events import EVENTS, publish_event
-from weai.models.chats import Chats
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.users import UserModel
-from weai.socket.main import get_event_emitter
+from weai.socket.emitter import get_event_emitter
 from weai.tasks import clear_response_stream
 from weai.utils.audit import log_model_usage
 from weai.utils.chat_id import is_saved_chat_id
@@ -32,7 +33,7 @@ from weai.utils.chat_runtime.stream_state import (
     update_assistant_message_from_stream,
 )
 from weai.utils.chat_runtime.tool_loop import run_tool_loop
-from weai.utils.misc import get_output_text
+from weai.utils.message_tree import get_output_text
 from weai.utils.oauth.sso_manager import get_system_oauth_token
 from weai.utils.response import convert_responses_stream_to_chat_completions
 

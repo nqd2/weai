@@ -28,17 +28,9 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse
-from weai.config import (
-    CACHE_DIR,
-    DEFAULT_REALTIME_TTS_PROMPT_TEMPLATE,
-    ELEVENLABS_API_BASE_URL,
-    WHISPER_COMPUTE_TYPE,
-    WHISPER_LANGUAGE,
-    WHISPER_MODEL_AUTO_UPDATE,
-    WHISPER_MODEL_DIR,
-    WHISPER_MULTILINGUAL,
-    WHISPER_VAD_FILTER,
-)
+from weai.config.paths_storage import CACHE_DIR
+from weai.config.prompts import DEFAULT_REALTIME_TTS_PROMPT_TEMPLATE
+from weai.config.media import ELEVENLABS_API_BASE_URL, WHISPER_COMPUTE_TYPE, WHISPER_LANGUAGE, WHISPER_MODEL_AUTO_UPDATE, WHISPER_MODEL_DIR, WHISPER_MULTILINGUAL, WHISPER_VAD_FILTER
 from weai.constants import ERROR_MESSAGES
 from weai.env import (
     AIOHTTP_CLIENT_SESSION_SSL,
@@ -51,14 +43,15 @@ from weai.env import (
     ENV,
     USE_SLIM,
 )
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.models.config import Config
 from weai.routers.audio import realtime
 from weai.utils.access_control import has_permission
 from weai.utils.auth import get_admin_user, get_verified_user
 from weai.utils.headers import include_user_info_headers
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import strict_match_mime_type
+from weai.utils.text_utils import strict_match_mime_type
 from weai.utils.session_pool import get_session
 from pydantic import BaseModel, Field
 

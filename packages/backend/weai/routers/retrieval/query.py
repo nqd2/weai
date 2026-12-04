@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from weai.config import Config
+from weai.models.config import Config
 from weai.constants import ERROR_MESSAGES
 from weai.retrieval.ingestion import _validate_collection_access
 from weai.retrieval.model_factory import RETRIEVAL_CONFIG_KEYS

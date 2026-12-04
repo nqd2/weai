@@ -8,19 +8,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 
-from weai.config import (
-    MILVUS_DB,
-    MILVUS_DISKANN_MAX_DEGREE,
-    MILVUS_DISKANN_SEARCH_LIST_SIZE,
-    MILVUS_HNSW_EFCONSTRUCTION,
-    MILVUS_HNSW_M,
-    MILVUS_INDEX_TYPE,
-    MILVUS_IVF_FLAT_NLIST,
-    MILVUS_METRIC_TYPE,
-    MILVUS_SERVER_PEM_PATH,
-    MILVUS_TOKEN,
-    MILVUS_URI,
-)
+from weai.config.vector_dbs import MILVUS_DB, MILVUS_DISKANN_MAX_DEGREE, MILVUS_DISKANN_SEARCH_LIST_SIZE, MILVUS_HNSW_EFCONSTRUCTION, MILVUS_HNSW_M, MILVUS_INDEX_TYPE, MILVUS_IVF_FLAT_NLIST, MILVUS_METRIC_TYPE, MILVUS_SERVER_PEM_PATH, MILVUS_TOKEN, MILVUS_URI
 from weai.env import ENABLE_DB_MIGRATIONS
 from weai.retrieval.vector.main import (
     GetResult,

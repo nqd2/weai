@@ -8,13 +8,14 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
-from weai.config import UPLOAD_DIR
+from weai.config.paths_storage import UPLOAD_DIR
 from weai.constants import ERROR_MESSAGES
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.access_grants import AccessGrants
 from weai.models.chat_messages import ChatMessages
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.folders import (
     FolderForm,

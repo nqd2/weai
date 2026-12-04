@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict
 
 from weai.constants import ERROR_MESSAGES
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, BYPASS_MODEL_ACCESS_CONTROL
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.model_routing.tier_service import virtual_catalog
 from weai.models.config import Config
 from weai.providers.openai_connections import (

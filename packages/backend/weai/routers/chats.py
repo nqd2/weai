@@ -5,35 +5,20 @@ from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
-from weai.config import (
-    CONTEXT_COMPACTION_RETENTION_PERCENTAGE,
-    CONTEXT_COMPACTION_TOKEN_THRESHOLD,
-    ENABLE_ADMIN_CHAT_ACCESS,
-    ENABLE_ADMIN_EXPORT,
-)
+from weai.config.webui_chat import CONTEXT_COMPACTION_RETENTION_PERCENTAGE, CONTEXT_COMPACTION_TOKEN_THRESHOLD, ENABLE_ADMIN_EXPORT
+from weai.env import ENABLE_ADMIN_CHAT_ACCESS
 from weai.constants import ERROR_MESSAGES
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.chat_messages import ChatMessages
-from weai.models.chats import (
-    AggregateChatStats,
-    ChatBody,
-    ChatForm,
-    ChatHistoryStats,
-    ChatImportForm,
-    ChatResponse,
-    Chats,
-    ChatsImportForm,
-    ChatStatsExport,
-    ChatTitleIdResponse,
-    ChatUsageStatsListResponse,
-    MessageStats,
-)
+from weai.models.chats.schemas import AggregateChatStats, ChatBody, ChatForm, ChatHistoryStats, ChatImportForm, ChatResponse, ChatsImportForm, ChatStatsExport, ChatTitleIdResponse, ChatUsageStatsListResponse, MessageStats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.folders import Folders
 from weai.models.tags import TagModel, Tags
 from weai.models.users import UserModel
-from weai.socket.main import get_event_emitter
+from weai.socket.emitter import get_event_emitter
 from weai.tasks import get_response_streams_by_chat_id, has_active_tasks, stop_item_tasks
 from weai.utils.access_control import has_permission
 from weai.utils.access_control.folders import has_chat_move_access, has_folder_write_access
@@ -41,7 +26,7 @@ from weai.utils.auth import get_admin_user, get_verified_user
 from weai.utils.chat_fork import build_fork_history
 from weai.utils.context_compaction import compact_chat_branch, get_chat_context_usage
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_message_list
+from weai.utils.message_tree import get_message_list
 from weai.utils.models import get_all_models
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession

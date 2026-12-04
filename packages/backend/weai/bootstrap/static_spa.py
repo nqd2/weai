@@ -16,7 +16,8 @@ from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
-from weai.config import CACHE_DIR, FRONTEND_BUILD_DIR, STATIC_DIR, WEAI_NAME
+from weai.config.paths_storage import CACHE_DIR, STATIC_DIR
+from weai.env import FRONTEND_BUILD_DIR, WEAI_NAME
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL
 from weai.models.config import Config
 from weai.utils.auth import get_verified_user

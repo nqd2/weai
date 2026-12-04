@@ -337,7 +337,7 @@ class AgentFileContentStore:
                         created_at=dt.datetime.now(dt.UTC),
                     )
                     db.add(row)
-                    from weai.config import RAG_FILE_CONTENT_SEARCH_MAX_CHARS
+                    from weai.config.retrieval import RAG_FILE_CONTENT_SEARCH_MAX_CHARS
 
                     current_data['content_search'] = current_content[:RAG_FILE_CONTENT_SEARCH_MAX_CHARS]
                     current_data.pop('content', None)

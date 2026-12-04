@@ -6,9 +6,10 @@ from typing import Any, Optional
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Request
 from mcp.shared.auth import OAuthMetadata
-from weai.config import BannerModel
+from weai.config.webui_chat import BannerModel
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, AIOHTTP_CLIENT_TIMEOUT, ENABLE_TOOL_SERVERS
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.models.config import Config
 from weai.models.oauth_sessions import OAuthSessions
 from weai.utils.auth import get_admin_user, get_verified_user

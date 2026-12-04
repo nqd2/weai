@@ -18,10 +18,8 @@ from langchain_classic.retrievers import (
     EnsembleRetriever,
 )
 from langchain_core.documents import Document
-from weai.config import (
-    RAG_EMBEDDING_PREFIX_FIELD_NAME,
-    VECTOR_DB,
-)
+from weai.config.retrieval import RAG_EMBEDDING_PREFIX_FIELD_NAME
+from weai.config.vector_dbs import VECTOR_DB
 from weai.constants import ERROR_MESSAGES
 from weai.env import (
     AIOHTTP_CLIENT_ALLOW_REDIRECTS,
@@ -37,7 +35,7 @@ from weai.env import (
     USE_SLIM,
 )
 from weai.models.access_grants import AccessGrants
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.files import Files
 from weai.models.folders import Folders
 from weai.models.knowledge import Knowledges
@@ -52,7 +50,7 @@ from weai.retrieval.web.utils import get_web_loader
 from weai.utils.access_control.files import get_owner_accessible_folder_files, has_access_to_file
 from weai.utils.access_control.folders import has_folder_access
 from weai.utils.headers import get_json_bearer_headers, include_user_info_headers
-from weai.utils.misc import get_content_from_message, get_message_list
+from weai.utils.message_tree import get_content_from_message, get_message_list
 
 log = logging.getLogger(__name__)
 

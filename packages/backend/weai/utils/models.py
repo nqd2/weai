@@ -4,10 +4,7 @@ import logging
 import sys
 
 from fastapi import Request
-from weai.config import (
-    BYPASS_ADMIN_ACCESS_CONTROL,
-    DEFAULT_ARENA_MODEL,
-)
+from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL, DEFAULT_ARENA_MODEL
 from weai.env import BYPASS_MODEL_ACCESS_CONTROL, GLOBAL_LOG_LEVEL, REDIS_KEY_PREFIX
 from weai.models.access_grants import AccessGrants
 from weai.models.config import Config

@@ -6,7 +6,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from weai.internal.db import get_async_session
 from weai.models.chat_messages import ChatMessageModel, ChatMessages
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.feedbacks import Feedbacks
 from weai.models.groups import Groups
 from weai.models.users import Users
@@ -442,7 +442,7 @@ async def get_model_overview(
 
 
 def require_session_access(user=Depends(get_admin_user)):
-    from weai.config import ENABLE_ADMIN_CHAT_ACCESS
+    from weai.env import ENABLE_ADMIN_CHAT_ACCESS
 
     if not ENABLE_ADMIN_CHAT_ACCESS:
         raise HTTPException(403, detail='Admin chat access is disabled')

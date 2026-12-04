@@ -24,7 +24,7 @@ from langchain_text_splitters import (
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from weai.config import Config
+from weai.models.config import Config
 from weai.constants import ERROR_MESSAGES
 from weai.documents.retrieval import should_bypass_vector_indexing
 from weai.env import (
@@ -35,7 +35,8 @@ from weai.env import (
     USE_SLIM,
     USER_AGENT,
 )
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_db
 from weai.models.files import FileModel, Files, FileUpdateForm
 from weai.models.knowledge import Knowledges
@@ -57,7 +58,7 @@ from weai.retrieval.web.utils import assert_identity_encoding, get_ssrf_safe_ses
 from weai.storage.provider import Storage
 from weai.utils.access_control import has_permission
 from weai.utils.access_control.files import has_access_to_file
-from weai.utils.misc import calculate_sha256_string, sanitize_text_for_db
+from weai.utils.text_utils import calculate_sha256_string, sanitize_text_for_db
 
 log = logging.getLogger(__name__)
 

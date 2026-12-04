@@ -11,12 +11,11 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from weai.config import (
-    BYPASS_ADMIN_ACCESS_CONTROL,
-    ENABLE_KNOWLEDGE_FILE_RETENTION,
-)
+from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL
+from weai.config.retrieval import ENABLE_KNOWLEDGE_FILE_RETENTION
 from weai.constants import ERROR_MESSAGES
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.access_grants import AccessGrants
 from weai.models.config import Config

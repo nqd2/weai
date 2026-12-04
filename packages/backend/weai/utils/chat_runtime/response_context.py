@@ -7,8 +7,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from weai.models.chats import Chats
-from weai.socket.main import get_event_call, get_event_emitter
+from weai.models.chats.repository import Chats
+from weai.socket.emitter import get_event_call, get_event_emitter
 from weai.utils.chat_id import is_saved_chat_id
 from weai.utils.chat_runtime.resource_execution import ResourceAnswerGate
 

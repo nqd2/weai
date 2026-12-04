@@ -6,7 +6,8 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Query
 from weai.internal.db import get_async_session
 from weai.models.access_grants import AccessGrant
-from weai.models.chats import Chat, chat_message_list, chat_search_content_query
+from weai.models.chats.schemas import Chat
+from weai.models.chats.search import chat_message_list, chat_search_content_query
 from weai.models.folders import Folder, Folders
 from weai.models.groups import Groups
 from weai.utils.auth import get_verified_user

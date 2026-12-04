@@ -6,7 +6,7 @@ from fastapi import HTTPException, Request
 
 from weai.constants import ERROR_MESSAGES
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, BYPASS_MODEL_ACCESS_CONTROL
-from weai.events import publish_model_provider_request_failed
+from weai.events.bus import publish_model_provider_request_failed
 from weai.models.models import Models
 from weai.models.users import UserModel
 from weai.providers.openai_connections import (

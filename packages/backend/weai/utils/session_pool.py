@@ -34,7 +34,7 @@ from weai.env import (
     AIOHTTP_POOL_CONNECTIONS_PER_HOST,
     AIOHTTP_POOL_DNS_TTL,
 )
-from weai.utils.misc import stream_chunks_handler
+from weai.utils.message_tree import stream_chunks_handler
 
 log = logging.getLogger(__name__)
 

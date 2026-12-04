@@ -5,7 +5,7 @@ from typing import Optional
 
 from fastapi import Request
 
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.users import UserModel
 from weai.routers.images import CreateImageForm, EditImageForm, image_edits, image_generations
 from weai.utils.chat_id import is_saved_chat_id

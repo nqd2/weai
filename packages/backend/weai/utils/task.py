@@ -5,9 +5,9 @@ import uuid
 from datetime import datetime
 from typing import Any, Optional
 
-from weai.config import DEFAULT_RAG_TEMPLATE
+from weai.config.prompts import DEFAULT_RAG_TEMPLATE
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_content_from_message, get_last_user_message, get_messages_content
+from weai.utils.message_tree import get_content_from_message, get_last_user_message, get_messages_content
 
 log = logging.getLogger(__name__)
 

@@ -7,7 +7,7 @@ import time
 from typing import Literal, Optional
 from weai.env import DATABASE_USER_ACTIVE_STATUS_UPDATE_INTERVAL
 from weai.internal.db import Base, JSONField, get_async_db_context, lock_document_authorization
-from weai.utils.misc import throttle
+from weai.utils.text_utils import throttle
 from weai.utils.validate import validate_image_url
 from pydantic import (
     BaseModel,
@@ -842,7 +842,7 @@ class UsersTable:
             return UserModel.model_validate(user)
 
     async def delete_user_by_id(self, id: str, db: AsyncSession | None = None) -> bool:
-        from weai.models.chats import Chats
+        from weai.models.chats.repository import Chats
         from weai.models.groups import Groups
 
         # Remove User from Groups

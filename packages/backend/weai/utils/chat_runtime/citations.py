@@ -7,7 +7,7 @@ from weai.env import RAG_SYSTEM_CONTEXT
 from weai.models.config import Config
 from weai.retrieval.utils import filter_source_metadata
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import add_or_update_system_message, add_or_update_user_message
+from weai.utils.message_tree import add_or_update_system_message, add_or_update_user_message
 from weai.utils.task import rag_template
 import html
 import logging

@@ -24,7 +24,7 @@ from weai.models.oauth_sessions import OAuthSessions
 from weai.utils import mfa
 from weai.utils.auth import create_session_response, get_human_user
 from weai.utils.mfa import CHALLENGE_COOKIE
-from weai.utils.misc import parse_duration
+from weai.utils.text_utils import parse_duration
 from weai.utils.rate_limit import RateLimiter
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
@@ -136,7 +136,7 @@ async def confirm_mfa_enrollment(request: Request, response: Response, form_data
     user, auth, challenge, codes = await mfa.confirm_mfa_enrollment(
         form_data.challenge_token.get_secret_value(), form_data.code.get_secret_value(), request=request
     )
-    from weai.socket.main import disconnect_user_sessions
+    from weai.socket.sessions import disconnect_user_sessions
 
     await disconnect_user_sessions(user.id)
     if challenge.type == 'replace':
@@ -177,7 +177,7 @@ async def regenerate_mfa_recovery_codes(request: Request, form_data: MfaFactorFo
         replace=False,
         request=request,
     )
-    from weai.socket.main import disconnect_user_sessions
+    from weai.socket.sessions import disconnect_user_sessions
 
     await disconnect_user_sessions(user.id)
     return result

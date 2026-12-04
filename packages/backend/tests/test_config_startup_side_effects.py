@@ -35,7 +35,7 @@ def test_config_import_does_not_migrate_or_write_files(tmp_path):
                 if str(args[0]).lower().startswith(root) and any(flag in mode for flag in 'wax+'):
                     calls.append('write')
         sys.addaudithook(audit)
-        import weai.config
+        import weai.config.defaults
         print('CONFIG_AUDIT=' + json.dumps(calls))
     ''')
     env = {
@@ -57,7 +57,7 @@ def test_config_import_does_not_migrate_or_write_files(tmp_path):
 
 
 def test_explicit_config_startup_migrates_and_prepares_assets(tmp_path, monkeypatch):
-    import weai.config as configuration
+    import weai.config.paths_storage as configuration_paths_storage
 
     source = tmp_path / 'frontend' / 'static'
     source.mkdir(parents=True)
@@ -66,15 +66,15 @@ def test_explicit_config_startup_migrates_and_prepares_assets(tmp_path, monkeypa
     target.mkdir()
     (target / 'stale.txt').write_text('old asset', encoding='utf-8')
     migrations = []
-    monkeypatch.setattr(configuration, 'ENABLE_DB_MIGRATIONS', True)
-    monkeypatch.setattr(configuration, 'run_migrations', lambda: migrations.append('migrated'))
-    monkeypatch.setattr(configuration, 'CUSTOM_NAME', '')
-    monkeypatch.setattr(configuration, 'STATIC_DIR', target)
-    monkeypatch.setattr(configuration, 'FRONTEND_BUILD_DIR', source.parent)
-    monkeypatch.setattr(configuration, 'UPLOAD_DIR', tmp_path / 'uploads')
-    monkeypatch.setattr(configuration, 'CACHE_DIR', tmp_path / 'cache')
+    monkeypatch.setattr(configuration_paths_storage, 'ENABLE_DB_MIGRATIONS', True)
+    monkeypatch.setattr(configuration_paths_storage, 'run_migrations', lambda: migrations.append('migrated'))
+    monkeypatch.setattr(configuration_paths_storage, 'CUSTOM_NAME', '')
+    monkeypatch.setattr(configuration_paths_storage, 'STATIC_DIR', target)
+    monkeypatch.setattr(configuration_paths_storage, 'FRONTEND_BUILD_DIR', source.parent)
+    monkeypatch.setattr(configuration_paths_storage, 'UPLOAD_DIR', tmp_path / 'uploads')
+    monkeypatch.setattr(configuration_paths_storage, 'CACHE_DIR', tmp_path / 'cache')
 
-    configuration.initialize_config_environment()
+    configuration_paths_storage.initialize_config_environment()
 
     assert migrations == ['migrated']
     assert (target / 'favicon.png').read_bytes() == b'new-favicon'

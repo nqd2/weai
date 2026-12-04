@@ -16,13 +16,8 @@ from fastapi import HTTPException, status
 from joserfc.errors import BadSignatureError
 from starlette.responses import RedirectResponse
 
-from weai.config import (
-    OAUTH_ACCESS_TOKEN_REQUEST_INCLUDE_CLIENT_ID,
-    OAUTH_AUTHORIZE_PARAMS,
-    OAUTH_CLIENT_TIMEOUT,
-    OAUTH_PROVIDERS,
-    load_oauth_providers,
-)
+from weai.config.auth_oauth import OAUTH_ACCESS_TOKEN_REQUEST_INCLUDE_CLIENT_ID, OAUTH_AUTHORIZE_PARAMS, OAUTH_PROVIDERS, load_oauth_providers
+from weai.config.webui_chat import OAUTH_CLIENT_TIMEOUT
 from weai.constants import ERROR_MESSAGES
 from weai.env import (
     AIOHTTP_CLIENT_SESSION_SSL,
@@ -33,7 +28,8 @@ from weai.env import (
     WEAI_AUTH_COOKIE_SAME_SITE,
     WEAI_AUTH_COOKIE_SECURE,
 )
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.integrations.google_workspace.registry import IDENTITY_SCOPES
 from weai.models.auths import Auths
 from weai.models.config import Config
@@ -42,7 +38,7 @@ from weai.models.users import Users
 from weai.utils.auth import get_password_hash, get_verified_user_by_id, revoke_user_tokens
 from weai.utils.groups import apply_default_group_assignment
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import parse_duration
+from weai.utils.text_utils import parse_duration
 from weai.utils.oauth.crypto import (
     _build_oauth_callback_error_message,
     _normalize_token_expiry,

@@ -13,7 +13,7 @@ from joserfc.jws import JWSRegistry
 from mcp.shared.auth import OAuthClientMetadata as MCPOAuthClientMetadata
 from mcp.shared.auth import OAuthMetadata
 
-from weai.config import OAUTH_CLIENT_TIMEOUT
+from weai.config.webui_chat import OAUTH_CLIENT_TIMEOUT
 from weai.env import AIOHTTP_CLIENT_ALLOW_REDIRECTS, AIOHTTP_CLIENT_SESSION_SSL
 from weai.integrations.google_workspace.registry import (
     CALLBACK_PATH,

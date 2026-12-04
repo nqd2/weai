@@ -46,7 +46,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from weai import config as app_config
+import weai.config.defaults as app_config_defaults
 from weai.agent_runtime.models import (
     AgentArtifact,
     AgentCheckpoint,
@@ -879,7 +879,7 @@ def test_tc_t2_gwy_04_non_object_top_level_json_overflow():
 
 def test_tc_t2_gwy_05_ollama_probe_interception():
     """TC-T2-GWY-05: Rejection gate blocks Ollama provider URLs and disabled Ollama configs."""
-    assert not any(key.startswith(('ollama.', 'rag.ollama.')) for key in app_config.DEFAULT_CONFIG)
+    assert not any(key.startswith(('ollama.', 'rag.ollama.')) for key in app_config_defaults.DEFAULT_CONFIG)
 
     payload = {"model": "test-unsupported", "tools": [{"type": "function", "function": {"name": "test"}}], "tool_choice": "required"}
     with pytest.raises(ProviderCapabilityUnsupported) as exc_info:

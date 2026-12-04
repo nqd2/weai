@@ -17,8 +17,10 @@ from weai.env import (
     BYPASS_MODEL_ACCESS_CONTROL,
     ENABLE_CUSTOM_MODEL_FALLBACK,
 )
-from weai.config import BYPASS_ADMIN_ACCESS_CONTROL, ENABLE_ADMIN_CHAT_ACCESS
-from weai.events import EVENTS, publish_event
+from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL
+from weai.env import ENABLE_ADMIN_CHAT_ACCESS
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.model_routing.tier_service import (
     authorize_model,
@@ -27,10 +29,12 @@ from weai.model_routing.tier_service import (
     policy_error,
     virtual_model,
 )
-from weai.models.chats import ChatForm, Chats
+from weai.models.chats.schemas import ChatForm
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.models import Models
-from weai.socket.main import get_event_emitter, get_user_id_from_session_pool
+from weai.socket.emitter import get_event_emitter
+from weai.socket.sessions import get_user_id_from_session_pool
 from weai.tasks import cleanup_task, create_task, has_active_tasks
 from weai.utils.access_control import has_permission
 from weai.utils.access_control.folders import has_folder_write_access
@@ -51,7 +55,8 @@ from weai.utils.chat_runtime.response_context import build_chat_response_context
 from weai.utils.chat_runtime.response_finalizer import process_chat_response, publish_chat_failed_event
 from weai.utils.chat_variables import normalize_chat_variables
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_response_error_detail, merge_model_params
+from weai.utils.text_utils import get_response_error_detail
+from weai.utils.dict_utils import merge_model_params
 from weai.utils.models import check_model_access, get_all_models
 from weai.utils.payload import apply_model_controls
 from weai.utils.tool_approval import (

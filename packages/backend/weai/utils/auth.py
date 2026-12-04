@@ -32,7 +32,7 @@ from weai.models.auths import Auths
 from weai.models.config import Config
 from weai.models.users import Users
 from weai.utils.access_control import has_permission
-from weai.utils.misc import parse_duration
+from weai.utils.text_utils import parse_duration
 from pytz import UTC
 from redis.exceptions import RedisError
 
@@ -243,7 +243,7 @@ async def invalidate_token(request, token):
 
                 user_id = decoded.get('id')
                 if user_id:
-                    from weai.socket.main import disconnect_user_sessions
+                    from weai.socket.sessions import disconnect_user_sessions
 
                     await disconnect_user_sessions(user_id)
 
@@ -251,7 +251,7 @@ async def invalidate_token(request, token):
 async def revoke_user_tokens(request, user_id: str):
     """Persist account-wide revocation, whether or not Redis is configured."""
     from weai.internal.db import get_async_db
-    from weai.socket.main import disconnect_user_sessions
+    from weai.socket.sessions import disconnect_user_sessions
 
     async with get_async_db() as db:
         await Auths.revoke_sessions_by_user_id(user_id, db=db)
@@ -603,7 +603,8 @@ async def create_session_response(
     import time
 
     from weai.env import WEAI_AUTH_COOKIE_SAME_SITE, WEAI_AUTH_COOKIE_SECURE
-    from weai.events import EVENTS, publish_event
+    from weai.events.catalog import EVENTS
+    from weai.events.bus import publish_event
     from weai.utils.access_control import get_permissions
     from weai.utils.mfa import get_auth, get_mfa_config, is_mfa_required
 

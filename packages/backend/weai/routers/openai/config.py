@@ -11,7 +11,8 @@ from pydantic import BaseModel
 
 from weai.constants import ERROR_MESSAGES
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, ENABLE_FORWARD_USER_INFO_HEADERS
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.model_routing.model_routing import get_connections, normalize_connections
 from weai.models.config import Config
 from weai.providers.openai_connections import (

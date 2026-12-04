@@ -294,8 +294,8 @@ async def test_tool_resolution_auto_activates_gworkspace_cli_and_skips_legacy_mc
 async def test_pause_for_tool_approval_attaches_batch_preview_without_breaking_proposal(monkeypatch):
     import weai.agent_runtime.sandbox as sandbox_mod
     import weai.integrations.google_workspace as gw_pkg
-    import weai.models.chats as chats_mod
-    import weai.socket.main as socket_mod
+    import weai.models.chats.repository as chats_mod_repository
+    import weai.utils.tool_approval as tool_approval_module
     import weai.utils.chat_runtime.resource_execution as res_exec_mod
     import weai.utils.mcp.google_workspace_policy as policy_mod
     from weai.utils.tool_approval import pause_for_tool_approval
@@ -328,8 +328,11 @@ async def test_pause_for_tool_approval_attaches_batch_preview_without_breaking_p
 
     monkeypatch.setattr(gw_pkg, 'get_google_workspace_service', lambda: _FakeGwService())
     monkeypatch.setattr(sandbox_mod, 'SandboxClient', _FakeSandboxClient)
-    monkeypatch.setattr(chats_mod.Chats, 'upsert_message_to_chat_by_id_and_message_id', staticmethod(fake_upsert))
-    monkeypatch.setattr(socket_mod, 'get_event_emitter', lambda *_a, **_k: fake_emitter)
+    monkeypatch.setattr(chats_mod_repository.Chats, 'upsert_message_to_chat_by_id_and_message_id', staticmethod(fake_upsert))
+    async def fake_get_event_emitter(*_args, **_kwargs):
+        return fake_emitter
+
+    monkeypatch.setattr(tool_approval_module, 'get_event_emitter', fake_get_event_emitter)
     monkeypatch.setattr(
         res_exec_mod,
         'ResourceAnswerGate',

@@ -8,9 +8,10 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import aiohttp
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from weai.config import BYPASS_ADMIN_ACCESS_CONTROL, DEFAULT_REALTIME_CALL_PROMPT_TEMPLATE
+from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL
+from weai.config.prompts import DEFAULT_REALTIME_CALL_PROMPT_TEMPLATE
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, BYPASS_MODEL_ACCESS_CONTROL, ENABLE_FORWARD_USER_INFO_HEADERS
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.models import Models, ModelVoice
 from weai.utils.access_control import has_permission

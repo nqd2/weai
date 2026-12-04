@@ -7,7 +7,7 @@ from typing import List, Optional
 import requests
 from fastapi import HTTPException, status
 from langchain_core.documents import Document
-from weai.config import UPLOAD_DIR
+from weai.config.paths_storage import UPLOAD_DIR
 from weai.utils.json_codec import JSONCodec
 
 log = logging.getLogger(__name__)

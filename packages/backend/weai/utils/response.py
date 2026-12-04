@@ -3,9 +3,7 @@ from numbers import Number
 from uuid import uuid4
 
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import (
-    chat_completion_chunk_template,
-)
+from weai.utils.message_tree import chat_completion_chunk_template
 
 
 def usage_counter(value):

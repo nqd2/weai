@@ -6,10 +6,10 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from weai.constants import ERROR_MESSAGES
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.users import Users
-from weai.socket.main import get_event_emitter
+from weai.socket.emitter import get_event_emitter
 from weai.utils.ask_user import normalize_ask_user_request
 from weai.utils.json_codec import JSONCodec
 

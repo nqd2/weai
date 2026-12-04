@@ -15,7 +15,8 @@ from starsessions.stores.redis import RedisStore
 
 from weai.bootstrap import lifespan as lifespan_bootstrap
 from weai.bootstrap import static_spa
-from weai.config import CORS_ALLOW_ORIGIN, ENABLE_ADMIN_ANALYTICS, ENV, WEAI_NAME
+from weai.config.webui_chat import CORS_ALLOW_ORIGIN, ENABLE_ADMIN_ANALYTICS
+from weai.env import ENV, WEAI_NAME
 from weai.env import (
     AUDIT_EXCLUDED_PATHS,
     AUDIT_INCLUDED_PATHS,
@@ -75,8 +76,8 @@ from weai.routers import (
     users,
     utils,
 )
-from weai.socket.main import MODELS
-from weai.socket.main import app as socket_app
+import weai.socket.server as _socket_server
+import weai.socket.server as _socket_server
 from weai.utils import logger
 from weai.utils.asgi_middleware import AppHTTPMiddleware, BrowserCORSMiddleware
 from weai.utils.audit import AuditLevel, AuditLoggingMiddleware
@@ -146,7 +147,7 @@ app.state.BASE_MODELS = []
 app.state.faster_whisper_model = None
 app.state.speech_synthesiser = None
 app.state.speech_speaker_embeddings_dataset = None
-app.state.MODELS = MODELS
+app.state.MODELS = _socket_server.MODELS
 app.state.CHAT_COMPLETION_HANDLER = chat_completions.chat_completion
 
 # Middleware stack (last added runs outermost)
@@ -211,7 +212,7 @@ except Exception:
         https_only=WEAI_SESSION_COOKIE_SECURE,
     )
 
-app.mount('/ws', socket_app)
+app.mount('/ws', _socket_server.app)
 
 app.include_router(openai.router, prefix='/openai', tags=['openai'])
 app.include_router(tasks.router, prefix='/api/v1/tasks', tags=['tasks'])

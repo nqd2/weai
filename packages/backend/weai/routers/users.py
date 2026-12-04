@@ -11,16 +11,17 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from weai.config import DEFAULT_USER_PERMISSIONS
+from weai.config.webui_chat import DEFAULT_USER_PERMISSIONS
 from weai.constants import ERROR_MESSAGES
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.env import ENABLE_PROFILE_IMAGE_URL_FORWARDING, PROFILE_IMAGE_ALLOWED_MIME_TYPES, STATIC_DIR
 from weai.internal.db import get_async_session
 from weai.model_routing.tier_service import PlanSnapshot, tier_repository
 from weai.models.auths import ApiKey, Auths
 from weai.models.config import Config
 from weai.models.chat_messages import ChatMessages
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.groups import Groups
 from weai.models.oauth_sessions import OAuthSessions
 from weai.models.users import (
@@ -424,10 +425,10 @@ async def get_default_user_permissions(request: Request, user=Depends(get_admin_
 async def update_default_user_permissions(request: Request, form_data: UserPermissions, user=Depends(get_admin_user)):
     user_permissions = form_data.model_dump(by_alias=True)
     await Config.upsert({'user.permissions': user_permissions})
-    from weai.socket.main import sio
+    import weai.socket.server as _socket_server
 
     try:
-        await sio.emit('access:updated', {})
+        await _socket_server.sio.emit('access:updated', {})
     except Exception:
         log.exception('Unable to refresh default user permissions')
     await publish_event(
@@ -442,7 +443,7 @@ async def update_default_user_permissions(request: Request, form_data: UserPermi
 
 @router.get('/default/permissions/defaults', response_model=UserPermissions)
 async def get_default_user_permissions_defaults(user=Depends(get_admin_user)):
-    from weai.config import DEFAULT_USER_PERMISSIONS
+    from weai.config.webui_chat import DEFAULT_USER_PERMISSIONS
 
     return {
         'workspace': WorkspacePermissions(**DEFAULT_USER_PERMISSIONS.get('workspace', {})),
@@ -1027,7 +1028,7 @@ async def update_user_by_id(
 
             hashed = await get_password_hash(form_data.password)
             if await Auths.update_user_password_by_id(user_id, hashed, db=db):
-                from weai.socket.main import disconnect_user_sessions
+                from weai.socket.sessions import disconnect_user_sessions
 
                 await disconnect_user_sessions(user_id)
 

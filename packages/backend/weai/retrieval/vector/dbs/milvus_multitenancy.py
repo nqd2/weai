@@ -6,18 +6,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from weai.config import (
-    MILVUS_COLLECTION_PREFIX,
-    MILVUS_DB,
-    MILVUS_HNSW_EFCONSTRUCTION,
-    MILVUS_HNSW_M,
-    MILVUS_INDEX_TYPE,
-    MILVUS_IVF_FLAT_NLIST,
-    MILVUS_METRIC_TYPE,
-    MILVUS_SERVER_PEM_PATH,
-    MILVUS_TOKEN,
-    MILVUS_URI,
-)
+from weai.config.vector_dbs import MILVUS_COLLECTION_PREFIX, MILVUS_DB, MILVUS_HNSW_EFCONSTRUCTION, MILVUS_HNSW_M, MILVUS_INDEX_TYPE, MILVUS_IVF_FLAT_NLIST, MILVUS_METRIC_TYPE, MILVUS_SERVER_PEM_PATH, MILVUS_TOKEN, MILVUS_URI
 from weai.env import ENABLE_DB_MIGRATIONS
 from weai.retrieval.vector.dbs.milvus import (
     BM25_STAGING_SUFFIX,

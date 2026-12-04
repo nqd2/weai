@@ -6,12 +6,9 @@ from fastapi import HTTPException
 
 from weai.utils.chat_variables import render_chat_variables, render_user_variables
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import (
-    add_or_update_system_message,
-    convert_logit_bias_input_to_json,
-    deep_update,
-    replace_system_message_content,
-)
+from weai.utils.message_tree import add_or_update_system_message, replace_system_message_content
+from weai.utils.text_utils import convert_logit_bias_input_to_json
+from weai.utils.dict_utils import deep_update
 from weai.utils.task import prompt_template, prompt_variables_template
 
 log = logging.getLogger(__name__)

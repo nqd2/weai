@@ -11,10 +11,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
-from weai.config import CACHE_DIR
+from weai.config.paths_storage import CACHE_DIR
 from weai.constants import ERROR_MESSAGES
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, BYPASS_MODEL_ACCESS_CONTROL
-from weai.events import EVENTS, publish_event, publish_model_provider_request_failed
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event, publish_model_provider_request_failed
 from weai.model_routing.model_routing import (
     FREE_429_MAX_FALLBACKS,
     FREE_429_MAX_SAME_MODEL_RETRIES,
@@ -54,7 +55,7 @@ from weai.utils.auth import get_verified_user
 from weai.utils.dev_wire_log import log_llm_json_response
 from weai.utils.headers import get_headers_and_cookies, get_json_bearer_headers
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import convert_logit_bias_input_to_json
+from weai.utils.text_utils import convert_logit_bias_input_to_json
 from weai.utils.model_ids import strip_provider_model_prefix
 from weai.utils.payload import apply_model_params_to_body_openai, apply_system_prompt_to_body
 from weai.utils.platform_prompt import (

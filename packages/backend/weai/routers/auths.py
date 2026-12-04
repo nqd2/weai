@@ -12,11 +12,8 @@ import jwt
 from aiohttp import BasicAuth, ClientSession
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, Response
-from weai.config import (
-    ENABLE_PASSWORD_AUTH,
-    OAUTH_PROVIDERS,
-    oauth_client_kwargs,
-)
+from weai.config.webui_chat import ENABLE_PASSWORD_AUTH
+from weai.config.auth_oauth import OAUTH_PROVIDERS, oauth_client_kwargs
 from weai.constants import ERROR_MESSAGES
 from weai.env import (
     AIOHTTP_CLIENT_SESSION_SSL,
@@ -34,7 +31,8 @@ from weai.env import (
     WEAI_AUTH_TRUSTED_NAME_HEADER,
     WEAI_AUTH_TRUSTED_ROLE_HEADER,
 )
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.model_routing.tier_service import DEFAULT_PLUS_MONTHLY_LIMIT, tier_repository, validate_plan_inputs
 from weai.models.auths import (
@@ -77,7 +75,7 @@ from weai.utils.auth import (
 from weai.utils.groups import apply_default_group_assignment
 from weai.utils.json_codec import JSONCodec
 from weai.utils.mfa import MFA_CONFIG_KEYS, MfaConfigForm, get_mfa_config, limit_account, update_mfa_config
-from weai.utils.misc import parse_duration, validate_email_format
+from weai.utils.text_utils import parse_duration, validate_email_format
 from weai.utils.rate_limit import RateLimiter
 from pydantic import BaseModel, Field, StrictStr, field_validator
 from sqlalchemy.exc import IntegrityError
@@ -303,7 +301,7 @@ async def update_password(
             except ValueError:
                 raise HTTPException(409, 'Authentication changed. Please sign in again.') from None
             if success:
-                from weai.socket.main import disconnect_user_sessions
+                from weai.socket.sessions import disconnect_user_sessions
 
                 await disconnect_user_sessions(user.id)
                 await publish_event(

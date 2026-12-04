@@ -1,11 +1,7 @@
 from threading import Lock
 
 from fastapi import HTTPException
-from weai.config import (
-    ENABLE_MILVUS_MULTITENANCY_MODE,
-    ENABLE_QDRANT_MULTITENANCY_MODE,
-    VECTOR_DB,
-)
+from weai.config.vector_dbs import ENABLE_MILVUS_MULTITENANCY_MODE, ENABLE_QDRANT_MULTITENANCY_MODE, VECTOR_DB
 from weai.env import USE_SLIM
 from weai.retrieval.vector.main import VectorDBBase
 from weai.retrieval.vector.type import VectorType
@@ -108,9 +104,9 @@ def get_vector_db_client() -> VectorDBBase:
         return VECTOR_DB_CLIENT
     with _vector_client_lock:
         if VECTOR_DB_CLIENT is None:
-            from weai import config
+            import weai.config.vector_dbs as config_vector_dbs
 
-            if VECTOR_DB == VectorType.PGVECTOR and not config.PGVECTOR_DB_URL.startswith('postgres'):
+            if VECTOR_DB == VectorType.PGVECTOR and not config_vector_dbs.PGVECTOR_DB_URL.startswith('postgres'):
                 raise HTTPException(503, 'Configure PGVECTOR_DB_URL for remote vector storage.')
             try:
                 VECTOR_DB_CLIENT = Vector.get_vector(VECTOR_DB)

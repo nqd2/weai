@@ -3,7 +3,7 @@
 import math
 
 from weai.models.chat_messages import ChatMessage, _token_columns
-from weai.models.chats import Chat
+from weai.models.chats.schemas import Chat
 from weai.models.folders import Folder
 from weai.models.groups import group_user_memberships
 from weai.models.users import User

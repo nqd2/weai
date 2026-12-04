@@ -10,7 +10,7 @@ from starlette.responses import Response, StreamingResponse
 
 from weai.constants import ERROR_MESSAGES
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL
-from weai.events import publish_model_provider_request_failed
+from weai.events.bus import publish_model_provider_request_failed
 from weai.models.models import Models
 from weai.providers.anthropic_proxy import count_anthropic_tokens, get_anthropic_request_target
 from weai.providers.openai_connections import _clean_proxy_headers, get_all_models, get_openai_connection

@@ -1,25 +1,25 @@
+"""Catalog configuration and operations."""
+
 from __future__ import annotations
 
-import asyncio
-import inspect
 import logging
-import time
-import uuid
 from typing import Any
-
-from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from weai.env import ENABLE_FUNCTIONS, VERSION
-from weai.models.config import Config
-from weai.retrieval.web.utils import validate_url
-from weai.utils.webhook import post_webhook
+
 
 log = logging.getLogger(__name__)
 
+
 MAX_STRING_LENGTH = 1000
+
+
 EVENT_WEBHOOKS_CONFIG_KEY = 'events.webhooks'
+
+
 LEGACY_WEBHOOK_CONFIG_KEY = 'webhook_url'
+
+
 DEFAULT_WEBHOOK_ID = 'default'
 
 
@@ -700,10 +700,20 @@ class EventDefinitions(BaseModel):
 
 
 EVENTS = EventDefinitions()
+
+
 EVENT_DEFINITIONS = tuple(getattr(EVENTS, field_name) for field_name in EventDefinitions.model_fields)
+
+
 EVENT_DEFINITIONS_BY_NAME = {definition.name: definition for definition in EVENT_DEFINITIONS}
+
+
 EVENT_CATALOG = tuple(definition.name for definition in EVENT_DEFINITIONS)
+
+
 EVENT_CATALOG_SET = set(EVENT_CATALOG)
+
+
 NOTIFICATION_EVENTS = (
     EVENTS.CHAT_FINISHED.name,
     EVENTS.CHAT_FAILED.name,
@@ -739,225 +749,8 @@ SENSITIVE_KEYS = {
     'webhook_token',
 }
 
+
 SAFE_ACTOR_FIELDS = ('id', 'name', 'email', 'role', 'created_at', 'updated_at')
-
-
-def normalize_event_webhook(webhook: dict[str, Any], *, create: bool = False) -> dict[str, Any]:
-    now = int(time.time())
-    webhook_id = str(webhook.get('id') or uuid.uuid4())
-    url = str(webhook.get('url') or '').strip()
-
-    events = [str(event).strip() for event in (webhook.get('events') or ['*']) if str(event).strip()]
-    events = events or ['*']
-    for event_filter in events:
-        if event_filter == '*':
-            continue
-        if event_filter.endswith('.*'):
-            prefix = event_filter[:-2]
-            if prefix and any(event.startswith(f'{prefix}.') for event in EVENT_CATALOG):
-                continue
-            raise ValueError(f'Invalid event pattern: {event_filter}')
-        if event_filter not in EVENT_CATALOG_SET:
-            raise ValueError(f'Invalid event: {event_filter}')
-
-    targets = normalize_event_targets(webhook.get('targets'))
-
-    return {
-        'id': webhook_id,
-        'name': str(webhook.get('name') or ('Default webhook' if webhook_id == DEFAULT_WEBHOOK_ID else 'Webhook')),
-        'url': url,
-        'enabled': bool(webhook.get('enabled', True)),
-        'events': events,
-        'targets': targets,
-        'created_at': int(webhook.get('created_at') or now),
-        'updated_at': now if create or webhook.get('updated_at') is None else int(webhook.get('updated_at') or now),
-    }
-
-
-def normalize_event_targets(targets: Any) -> list[dict[str, str]] | None:
-    if targets is None:
-        return None
-    if not isinstance(targets, list):
-        raise ValueError('Invalid targets')
-
-    normalized = []
-    seen = set()
-    for target in targets:
-        if not isinstance(target, dict):
-            raise ValueError('Invalid target')
-
-        target_type = str(target.get('type') or '').strip()
-        target_id = str(target.get('id') or '').strip()
-        if target_type not in {'user', 'group'} or not target_id:
-            raise ValueError('Invalid target')
-
-        key = (target_type, target_id)
-        if key in seen:
-            continue
-
-        normalized.append({'type': target_type, 'id': target_id})
-        seen.add(key)
-
-    return normalized
-
-
-def event_filter_matches(webhook: dict[str, Any], event_name: str) -> bool:
-    if not webhook.get('enabled', True):
-        return False
-
-    for event_filter in webhook.get('events') or ['*']:
-        if event_filter == '*':
-            return True
-        if event_filter.endswith('.*') and event_name.startswith(f'{event_filter[:-2]}.'):
-            return True
-        if event_name == event_filter:
-            return True
-    return False
-
-
-def event_user_ids(event: 'Event') -> set[str]:
-    user_ids = set()
-    actor = event.actor or {}
-    subject = event.subject or {}
-    data = event.data or {}
-
-    if actor.get('id'):
-        user_ids.add(str(actor['id']))
-
-    if subject.get('type') == 'user' and subject.get('id'):
-        user_ids.add(str(subject['id']))
-
-    if data.get('user_id'):
-        user_ids.add(str(data['user_id']))
-
-    for user_id in data.get('user_ids') or []:
-        if user_id:
-            user_ids.add(str(user_id))
-
-    return user_ids
-
-
-async def event_target_matches(
-    targets: list[dict[str, str]] | None,
-    user_ids: set[str],
-    user_group_ids: dict[str, set[str]] | None = None,
-) -> bool:
-    if targets is None:
-        return True
-    if not targets:
-        return not user_ids
-    if not user_ids:
-        return False
-
-    target_user_ids = {target['id'] for target in targets if target.get('type') == 'user'}
-    if target_user_ids.intersection(user_ids):
-        return True
-
-    target_group_ids = {target['id'] for target in targets if target.get('type') == 'group'}
-    if not target_group_ids:
-        return False
-
-    if user_group_ids is None:
-        from weai.models.groups import Groups
-
-        groups_by_user = await Groups.get_groups_by_member_ids(list(user_ids), include_inherited=True)
-        user_group_ids = {user_id: {group.id for group in groups} for user_id, groups in groups_by_user.items()}
-
-    return any(group_ids.intersection(target_group_ids) for group_ids in user_group_ids.values())
-
-
-async def event_webhook_matches(webhook: dict[str, Any], event: 'Event') -> bool:
-    if not event_filter_matches(webhook, event.event):
-        return False
-
-    return await event_target_matches(webhook.get('targets'), event_user_ids(event))
-
-
-async def get_event_webhooks() -> list[dict[str, Any]]:
-    webhooks = await Config.get(EVENT_WEBHOOKS_CONFIG_KEY, []) or []
-    if not isinstance(webhooks, list):
-        return []
-
-    normalized = []
-    for webhook in webhooks:
-        if not isinstance(webhook, dict):
-            continue
-        try:
-            normalized.append(normalize_event_webhook(webhook))
-        except ValueError:
-            log.exception('Invalid event webhook config skipped')
-    return normalized
-
-
-async def migrate_legacy_webhook_config() -> list[dict[str, Any]]:
-    webhooks = await get_event_webhooks()
-    if any(webhook.get('id') == DEFAULT_WEBHOOK_ID for webhook in webhooks):
-        return webhooks
-
-    now = int(time.time())
-    legacy_url = await Config.get(LEGACY_WEBHOOK_CONFIG_KEY) or ''
-    if not legacy_url:
-        return webhooks
-
-    webhooks = [
-        {
-            'id': DEFAULT_WEBHOOK_ID,
-            'name': 'Default webhook',
-            'url': legacy_url,
-            'enabled': True,
-            'events': ['*'],
-            'targets': None,
-            'created_at': now,
-            'updated_at': now,
-        },
-        *webhooks,
-    ]
-    await Config.upsert({EVENT_WEBHOOKS_CONFIG_KEY: webhooks})
-    return webhooks
-
-
-async def upsert_event_webhook(webhook: dict[str, Any]) -> dict[str, Any]:
-    webhooks = await get_event_webhooks()
-    url = str(webhook.get('url') or '').strip()
-    if url:
-        validate_url(url)
-
-    normalized = normalize_event_webhook(webhook, create=True)
-    replaced = False
-    next_webhooks = []
-
-    for existing in webhooks:
-        if existing.get('id') == normalized['id']:
-            next_webhooks.append(
-                {
-                    **existing,
-                    **normalized,
-                    'created_at': existing.get('created_at') or normalized['created_at'],
-                }
-            )
-            replaced = True
-        else:
-            next_webhooks.append(existing)
-
-    if not replaced:
-        next_webhooks.append(normalized)
-
-    await Config.upsert({EVENT_WEBHOOKS_CONFIG_KEY: next_webhooks})
-    return next(webhook for webhook in next_webhooks if webhook.get('id') == normalized['id'])
-
-
-async def delete_event_webhook(webhook_id: str) -> bool:
-    webhooks = await get_event_webhooks()
-    next_webhooks = [webhook for webhook in webhooks if webhook.get('id') != webhook_id]
-    if len(next_webhooks) == len(webhooks):
-        return False
-
-    values = {EVENT_WEBHOOKS_CONFIG_KEY: next_webhooks}
-    if webhook_id == DEFAULT_WEBHOOK_ID:
-        values[LEGACY_WEBHOOK_CONFIG_KEY] = ''
-
-    await Config.upsert(values)
-    return True
 
 
 class Event(BaseModel):
@@ -982,285 +775,8 @@ class Event(BaseModel):
         return super().model_dump(*args, **kwargs)
 
 
-def _sensitive(key: Any) -> bool:
-    normalized = str(key).lower().replace('-', '_')
-    return (
-        normalized in SENSITIVE_KEYS
-        or normalized.endswith('_token')
-        or normalized.endswith('_secret')
-        or normalized.endswith('_api_key')
-        or normalized.endswith('_key')
-    )
-
-
-def _sanitize(value: Any) -> Any:
-    if hasattr(value, 'model_dump'):
-        value = value.model_dump()
-
-    if isinstance(value, dict):
-        return {key: _sanitize(item) for key, item in value.items() if not _sensitive(key)}
-
-    if isinstance(value, (list, tuple, set)):
-        return [_sanitize(item) for item in value]
-
-    if isinstance(value, str) and len(value) > MAX_STRING_LENGTH:
-        return f'{value[:MAX_STRING_LENGTH]}...'
-
-    return value
-
-
-def _actor(actor: Any | None) -> dict[str, Any] | None:
-    actor = _sanitize(actor)
-    if not actor:
-        return None
-
-    get = actor.get if isinstance(actor, dict) else lambda key: getattr(actor, key, None)
-    data = {field: get(field) for field in SAFE_ACTOR_FIELDS if get(field) is not None}
-    if not data:
-        return None
-
-    data['type'] = get('type') or 'user'
-    return data
-
-
 def event_name(event: EventDefinition | str) -> str:
     name = event.name if isinstance(event, EventDefinition) else str(event)
     if name not in EVENT_CATALOG_SET:
         raise ValueError(f'Unknown event: {name}')
     return name
-
-
-def build_event(
-    request: Request | None,
-    event: EventDefinition | str,
-    *,
-    actor: Any | None = None,
-    subject_id: Any | None = None,
-    subject_type: str | None = None,
-    source: str = 'api',
-    data: dict | None = None,
-    message: str | None = None,
-    event_id: str | None = None,
-) -> Event:
-    event_name_value = event_name(event)
-    app = request.app if request is not None else None
-    parts = event_name_value.split('.')
-    resource = '.'.join(parts[:-1])
-    instance_id = getattr(getattr(app, 'state', None), 'instance_id', None)
-    subject = (
-        {'type': subject_type or resource, 'id': subject_id}
-        if subject_id is not None or subject_type is not None
-        else None
-    )
-
-    return Event(
-        schema=VERSION,
-        id=event_id or str(uuid.uuid4()),
-        event=event_name_value,
-        resource=resource,
-        operation=parts[-1],
-        created_at=int(time.time()),
-        instance_id=instance_id,
-        version=VERSION,
-        source=source,
-        actor=_actor(actor),
-        subject=_sanitize(subject) if subject else None,
-        data=_sanitize(data or {}),
-        message=message,
-    )
-
-
-async def dispatch_webhook_event(app: Any, event: Event) -> None:
-    name = getattr(getattr(app, 'state', None), 'WEAI_NAME', 'WeAI')
-    subject = event.subject or {}
-    subject_id = subject.get('id')
-    definition = EVENT_DEFINITIONS_BY_NAME.get(event.event)
-    message = event.message or (definition.message if definition else event.event)
-    if subject_id:
-        message = f'{message} ({subject_id})'
-
-    for webhook in await get_event_webhooks():
-        if not webhook.get('url') or not await event_webhook_matches(webhook, event):
-            continue
-
-        try:
-            await post_webhook(
-                name,
-                webhook['url'],
-                message,
-                event.model_dump(),
-                description=definition.description if definition else None,
-            )
-        except Exception:
-            log.exception('Event webhook failed for %s', webhook.get('id'))
-
-
-def schedule_webhook_dispatch(app: Any, event: Event) -> None:
-    try:
-        asyncio.create_task(dispatch_webhook_event(app, event))
-    except RuntimeError:
-        log.exception('Event webhook delivery could not be scheduled for %s', event.event)
-
-
-class WebhookEventSink:
-    async def handle_event(self, request: Request, event: Event) -> None:
-        schedule_webhook_dispatch(request.app, event)
-
-
-def schedule_notification_dispatch(app: Any, event: Event) -> None:
-    try:
-        from weai.utils.notifications import dispatch_notification_event
-
-        asyncio.create_task(dispatch_notification_event(app, event))
-    except RuntimeError:
-        log.exception('Notification delivery could not be scheduled for %s', event.event)
-
-
-class NotificationEventSink:
-    async def handle_event(self, request: Request, event: Event) -> None:
-        if event.event in NOTIFICATION_EVENTS:
-            schedule_notification_dispatch(request.app, event)
-
-
-class SocketSessionEventSink:
-    async def handle_event(self, request: Request, event: Event) -> None:
-        from weai.socket.main import refresh_chat_access
-
-        if event.event in {
-            EVENTS.FOLDER_ACCESS_UPDATED.name,
-            EVENTS.FOLDER_UPDATED.name,
-            EVENTS.FOLDER_PARENT_UPDATED.name,
-            EVENTS.FOLDER_DELETED.name,
-            EVENTS.CHAT_DELETED_ALL.name,
-        }:
-            await refresh_chat_access()
-        elif event.event in {
-            EVENTS.CHAT_FOLDER_UPDATED.name,
-            EVENTS.CHAT_DELETED.name,
-            EVENTS.CHAT_ARCHIVED.name,
-        }:
-            subject = event.subject or {}
-            # User-scoped events (archive all, unshare all) recheck every chat.
-            await refresh_chat_access(subject.get('id') if subject.get('type') == 'chat' else None)
-
-        if event.event not in {EVENTS.USER_DELETED.name, EVENTS.USER_ROLE_UPDATED.name}:
-            return
-
-        subject = event.subject or {}
-        if subject.get('type') != 'user' or not subject.get('id'):
-            return
-
-        from weai.socket.main import disconnect_user_sessions
-
-        await disconnect_user_sessions(str(subject['id']))
-
-
-EVENT_SINKS = [SocketSessionEventSink(), WebhookEventSink(), NotificationEventSink()]
-
-
-async def _dispatch_event(request, event_payload):
-    for sink in EVENT_SINKS:
-        try:
-            await sink.handle_event(request, event_payload)
-        except Exception:
-            log.exception('Event sink failed for %s', event_payload.event)
-
-
-async def publish_event(
-    request: Request,
-    event: EventDefinition | str | Event,
-    *,
-    actor: Any | None = None,
-    subject_id: Any | None = None,
-    subject_type: str | None = None,
-    source: str = 'api',
-    data: dict | None = None,
-    message: str | None = None,
-) -> None:
-    """Deliver an event through the existing sinks. Call after committing source changes."""
-    event_payload = (
-        event
-        if isinstance(event, Event)
-        else build_event(
-            request,
-            event,
-            actor=actor,
-            subject_id=subject_id,
-            subject_type=subject_type,
-            source=source,
-            data=data,
-            message=message,
-        )
-    )
-    await _dispatch_event(request, event_payload)
-
-
-async def publish_model_provider_request_failed(
-    request: Request,
-    *,
-    actor: Any | None,
-    provider: str,
-    base_url: str,
-    status: int,
-    requested_model: str | None = None,
-    api_key: str | None = None,
-    upstream_error: Any = None,
-) -> None:
-    error = upstream_error.get('error') if isinstance(upstream_error, dict) else upstream_error
-    error_code = None
-    if isinstance(error, dict):
-        error_code = error.get('code') or error.get('type') or error.get('error_code')
-        error = error.get('message') or error.get('detail') or error
-
-    error_text = str(error or '')
-    marker = f'{error_code or ""} {error_text}'.lower()
-    error_type = (
-        'model_not_found'
-        if status == 404
-        and any(value in marker for value in ('model_not_found', 'model not found', 'does not exist', 'no such model'))
-        else 'authentication_failed'
-        if status in (401, 403)
-        else 'rate_limited'
-        if status == 429
-        else 'server_failed'
-        if status >= 500
-        else 'upstream_error'
-    )
-
-    # Server-log only; the upstream error body is otherwise invisible to admins
-    # (event sinks require an event function or webhook to be configured).
-    log.log(
-        logging.ERROR if status >= 500 else logging.WARNING,
-        'Upstream %s request failed: HTTP %d (%s) url=%s model=%s code=%s message=%s',
-        provider,
-        status,
-        error_type,
-        base_url,
-        requested_model or '-',
-        error_code or '-',
-        error_text[:MAX_STRING_LENGTH] or '-',
-    )
-
-    data = {
-        'error_type': error_type,
-        'status': status,
-        'provider': provider,
-        'base_url': base_url,
-    }
-    if requested_model:
-        data['requested_model'] = requested_model
-    if api_key:
-        data['api_key_suffix'] = f'...{api_key[-4:]}'
-    if error_code:
-        data['upstream_error_code'] = error_code
-    if error:
-        data['upstream_message'] = error
-
-    await publish_event(
-        request,
-        EVENTS.MODEL_PROVIDER_REQUEST_FAILED,
-        actor=actor,
-        subject_id=requested_model,
-        subject_type='model',
-        data=data,
-    )

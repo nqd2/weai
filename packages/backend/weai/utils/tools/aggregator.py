@@ -5,7 +5,7 @@ import re
 
 from fastapi import Request
 
-from weai.config import BYPASS_ADMIN_ACCESS_CONTROL
+from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL
 from weai.env import ENABLE_TOOLS, ENABLE_TOOL_SERVERS
 from weai.models.access_grants import AccessGrants
 from weai.models.config import Config
@@ -13,7 +13,7 @@ from weai.models.groups import Groups
 from weai.models.tools import Tools
 from weai.models.users import UserModel
 from weai.utils.access_control import has_connection_access, has_permission
-from weai.utils.misc import is_string_allowed
+from weai.utils.network_policy import is_string_allowed
 from weai.utils.plugin import (
     get_tool_contents_cache,
     get_tools_cache,

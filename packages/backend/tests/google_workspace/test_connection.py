@@ -153,12 +153,12 @@ async def workspace(monkeypatch, tmp_path, request):
         'tool_server.connections': [],
     }
     monkeypatch.setattr(
-        config.Config, 'get', AsyncMock(side_effect=lambda key, default=None, **kw: settings.get(key, default))
+        config_config.Config, 'get', AsyncMock(side_effect=lambda key, default=None, **kw: settings.get(key, default))
     )
     monkeypatch.setattr(
-        config.Config, 'get_many', AsyncMock(side_effect=lambda *keys, **kw: {k: settings.get(k) for k in keys})
+        config_config.Config, 'get_many', AsyncMock(side_effect=lambda *keys, **kw: {k: settings.get(k) for k in keys})
     )
-    monkeypatch.setattr(config, 'CORS_ALLOW_ORIGIN', ['https://ui.example'])
+    monkeypatch.setattr(config_webui_chat, 'CORS_ALLOW_ORIGIN', ['https://ui.example'])
     monkeypatch.setattr(Groups, 'get_groups_by_member_id', AsyncMock(return_value=[]))
     google = Google()
     service = GoogleWorkspaceConnectionService(session_factory=factory, transport=httpx.MockTransport(google.dispatch))
@@ -352,10 +352,12 @@ async def test_absolute_frontend_return_is_limited_to_allowed_origins(workspace)
 async def test_google_login_ignores_workspace_scopes_in_stored_config(monkeypatch):
     from authlib.integrations.starlette_client import OAuth
 
-    from weai import config
+    import weai.config.auth_oauth as config_auth_oauth
+    import weai.config.webui_chat as config_webui_chat
+    import weai.models.config as config_config
 
     monkeypatch.setattr(
-        config.Config,
+        config_config.Config,
         'get_namespace',
         AsyncMock(
             return_value={
@@ -365,8 +367,8 @@ async def test_google_login_ignores_workspace_scopes_in_stored_config(monkeypatc
             }
         ),
     )
-    await config.load_oauth_providers()
-    client = config.OAUTH_PROVIDERS['google']['register'](OAuth())
+    await config_auth_oauth.load_oauth_providers()
+    client = config_auth_oauth.OAUTH_PROVIDERS['google']['register'](OAuth())
     assert set(client.client_kwargs['scope'].split()) == {'openid', 'email', 'profile'}
 
 

@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from weai.config import WEAI_FAVICON_URL
+from weai.env import WEAI_FAVICON_URL
 from weai.env import (
     AIOHTTP_CLIENT_ALLOW_REDIRECTS,
     AIOHTTP_CLIENT_SESSION_SSL,

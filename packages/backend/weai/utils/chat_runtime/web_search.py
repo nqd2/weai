@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_last_user_message
+from weai.utils.message_tree import get_last_user_message
 
 log = logging.getLogger(__name__)
 

@@ -56,7 +56,7 @@ from weai.documents.models import (
 )
 from weai.documents.revision_integrity import compute_patch_hash
 import weai.models.access_grants
-import weai.models.chats
+import weai.models.chats.schemas
 import weai.models.files
 import weai.models.groups
 import weai.models.users

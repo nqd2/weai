@@ -18,7 +18,7 @@ from weai.env import (
     MODELS_CACHE_TTL,
     REDIS_KEY_PREFIX,
 )
-from weai.events import publish_model_provider_request_failed
+from weai.events.bus import publish_model_provider_request_failed
 from weai.models.access_grants import AccessGrants
 from weai.models.config import Config
 from weai.models.groups import Groups

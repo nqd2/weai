@@ -11,7 +11,7 @@ from authlib.oauth2.rfc6749.errors import OAuth2Error
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 
-from weai.config import CORS_ALLOW_ORIGIN
+from weai.config.webui_chat import CORS_ALLOW_ORIGIN
 from weai.env import FRONTEND_BUILD_DIR, OAUTH_CLIENT_INFO_ENCRYPTION_KEY
 from weai.utils.json_codec import JSONCodec
 

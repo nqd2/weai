@@ -328,7 +328,7 @@ async def test_publish_rejects_invalid_office_bytes_and_pdf_revision():
 @pytest.mark.asyncio
 async def test_agent_execution_mounts_only_chat_scoped_documents(monkeypatch):
     from weai.agent_runtime.tools import sandbox_sync, workspace_exec
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
 
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
     async with engine.begin() as connection:
@@ -536,7 +536,7 @@ async def test_viewer_history_and_source_resolution_check_read_permission(monkey
 @pytest.mark.asyncio
 async def test_publish_rejects_output_after_input_is_removed_from_chat(monkeypatch):
     from weai.agent_runtime.tools import publish
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
 
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
     async with engine.begin() as connection:

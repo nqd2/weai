@@ -9,8 +9,8 @@ import httpx
 import pytest
 
 from weai.main import app
-from weai.config import DEFAULT_CONFIG
-from weai.models.chats import Chats
+from weai.config.defaults import DEFAULT_CONFIG
+from weai.models.chats.repository import Chats
 from weai.routers import app_meta
 from weai.utils.inbox import source_models
 
@@ -189,12 +189,12 @@ async def test_get_verified_user_by_token_returns_none_on_401(monkeypatch):
 
 def test_drive_callback_redirects_to_allowed_frontend_origin(monkeypatch):
     from pathlib import Path
-    from weai import config as weai_config
+    import weai.config.webui_chat as weai_config_webui_chat
     from weai import env as weai_env
     from weai.documents import routes as doc_routes
 
-    monkeypatch.setattr(weai_config, 'CORS_ALLOW_ORIGIN', ['http://127.0.0.1:5173', 'http://localhost:5173'])
-    monkeypatch.setattr(weai_config, 'WEAI_URL', '')
+    monkeypatch.setattr(weai_config_webui_chat, 'CORS_ALLOW_ORIGIN', ['http://127.0.0.1:5173', 'http://localhost:5173'])
+    monkeypatch.setattr(weai_config_webui_chat, 'WEAI_URL', '')
     monkeypatch.setattr(weai_env, 'FRONTEND_BUILD_DIR', Path('/nonexistent-frontend-build'))
 
     request = SimpleNamespace(headers={'origin': 'http://localhost:5173'})

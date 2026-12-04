@@ -3,7 +3,7 @@
 from typing import Any
 
 from weai.utils.chat_runtime.stream_state import output_id
-from weai.utils.misc import get_reasoning_details
+from weai.utils.message_tree import get_reasoning_details
 
 
 def build_non_streaming_output(response_output: Any, choices: list[dict], content: str) -> Any:

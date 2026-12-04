@@ -8,9 +8,10 @@ import shutil
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from weai.config import UPLOAD_DIR
+from weai.config.paths_storage import UPLOAD_DIR
 from weai.constants import ERROR_MESSAGES
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.files import Files
 from weai.models.knowledge import Knowledges

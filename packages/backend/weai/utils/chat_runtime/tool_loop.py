@@ -53,18 +53,8 @@ from weai.utils.chat_runtime.tool_resumption import (
 )
 from weai.utils.context_compaction import compact_messages_for_request
 from weai.utils.files import get_file_url_from_base64
-from weai.utils.misc import (
-    add_or_update_system_message,
-    add_or_update_user_message,
-    convert_output_to_messages,
-    get_content_from_message,
-    get_last_user_message,
-    get_last_user_message_item,
-    get_response_error_detail,
-    get_system_message,
-    replace_system_message_content,
-    set_last_user_message_content,
-)
+from weai.utils.message_tree import add_or_update_system_message, add_or_update_user_message, convert_output_to_messages, get_content_from_message, get_last_user_message, get_last_user_message_item, get_system_message, replace_system_message_content, set_last_user_message_content
+from weai.utils.text_utils import get_response_error_detail
 from weai.utils.task import rag_template
 from weai.utils.tool_approval import pause_for_tool_approval
 from weai.utils.tool_search import resolve_tool_call

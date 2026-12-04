@@ -10,7 +10,7 @@ from weai.models.config import Config
 from weai.models.memories import Memories
 from weai.utils.access_control import has_permission
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import add_or_update_system_message, get_content_from_message
+from weai.utils.message_tree import add_or_update_system_message, get_content_from_message
 
 log = logging.getLogger(__name__)
 

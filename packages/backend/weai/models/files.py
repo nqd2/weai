@@ -7,7 +7,7 @@ import time
 
 # local imports
 from weai.internal.db import Base, JSONField, get_async_db_context
-from weai.utils.misc import sanitize_metadata
+from weai.utils.dict_utils import sanitize_metadata
 from pydantic import BaseModel, ConfigDict, model_validator
 from sqlalchemy import JSON, BigInteger, Column, String, Text, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession

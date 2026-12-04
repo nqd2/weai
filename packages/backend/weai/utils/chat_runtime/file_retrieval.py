@@ -9,7 +9,7 @@ from weai.models.users import UserModel
 from weai.retrieval.utils import get_sources_from_items
 from weai.routers.tasks import generate_queries
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_last_user_message
+from weai.utils.message_tree import get_last_user_message
 
 log = logging.getLogger(__name__)
 

@@ -8,7 +8,7 @@ from urllib.parse import quote, urlparse
 from fastapi import HTTPException
 
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_provider_function
+from weai.utils.message_tree import get_provider_function
 from weai.utils.response import convert_responses_usage_to_chat_completions, get_responses_finish_reason
 
 log = logging.getLogger(__name__)

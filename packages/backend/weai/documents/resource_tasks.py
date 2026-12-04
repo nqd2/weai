@@ -214,7 +214,7 @@ async def call_provider(messages: list[dict], *, max_tokens: int, temperature: f
                         logical_model_id: str | None = None, task_id: str | None = None,
                         max_response_chars: int = 2000, timeout_seconds: int = 90) -> str:
     """Call the configured OpenAI-compatible provider with the exact guarded body."""
-    from weai.config import OPENAI_API_BASE_URLS, OPENAI_API_KEYS
+    from weai.config.providers import OPENAI_API_BASE_URLS, OPENAI_API_KEYS
 
     base_url = (OPENAI_API_BASE_URLS or [''])[0].rstrip('/')
     api_key = (OPENAI_API_KEYS or ['not-needed'])[0]

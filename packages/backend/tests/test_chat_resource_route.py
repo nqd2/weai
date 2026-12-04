@@ -32,7 +32,7 @@ def _install_model_configuration(monkeypatch, main, chat_completions, model_id: 
             'openai.api_base_urls': ['https://api.1min.ai/openai/v1'],
         }
         if key == 'rag.template':
-            from weai.config import DEFAULT_RAG_TEMPLATE
+            from weai.config.prompts import DEFAULT_RAG_TEMPLATE
 
             return DEFAULT_RAG_TEMPLATE
         return values.get(key)

@@ -6,11 +6,11 @@ import re
 from typing import Any
 
 from fastapi.responses import JSONResponse
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.utils.chat_id import is_saved_chat_id
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_content_from_message, get_last_user_message, get_message_list
+from weai.utils.message_tree import get_content_from_message, get_last_user_message, get_message_list
 from weai.utils.payload import apply_params_to_form_data
 from weai.utils.task import (
     prompt_template,
@@ -86,7 +86,7 @@ async def compact_messages_for_request(
 
     event_emitter = None
     if metadata.get('chat_id') and metadata.get('message_id'):
-        from weai.socket.main import get_event_emitter
+        from weai.socket.emitter import get_event_emitter
 
         event_emitter = await get_event_emitter(metadata)
 

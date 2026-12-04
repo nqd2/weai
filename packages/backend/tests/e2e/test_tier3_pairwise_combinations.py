@@ -1031,13 +1031,13 @@ def test_tc_t3_pw_23_persistence_dev_db_reset_protection():
 
 def test_tc_t3_pw_24_provider_gateway_zero_ollama_filter():
     """TC-T3-PW-24: Platform configuration and gateway enforce zero Ollama across config and capabilities."""
-    from weai import config
+    import weai.config.defaults as config_defaults
     from weai.model_routing.model_capabilities import resolve_model_capabilities
     from weai.model_routing.provider_guard import apply_capability_constraints
     from weai.model_routing.provider_errors import ProviderCapabilityUnsupported
 
     # 1. Application-wide config has no Ollama product keys.
-    assert not any(key.startswith(('ollama.', 'rag.ollama.')) for key in config.DEFAULT_CONFIG)
+    assert not any(key.startswith(('ollama.', 'rag.ollama.')) for key in config_defaults.DEFAULT_CONFIG)
 
     # 2. Model capabilities: OpenAI-compatible models support tools; local/unregistered fall back to conservative defaults
     gpt_caps = resolve_model_capabilities("gpt-4o", "https://api.openai.com/v1")

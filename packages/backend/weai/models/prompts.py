@@ -14,7 +14,7 @@ from weai.models.access_grants import AccessGrantModel, AccessGrants
 from weai.models.groups import Groups
 from weai.models.prompt_history import PromptHistories
 from weai.models.users import User, UserModel, UserResponse, Users
-from weai.utils.misc import json_text_variants
+from weai.utils.text_utils import json_text_variants
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import JSON, BigInteger, Boolean, Column, String, Text, cast, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession

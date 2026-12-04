@@ -43,7 +43,7 @@ async def publish_document_output(
     workspace_id = sandbox_sync._workspace_id(__user__, __chat_id__)
     async with get_async_db() as db:
         if is_saved_chat_id(__chat_id__):
-            from weai.models.chats import Chats
+            from weai.models.chats.repository import Chats
 
             chat = await Chats.get_chat_by_id_and_user_id(__chat_id__, __user__['id'], db=db)
             if not chat:

@@ -411,7 +411,7 @@ async def test_publication_rechecks_durable_generation_under_postgres_lock(docum
 
 @pytest.mark.asyncio
 async def test_attach_native_preview_to_chat_checks_actor_and_chat_ownership(document_env, monkeypatch):
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
     from weai.documents.models import ChatResource
     env = document_env
     preview = await _preview(env)

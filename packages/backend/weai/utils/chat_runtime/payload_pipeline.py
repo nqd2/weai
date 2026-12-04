@@ -10,19 +10,15 @@ from typing import Any
 
 from fastapi import Request
 
-from weai.config import (
-    CODE_INTERPRETER_PYODIDE_PROMPT,
-    DEFAULT_CODE_INTERPRETER_PROMPT,
-    DEFAULT_VOICE_MODE_PROMPT_TEMPLATE,
-)
+from weai.config.prompts import CODE_INTERPRETER_PYODIDE_PROMPT, DEFAULT_CODE_INTERPRETER_PROMPT, DEFAULT_VOICE_MODE_PROMPT_TEMPLATE
 from weai.env import ENABLE_QUERIES_CACHE, ENABLE_TOOL_SERVERS
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.folders import Folders
 from weai.models.users import UserModel
 from weai.retrieval.web_search_service import SearchForm, process_web_search
 from weai.routers.tasks import generate_queries
-from weai.socket.main import get_event_call, get_event_emitter
+from weai.socket.emitter import get_event_call, get_event_emitter
 from weai.utils.access_control import has_permission
 from weai.utils.access_control.files import get_owner_accessible_folder_files
 from weai.utils.access_control.folders import has_folder_access
@@ -56,14 +52,8 @@ from weai.utils.chat_runtime.tool_resolution import ToolResolutionAdapters, reso
 from weai.utils.chat_runtime.web_search import WebSearchAdapters, run_chat_web_search
 from weai.utils.context_compaction import apply_summary_checkpoint, compact_messages_for_request
 from weai.utils.memory import add_memory_context
-from weai.utils.misc import (
-    add_or_update_system_message,
-    add_or_update_user_message,
-    get_content_from_message,
-    get_last_user_message,
-    get_system_message,
-    is_raster_image_content_type,
-)
+from weai.utils.message_tree import add_or_update_system_message, add_or_update_user_message, get_content_from_message, get_last_user_message, get_system_message
+from weai.utils.text_utils import is_raster_image_content_type
 from weai.utils.oauth.sso_manager import get_system_oauth_token
 from weai.utils.payload import apply_params_to_form_data, apply_system_prompt_to_body, resolve_system_prompt
 from weai.utils.platform_prompt import (

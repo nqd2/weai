@@ -297,9 +297,9 @@ async def test_revision_outbox_replays_pending_event_with_stable_id(tmp_path, mo
     async def capture_event(_request, event):
         sent.append(event.id)
 
-    import weai.events
+    import weai.events.bus as weai_events_bus
 
-    monkeypatch.setattr(weai.events, 'publish_event', capture_event)
+    monkeypatch.setattr(weai_events_bus, 'publish_event', capture_event)
     request = type(
         'Request',
         (),

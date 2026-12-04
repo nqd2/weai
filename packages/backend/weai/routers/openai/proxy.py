@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, ENABLE_OPENAI_API_PASSTHROUGH
-from weai.events import publish_model_provider_request_failed
+from weai.events.bus import publish_model_provider_request_failed
 from weai.providers.openai_connections import (
     _clean_proxy_headers,
     _read_provider_response,

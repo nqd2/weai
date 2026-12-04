@@ -346,7 +346,8 @@ async def update_skill_files(
     try:
         from types import SimpleNamespace
 
-        from weai.events import EVENTS, publish_event
+        from weai.events.catalog import EVENTS
+        from weai.events.bus import publish_event
         from weai.models.skills import Skills
         from weai.routers.skills import authorized_skill
 

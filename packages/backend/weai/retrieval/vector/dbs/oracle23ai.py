@@ -39,18 +39,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Union
 
 import oracledb
-from weai.config import (
-    ORACLE_DB_DSN,
-    ORACLE_DB_PASSWORD,
-    ORACLE_DB_POOL_INCREMENT,
-    ORACLE_DB_POOL_MAX,
-    ORACLE_DB_POOL_MIN,
-    ORACLE_DB_USE_WALLET,
-    ORACLE_DB_USER,
-    ORACLE_VECTOR_LENGTH,
-    ORACLE_WALLET_DIR,
-    ORACLE_WALLET_PASSWORD,
-)
+from weai.config.vector_dbs import ORACLE_DB_DSN, ORACLE_DB_PASSWORD, ORACLE_DB_POOL_INCREMENT, ORACLE_DB_POOL_MAX, ORACLE_DB_POOL_MIN, ORACLE_DB_USE_WALLET, ORACLE_DB_USER, ORACLE_VECTOR_LENGTH, ORACLE_WALLET_DIR, ORACLE_WALLET_PASSWORD
 from weai.retrieval.vector.main import (
     GetResult,
     SearchResult,

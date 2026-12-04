@@ -118,7 +118,7 @@ async def test_chat_analysis_atomic_publication_and_scope(postgres_resource_db, 
     from weai.documents import document_analysis_tasks as analysis, worker
     from weai.documents.document_analysis_trace import read_analysis_trace
     from weai.documents.resource_tasks import request_task_cancel
-    from weai.models.chats import Chat
+    from weai.models.chats.schemas import Chat
     from weai.models.chat_messages import ChatMessage
 
     sessions = postgres_resource_db
@@ -234,7 +234,7 @@ async def test_chat_analysis_atomic_publication_and_scope(postgres_resource_db, 
         elif change == 'revoke':
             await db.delete(await db.get(ChatResource, 'grant'))
         elif change == 'newer_message':
-            from weai.models.chats import Chats
+            from weai.models.chats.repository import Chats
 
             async with Chats.edit_message_output('analysis-chat', 'response', db=db) as message:
                 message['meta']['document_analysis']['task_id'] = 'newer-run'

@@ -14,13 +14,13 @@ from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
 from weai.env import ENABLE_CHAT_RESPONSE_STREAM_INPLACE_APPEND
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.tasks import append_response_stream, save_response_stream
 from weai.utils.access_control import has_permission
 from weai.utils.chat_id import is_saved_chat_id
 from weai.utils.json_codec import JSONCodec, dumps_bytes
-from weai.utils.misc import get_last_assistant_message
+from weai.utils.message_tree import get_last_assistant_message
 from weai.utils.response import handle_responses_streaming_event, normalize_usage, update_usage_snapshot
 
 DEFAULT_REASONING_TAGS = [

@@ -4,7 +4,7 @@ import logging
 import re
 
 from weai.utils.files import get_image_base64_from_url, get_image_url_from_base64
-from weai.utils.misc import is_raster_image_content_type
+from weai.utils.text_utils import is_raster_image_content_type
 
 log = logging.getLogger(__name__)
 

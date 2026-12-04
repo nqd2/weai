@@ -8,9 +8,10 @@ from fastapi.concurrency import run_in_threadpool
 from langchain_core.documents import Document
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from weai.config import Config
+from weai.models.config import Config
 from weai.constants import ERROR_MESSAGES
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.files import Files
 from weai.retrieval.ingestion import (
@@ -32,7 +33,7 @@ from weai.retrieval.utils import get_content_from_url, is_youtube_url
 from weai.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
 from weai.retrieval.web_search_service import SearchForm, process_web_search
 from weai.utils.auth import get_verified_user
-from weai.utils.misc import calculate_sha256_string
+from weai.utils.text_utils import calculate_sha256_string
 
 log = logging.getLogger(__name__)
 

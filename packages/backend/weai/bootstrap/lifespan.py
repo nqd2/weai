@@ -12,13 +12,9 @@ from cryptography.fernet import InvalidToken
 from fastapi import FastAPI, Request
 from starlette.datastructures import Headers
 
-from weai.config import (
-    THREAD_POOL_SIZE,
-    THREAD_POOL_THREAD_NAME_PREFIX,
-    async_reset_config,
-    initialize_config_environment,
-    seed_registered_defaults,
-)
+from weai.config.webui_chat import THREAD_POOL_SIZE, THREAD_POOL_THREAD_NAME_PREFIX
+from weai.config.defaults import async_reset_config, seed_registered_defaults
+from weai.config.paths_storage import initialize_config_environment
 from weai.env import (
     ENABLE_TOOL_SERVERS,
     INSTANCE_ID,
@@ -29,17 +25,16 @@ from weai.env import (
     WEAI_ADMIN_PASSWORD,
     WEBSOCKET_MANAGER,
 )
-from weai.events import EVENTS, migrate_legacy_webhook_config, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.webhooks import migrate_legacy_webhook_config
+from weai.events.bus import publish_event
 from weai.models.config import Config
 from weai.retrieval.model_factory import get_ef, get_rf
 from weai.retrieval.utils import get_embedding_function, get_reranking_function
-from weai.socket.main import (
-    periodic_session_pool_cleanup,
-    periodic_socket_authentication,
-    periodic_usage_pool_cleanup,
-    redis_event_listener,
-    sio,
-)
+from weai.socket.sessions import periodic_session_pool_cleanup, periodic_socket_authentication, periodic_usage_pool_cleanup
+from weai.socket.emitter import redis_event_listener
+import weai.socket.server as _socket_server
+from weai.socket import chat_handlers as _socket_chat_handlers, ydoc_handlers as _socket_ydoc_handlers
 from weai.tasks import redis_task_command_listener, redis_task_heartbeat
 from weai.utils.auth import create_admin_user
 from weai.utils.logger import start_logger
@@ -95,7 +90,7 @@ async def revision_outbox_dispatch_loop(app: FastAPI, *, interval_seconds: int =
 
 
 async def initialize_runtime_config(app: FastAPI) -> None:
-    # Migrate legacy access_control → access_grants on boot.
+    # Migrate legacy access_control â†’ access_grants on boot.
     from weai.utils.access_control import migrate_access_control
 
     connections = await Config.get('tool_server.connections', []) or []
@@ -292,8 +287,8 @@ async def lifespan(app: FastAPI):
     if WEBSOCKET_MANAGER == 'redis':
         app.state.redis_event_listener = asyncio.create_task(redis_event_listener())
         # socket.io only starts listening on its first connect; event call answers need it earlier
-        sio.manager_initialized = True
-        sio.manager.initialize()
+        _socket_server.sio.manager_initialized = True
+        _socket_server.sio.manager.initialize()
 
     app.state.periodic_socket_authentication = asyncio.create_task(periodic_socket_authentication())
     app.state.periodic_usage_pool_cleanup = asyncio.create_task(periodic_usage_pool_cleanup())

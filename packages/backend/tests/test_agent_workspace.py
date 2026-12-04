@@ -39,7 +39,7 @@ async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypa
     from weai.agent_runtime.tools import publish, sandbox_sync, workspace_exec
     from weai.documents.models import ChatResource, Document
     from weai.internal import db as database
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
     from weai.models.files import File, FileForm, Files
     from weai.models.folders import Folders
     from weai.storage import provider

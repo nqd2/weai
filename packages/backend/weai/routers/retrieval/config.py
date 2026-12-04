@@ -6,7 +6,7 @@ from typing import Union
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from weai.config import Config
+from weai.models.config import Config
 from weai.constants import ERROR_MESSAGES
 from weai.env import DEVICE_TYPE, USE_SLIM
 from weai.retrieval.model_factory import (

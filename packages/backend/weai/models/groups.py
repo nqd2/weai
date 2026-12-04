@@ -254,7 +254,7 @@ async def refresh_group_sessions(user_ids):
         return
     # Import lazily to avoid models/socket import cycles. A committed write must not
     # be reported as failed just because a client has already disconnected.
-    from weai.socket.main import disconnect_sessions_for_users
+    from weai.socket.sessions import disconnect_sessions_for_users
 
     try:
         await disconnect_sessions_for_users(user_ids, refresh_access=True)

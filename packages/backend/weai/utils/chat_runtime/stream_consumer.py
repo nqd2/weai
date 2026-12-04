@@ -12,7 +12,7 @@ from weai.env import (
     ENABLE_CHAT_RESPONSE_BASE64_IMAGE_URL_CONVERSION,
     ENABLE_RESPONSES_API_STATEFUL,
 )
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.utils.chat_runtime.image_inputs import get_image_urls
 from weai.utils.chat_runtime.response_delta import ResponseDeltaBuffer
 from weai.utils.chat_runtime.stream_state import (
@@ -27,7 +27,7 @@ from weai.utils.chat_runtime.stream_state import (
 )
 from weai.utils.files import convert_markdown_base64_images
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_reasoning_details
+from weai.utils.message_tree import get_reasoning_details
 from weai.utils.response import (
     get_response_delta_key,
     handle_responses_streaming_event,

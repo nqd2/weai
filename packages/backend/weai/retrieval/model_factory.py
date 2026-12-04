@@ -7,13 +7,8 @@ import os
 import tiktoken
 from fastapi import HTTPException, Request
 
-from weai.config import (
-    Config,
-    RAG_EMBEDDING_MODEL_AUTO_UPDATE,
-    RAG_EMBEDDING_MODEL_TRUST_REMOTE_CODE,
-    RAG_RERANKING_MODEL_AUTO_UPDATE,
-    RAG_RERANKING_MODEL_TRUST_REMOTE_CODE,
-)
+from weai.models.config import Config
+from weai.config.retrieval import RAG_EMBEDDING_MODEL_AUTO_UPDATE, RAG_EMBEDDING_MODEL_TRUST_REMOTE_CODE, RAG_RERANKING_MODEL_AUTO_UPDATE, RAG_RERANKING_MODEL_TRUST_REMOTE_CODE
 from weai.constants import ERROR_MESSAGES
 from weai.env import (
     DEVICE_TYPE,

@@ -10,18 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import text
 from starlette.responses import Response
 
-from weai.config import (
-    DEFAULT_LOCALE,
-    ENABLE_ADMIN_ANALYTICS,
-    ENABLE_ADMIN_CHAT_ACCESS,
-    ENABLE_ADMIN_EXPORT,
-    GOOGLE_DRIVE_API_KEY,
-    GOOGLE_DRIVE_APP_ID,
-    IFRAME_CSP,
-    OAUTH_PROVIDERS,
-    WEAI_AUTH,
-    WEAI_NAME,
-)
+from weai.config.webui_chat import DEFAULT_LOCALE, ENABLE_ADMIN_ANALYTICS, ENABLE_ADMIN_EXPORT, IFRAME_CSP
+from weai.env import ENABLE_ADMIN_CHAT_ACCESS, WEAI_AUTH, WEAI_NAME
+from weai.config.retrieval import GOOGLE_DRIVE_API_KEY, GOOGLE_DRIVE_APP_ID
+from weai.config.auth_oauth import OAUTH_PROVIDERS
 from weai.env import (
     DEPLOYMENT_ID,
     ENABLE_EASTER_EGGS,
@@ -44,7 +36,7 @@ from weai.models.groups import Groups, resolve_group_default_models
 from weai.models.users import Users
 from weai.releases.release_routes import local_changelog
 from weai.routers.models_runtime import get_models
-from weai.socket.main import get_models_in_use
+from weai.socket.sessions import get_models_in_use
 from weai.utils.auth import decode_token, get_http_authorization_cred, get_verified_user, is_valid_token
 
 log = logging.getLogger(__name__)

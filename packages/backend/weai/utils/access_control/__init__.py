@@ -3,7 +3,7 @@ from copy import deepcopy
 from typing import Any
 
 from fastapi import HTTPException
-from weai.config import DEFAULT_USER_PERMISSIONS
+from weai.config.webui_chat import DEFAULT_USER_PERMISSIONS
 from weai.models.access_grants import (
     normalize_access_grants,
     strip_anyone_access_grants,
@@ -156,7 +156,7 @@ async def has_connection_access(
     - Missing, None, or empty access_grants → private, admin-only
     - access_grants has entries → delegates to ``has_access``
     """
-    from weai.config import BYPASS_ADMIN_ACCESS_CONTROL
+    from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL
 
     if user.role == 'admin' and BYPASS_ADMIN_ACCESS_CONTROL:
         return True

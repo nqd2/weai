@@ -17,7 +17,7 @@ from weai.models.users import UserModel
 from weai.utils.access_control import has_connection_access
 from weai.utils.headers import bearer_auth_header, get_custom_headers, include_user_info_headers, normalize_bearer_token
 from weai.utils.mcp.client import MCPClient, OAuthTokenAuth
-from weai.utils.misc import is_string_allowed
+from weai.utils.network_policy import is_string_allowed
 from weai.utils.oauth.sso_manager import get_system_oauth_token
 
 log = logging.getLogger(__name__)

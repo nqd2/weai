@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from pydantic import ValidationError
 
-from weai.events import EVENTS
+from weai.events.catalog import EVENTS
 from weai.model_routing.tier_service import (
     DEFAULT_PLUS_MONTHLY_LIMIT,
     PlanSnapshot,

@@ -32,7 +32,7 @@ from weai.utils import tool_approval
 from weai.utils.tools import builtin_registry as builtin_tools_mod
 from weai.utils.chat_runtime import tool_execution
 from weai.utils.chat_runtime.tool_results import process_tool_result
-from weai.utils.misc import convert_output_to_messages
+from weai.utils.message_tree import convert_output_to_messages
 from weai.utils.tool_approval import ResolveToolCallForm
 
 

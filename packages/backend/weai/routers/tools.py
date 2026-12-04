@@ -9,7 +9,8 @@ from typing import Literal, Optional
 
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from weai.config import BYPASS_ADMIN_ACCESS_CONTROL, CACHE_DIR, IFRAME_CSP
+from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL, IFRAME_CSP
+from weai.config.paths_storage import CACHE_DIR
 from weai.constants import ERROR_MESSAGES
 from weai.env import (
     AIOHTTP_CLIENT_SESSION_SSL,
@@ -17,7 +18,8 @@ from weai.env import (
     ENABLE_TOOL_SERVERS,
     ENABLE_TOOLS,
 )
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.access_grants import AccessGrants
 from weai.models.config import Config
@@ -41,7 +43,7 @@ from weai.utils.access_control import (
 from weai.utils.auth import get_admin_user, get_verified_user
 from weai.utils.mcp.apps import app_csp, ui_resource_uri, verify_app_binding
 from weai.utils.mcp.client import tool_visible_to
-from weai.utils.misc import is_string_allowed
+from weai.utils.network_policy import is_string_allowed
 from weai.utils.plugin import (
     get_tool_contents_cache,
     get_tool_module_from_cache,

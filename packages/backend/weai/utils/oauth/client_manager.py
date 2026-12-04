@@ -14,7 +14,7 @@ from cryptography.fernet import InvalidToken
 from fastapi import HTTPException, status
 from starlette.responses import RedirectResponse
 
-from weai.config import OAUTH_CLIENT_TIMEOUT
+from weai.config.webui_chat import OAUTH_CLIENT_TIMEOUT
 from weai.env import AIOHTTP_CLIENT_ALLOW_REDIRECTS, AIOHTTP_CLIENT_SESSION_SSL, ENABLE_TOOL_SERVERS
 from weai.integrations.google_workspace.registry import (
     GOOGLE_WORKSPACE_TOOL_IDS,

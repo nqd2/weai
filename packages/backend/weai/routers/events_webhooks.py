@@ -6,16 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
 from weai.env import VERSION
-from weai.events import (
-    EVENTS,
-    delete_event_webhook,
-    get_event_webhooks,
-    publish_event,
-    upsert_event_webhook,
-)
-from weai.events import (
-    get_event_catalog as get_event_catalog_items,
-)
+from weai.events.catalog import EVENTS
+from weai.events.webhooks import delete_event_webhook, get_event_webhooks, upsert_event_webhook
+from weai.events.bus import publish_event
+from weai.events.catalog import get_event_catalog as get_event_catalog_items
 from weai.utils.auth import get_admin_user
 
 router = APIRouter()

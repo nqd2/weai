@@ -407,7 +407,7 @@ class KnowledgeTable:
                     q = filter.get('query')
                     if q:
                         if filter.get('include_content'):
-                            from weai.config import RAG_FILE_CONTENT_SEARCH_MAX_CHARS
+                            from weai.config.retrieval import RAG_FILE_CONTENT_SEARCH_MAX_CHARS
 
                             # Use ->> (as_string) instead of CAST(-> AS TEXT)
                             # to avoid PostgreSQL "invalid memory alloc request
@@ -568,7 +568,7 @@ class KnowledgeTable:
                     query_key = filter.get('query')
                     if query_key:
                         if filter.get('include_content'):
-                            from weai.config import RAG_FILE_CONTENT_SEARCH_MAX_CHARS
+                            from weai.config.retrieval import RAG_FILE_CONTENT_SEARCH_MAX_CHARS
 
                             # Use ->> (as_string) instead of CAST(-> AS TEXT)
                             # to avoid PostgreSQL memory allocation failures on

@@ -13,9 +13,9 @@ async def test_document_summary_tools_stay_loaded_when_tool_search_defers_large_
     config_module.Config = type('Config', (), {})
     monkeypatch.setitem(sys.modules, 'weai.models.config', config_module)
 
-    misc_module = types.ModuleType('weai.utils.misc')
+    misc_module = types.ModuleType('weai.utils.message_tree')
     misc_module.add_or_update_system_message = lambda _text, messages, **_kwargs: messages
-    monkeypatch.setitem(sys.modules, 'weai.utils.misc', misc_module)
+    monkeypatch.setitem(sys.modules, 'weai.utils.message_tree', misc_module)
 
     tool_utils = types.ModuleType('weai.utils.tools.schema_compiler')
     tool_utils.get_async_tool_function_and_apply_extra_params = AsyncMock(return_value=lambda: None)
@@ -73,9 +73,9 @@ async def test_apply_tool_search_auto_defers_unrelated_builtins_when_mcp_schemas
     config_module.Config = type('Config', (), {})
     monkeypatch.setitem(sys.modules, 'weai.models.config', config_module)
 
-    misc_module = types.ModuleType('weai.utils.misc')
+    misc_module = types.ModuleType('weai.utils.message_tree')
     misc_module.add_or_update_system_message = lambda _text, messages, **_kwargs: messages
-    monkeypatch.setitem(sys.modules, 'weai.utils.misc', misc_module)
+    monkeypatch.setitem(sys.modules, 'weai.utils.message_tree', misc_module)
 
     tool_utils = types.ModuleType('weai.utils.tools.schema_compiler')
     tool_utils.get_async_tool_function_and_apply_extra_params = AsyncMock(return_value=lambda: None)
@@ -178,7 +178,7 @@ async def test_codex_hybrid_defers_all_connection_types_and_lists_sources_in_sea
     # Core tools stay direct.
     assert 'ask_user' not in deferred
     assert 'read_agent_artifact' not in deferred
-    # No <available_tools> dump in system prompt — Codex-style source listing lives in search_tools description.
+    # No <available_tools> dump in system prompt â€” Codex-style source listing lives in search_tools description.
     assert '<available_tools>' not in messages[0]['content']
     search_desc = tools['search_tools']['spec']['description']
     assert '- github (1 tool): create_issue' in search_desc

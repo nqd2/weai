@@ -12,7 +12,7 @@ from weai.models.access_grants import AccessGrant, AccessGrantModel, AccessGrant
 from weai.models.groups import Groups
 from weai.models.model_history import ModelHistories, ModelHistory, model_snapshot
 from weai.models.users import User, UserModel, UserResponse, Users
-from weai.utils.misc import json_text_variants
+from weai.utils.text_utils import json_text_variants
 from weai.utils.validate import validate_image_url
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationInfo, field_validator, model_validator
 from sqlalchemy import BigInteger, Boolean, Column, String, Text, cast, delete, func, or_, select, update

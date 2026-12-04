@@ -6,7 +6,7 @@ from typing import Literal, Optional
 from fastapi import Request
 from pydantic import BaseModel, Field
 
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.utils.chat_id import is_saved_chat_id
 from weai.utils.json_codec import JSONCodec
 

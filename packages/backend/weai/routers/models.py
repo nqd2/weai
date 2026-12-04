@@ -19,14 +19,15 @@ from fastapi import (
     status,
 )
 from fastapi.responses import RedirectResponse, StreamingResponse
-from weai.config import BYPASS_ADMIN_ACCESS_CONTROL
+from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL
 from weai.constants import ERROR_MESSAGES
 from weai.env import (
     BYPASS_MODEL_ACCESS_CONTROL,
     ENABLE_PROFILE_IMAGE_URL_FORWARDING,
     PROFILE_IMAGE_ALLOWED_MIME_TYPES,
 )
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.access_grants import AccessGrants
 from weai.models.config import Config

@@ -17,7 +17,7 @@ from sqlalchemy import delete, select
 
 from weai.internal.db import get_async_session
 from weai.models.access_grants import AccessGrants
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.utils.auth import get_verified_user
 
 from .drive import DriveError, Gateway, NATIVE_TO_OFFICE
@@ -566,7 +566,7 @@ async def resume_chat_resource_wait(
     user=Depends(get_verified_user),
     db=Depends(get_async_session),
 ):
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
     from .resource_wait_watcher import fetch_resource_progress, schedule_resource_wait_watcher
 
     chat = await Chats.get_accessible_chat_by_id(chat_id, user, db=db, permission='write')

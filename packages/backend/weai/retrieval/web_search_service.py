@@ -9,7 +9,8 @@ from fastapi.concurrency import run_in_threadpool
 from langchain_core.documents import Document
 from pydantic import BaseModel
 
-from weai.config import Config, DEFAULT_LOCALE
+from weai.models.config import Config
+from weai.config.webui_chat import DEFAULT_LOCALE
 from weai.constants import ERROR_MESSAGES
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, USER_AGENT
 from weai.retrieval.ingestion import save_docs_to_vector_db
@@ -49,7 +50,7 @@ from weai.retrieval.web.yacy import search_yacy
 from weai.retrieval.web.yandex import search_yandex
 from weai.retrieval.web.ydc import search_youcom
 from weai.utils.access_control import has_permission
-from weai.utils.misc import calculate_sha256_string
+from weai.utils.text_utils import calculate_sha256_string
 
 log = logging.getLogger(__name__)
 
