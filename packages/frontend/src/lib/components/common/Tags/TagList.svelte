@@ -6,8 +6,17 @@
 	import TagItem from './TagItem.svelte';
 	const dispatch = createEventDispatcher();
 
-	export let tags = [];
-	export let disabled = false;
+	interface Props {
+		onDelete?: ((event: CustomEvent<any>) => void) | undefined;
+		tags?: any;
+		disabled?: boolean;
+	}
+
+	let { onDelete = undefined, tags = [], disabled = false }: Props = $props();
+	const notifyDelete = (detail?: any) => {
+		if (onDelete) onDelete(new CustomEvent('delete', { detail }));
+		else dispatch('delete', detail);
+	};
 </script>
 
 {#each tags as tag}
@@ -15,7 +24,7 @@
 		{tag}
 		{disabled}
 		onDelete={() => {
-			dispatch('delete', tag.name);
+			notifyDelete(tag.name);
 		}}
 	/>
 {/each}

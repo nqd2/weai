@@ -1,19 +1,27 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import dayjs from 'dayjs';
 
-	import { onMount, getContext, createEventDispatcher } from 'svelte';
+	import { getContext, createEventDispatcher } from 'svelte';
 	const i18n = getContext('i18n');
 	const dispatch = createEventDispatcher();
 
 	import Modal from '$lib/components/common/Modal.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
-	export let show = false;
+	interface Props {
+		onSubmit?: ((event: CustomEvent<any>) => void) | undefined;
+		show?: boolean;
+	}
 
-	let name = $i18n.t('Untitled');
-	let content = '';
+	let { onSubmit = undefined, show = $bindable() }: Props = $props();
 
+	let name = $state($i18n.t('Untitled'));
+	let content = $state('');
+
+	const notifySubmit = (detail?: any) => {
+		if (onSubmit) onSubmit(new CustomEvent('submit', { detail }));
+		else dispatch('submit', detail);
+	};
 </script>
 
 <Modal
@@ -28,7 +36,7 @@
 			aria-label={$i18n.t('Close')}
 			class="self-center dark:text-white"
 			type="button"
-			on:click={() => {
+			onclick={() => {
 				show = false;
 			}}
 		>
@@ -38,7 +46,8 @@
 	<div class="flex flex-col md:flex-row w-full h-full md:space-x-4 dark:text-gray-200">
 		<form
 			class="flex flex-col w-full h-full"
-			on:submit|preventDefault={() => {
+			onsubmit={(event) => {
+				event.preventDefault();
 				if (name.trim() === '' || content.trim() === '') {
 					toast.error($i18n.t('Please fill in all fields.'));
 					name = name.trim();
@@ -46,7 +55,7 @@
 					return;
 				}
 
-				dispatch('submit', {
+				notifySubmit({
 					name,
 					content
 				});

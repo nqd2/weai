@@ -1,8 +1,14 @@
 <script lang="ts">
 	import { createEventDispatcher, onDestroy, onMount } from 'svelte';
+	interface Props {
+		onVisible?: ((event: CustomEvent<any>) => void) | undefined;
+		children?: import('svelte').Snippet;
+	}
+
+	let { onVisible = undefined, children }: Props = $props();
 	const dispatch = createEventDispatcher();
 
-	let loaderElement: HTMLElement;
+	let loaderElement: HTMLElement = $state();
 
 	let observer;
 	let intervalId;
@@ -13,7 +19,7 @@
 				entries.forEach((entry) => {
 					if (entry.isIntersecting) {
 						intervalId = setInterval(() => {
-							dispatch('visible');
+							notifyVisible();
 						}, 100);
 						// dispatch('visible');
 						// observer.unobserve(loaderElement); // Stop observing until content is loaded
@@ -41,8 +47,12 @@
 			clearInterval(intervalId);
 		}
 	});
+	const notifyVisible = (detail?: any) => {
+		if (onVisible) onVisible(new CustomEvent('visible', { detail }));
+		else dispatch('visible', detail);
+	};
 </script>
 
 <div bind:this={loaderElement}>
-	<slot />
+	{@render children?.()}
 </div>

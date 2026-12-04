@@ -1,4 +1,10 @@
 <script lang="ts">
+	import { copyEditorDraft } from '../copyEditorDraft.svelte';
+	import { getChatVariablesPreview, serializeModelEditor } from './modelEditorSerializer';
+	import ModelVersionBar from './ModelVersionBar.svelte';
+	import ModelIdentitySection from './ModelIdentitySection.svelte';
+	import ModelPromptVariablesSection from './ModelPromptVariablesSection.svelte';
+	import ModelEditor from './ModelEditor.svelte';
 	import ModelSettingsLabel from './ModelSettingsLabel.svelte';
 	import { toast } from 'svelte-sonner';
 	import { v4 as uuidv4 } from 'uuid';
@@ -7,11 +13,9 @@
 	import ModelHistory from './ModelHistory.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import DiffEditorModal from '$lib/components/common/DiffEditorModal.svelte';
-
 	import { onMount, onDestroy, getContext, tick } from 'svelte';
 	import { config, models, tools, user, settings, visibleControls } from '$lib/stores';
 	import { WEAI_API_BASE_URL, WEAI_BASE_URL, DEFAULT_CAPABILITIES } from '$lib/constants';
-
 	import { getTools } from '$lib/apis/tools';
 	import { getSkills } from '$lib/apis/skills';
 	import { getModelsDefaults } from '$lib/apis/configs';
@@ -24,69 +28,46 @@
 		type ModelSnapshot
 	} from '$lib/apis/models';
 	import { uploadFile, deleteFileById } from '$lib/apis/files';
-
 	import AdvancedParams from '$lib/components/chat/Settings/Advanced/AdvancedParams.svelte';
 	import ModelControls from '$lib/components/admin/Settings/Models/ModelControls.svelte';
-	import ModelSelector from '$lib/components/chat/ModelSelector/Selector.svelte';
-	import Tags from '$lib/components/common/Tags.svelte';
+
 	import Knowledge from '$lib/components/workspace/Models/Knowledge.svelte';
 	import ToolsSelector from '$lib/components/workspace/Models/ToolsSelector.svelte';
 	import TypeaheadSelector from './TypeaheadSelector.svelte';
 	import SkillsSelector from '$lib/components/workspace/Models/SkillsSelector.svelte';
 	import Capabilities from '$lib/components/workspace/Models/Capabilities.svelte';
 	import Textarea from '$lib/components/common/Textarea.svelte';
-	import AccessControl from '../common/AccessControl.svelte';
+
 	import Spinner from '$lib/components/common/Spinner.svelte';
-	import ChevronLeft from '$lib/components/icons/ChevronLeft.svelte';
+
 	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';
 	import ModelSettingsSection from './ModelSettingsSection.svelte';
 	import ProviderDetails from './ProviderDetails.svelte';
-	import LanguageModeSelect from '$lib/components/common/LanguageModeSelect.svelte';
+
 	import LocalizedPromptSuggestions from './LocalizedPromptSuggestions.svelte';
-	import PromptSuggestions from './PromptSuggestions.svelte';
-	import Photo from '$lib/components/icons/Photo.svelte';
+	import PromptSuggestionsWithSlots from './PromptSuggestions.svelte';
+
 	import AccessControlModal from '../common/AccessControlModal.svelte';
-	import AccessButton from '$lib/components/common/AccessButton.svelte';
+
 	import { copyToClipboard } from '$lib/utils/clipboard';
-	import { extractInputVariables } from '$lib/utils/promptVariables';
+
 	import {
 		modelControlTranslationSource,
-		pruneEmptyLocaleEntries,
 		resolveLocalizedPromptSuggestions
 	} from '$lib/utils/localizedContent';
-
 	const i18n: any = getContext('i18n');
 	const formId = `model-editor-${uuidv4()}`;
-
-	export let onSubmit: Function = () => {};
-	export let onAccessUpdate: Function = () => {};
-	export let readOnly = false;
-	export let onBack: null | Function = null;
-
-	export let model: any = null;
-	export let providerModel: unknown = null;
-	export let edit = false;
-	export let admin = false;
-
-	export let preset = true;
-
-	let loading = false;
-	let historyMenu: ModelHistory;
-	let selectedVersion: (ModelHistoryEntry & { snapshot: ModelSnapshot }) | null = null;
-	let selectingVersion = false;
-	let promotingVersion = false;
-	$: historical = !!selectedVersion || selectingVersion;
-	let commitMessage = '';
-	let savedDraft = '';
-	let defaultMeta: Record<string, any> = {};
-	let allowNavigation = false;
-	let showDiscard = false;
-	let afterDiscard: (() => void) | null = null;
-	$: configurationChanged =
-		!!savedDraft &&
-		(JSON.stringify(modelInfo) !== savedDraft ||
-			!!backgroundFile);
-	$: dirty = configurationChanged || (!!savedDraft && !!commitMessage);
+	let loading = $state(false);
+	let historyMenu: ModelHistory = $state.raw();
+	let selectedVersion: (ModelHistoryEntry & { snapshot: ModelSnapshot }) | null = $state(null);
+	let selectingVersion = $state(false);
+	let promotingVersion = $state(false);
+	let commitMessage = $state('');
+	let savedDraft = $state('');
+	let defaultMeta: Record<string, any> = $state({});
+	let allowNavigation = $state(false);
+	let showDiscard = $state(false);
+	let afterDiscard: (() => void) | null = $state(null);
 	const discardThen = (action: () => void) => {
 		if (!dirty) return action();
 		afterDiscard = action;
@@ -101,56 +82,39 @@
 				goto(to.url.href);
 			});
 	});
-
-	let backgroundFile: File | null = null;
-	let backgroundInput: HTMLInputElement;
-	let backgroundPreview: string | null = null;
+	let backgroundFile: File | null = $state(null);
+	let backgroundInput: HTMLInputElement = $state();
+	let backgroundPreview: string | null = $state(null);
 	const clearBackgroundPreview = () => {
 		if (backgroundPreview) URL.revokeObjectURL(backgroundPreview);
 		backgroundPreview = null;
 	};
 	onDestroy(clearBackgroundPreview);
 	let success = false;
-
-	let filesInputElement;
-	let inputFiles;
-
-	let showSystemPrompt = true;
-	let showAdvanced = false;
-	let showPreview = false;
-	let customPromptDraft: any[] | null = null;
-	let showAccessControlModal = false;
-
-	let loaded = false;
-
+	let filesInputElement = $state.raw<HTMLInputElement>();
+	let inputFiles = $state.raw<FileList>();
+	let showSystemPrompt = $state(true);
+	let showAdvanced = $state(false);
+	let showPreview = $state(false);
+	let customPromptDraft: any[] | null = $state(null);
+	let showAccessControlModal = $state(false);
+	let loaded = $state(false);
 	// ///////////
 	// model
 	// ///////////
-
-	let id = '';
-	let name = '';
-	let languages: { code: string; title: string }[] = [];
-	let editingLocale = '';
-
-	let enableDescription = true;
-
-	$: if (!edit) {
-		if (name) {
-			id = name
-				.replace(/\s+/g, '-')
-				.replace(/[^a-zA-Z0-9-]/g, '')
-				.toLowerCase();
-		}
-	}
-
-	let system = '';
-	let showComparison = false;
+	let id = $state('');
+	let name = $state('');
+	let languages: { code: string; title: string }[] = $state([]);
+	let editingLocale = $state('');
+	let enableDescription = $state(true);
+	let system = $state('');
+	let showComparison = $state(false);
 	let comparison: {
 		id: string;
 		modelId: string | undefined;
 		versionId: string | null | undefined;
 		content: string;
-	} | null = null;
+	} | null = $state(null);
 	const compareRevision = () => {
 		if (!loaded || readOnly || historical || loading || promotingVersion) return;
 		comparison = { id, modelId: model?.id, versionId: model?.version_id, content: system };
@@ -172,7 +136,7 @@
 		system = content;
 		showSystemPrompt = true;
 	};
-	let info: any = {
+	let info: any = $state({
 		id: '',
 		base_model_id: null,
 		name: '',
@@ -188,47 +152,45 @@
 		params: {
 			system: ''
 		}
-	};
-
-	let params: Record<string, any> = {
+	});
+	let params: Record<string, any> = $state({
 		system: ''
-	};
-	$: reportedModel =
-		providerModel ??
-		$models.find((entry) => entry.id === (info.base_model_id || id)) ??
-		(info.base_model_id ? null : model);
-
-	$: modifiedParamCount = Object.entries(params).reduce((count, [key, value]) => {
-		if (key === 'system' || key === 'model_controls') return count;
-		if (key === 'custom_params') {
-			return count + Object.keys(value ?? {}).filter((name) => name.trim()).length;
-		}
-		return count + (value != null && value !== '' ? 1 : 0);
-	}, 0);
-
-	let knowledge = [];
-	let toolIds = [];
-	let subagents = { model_ids: [] as string[] };
-	let skillIds = [];
-	let skillsList = [];
-
-
-	let capabilities = { ...DEFAULT_CAPABILITIES };
-	let defaultFeatureIds = [];
-	let builtinTools: Record<string, boolean> = {};
-
-	let accessGrants: any[] = [];
-	export let suggestionTags: { name: string }[] = [];
-
-	$: translatedLocales = Object.entries(info?.meta?.i18n ?? {})
-		.filter(([_, value]: [string, any]) => Object.keys(value ?? {}).length > 0)
-		.map(([locale]) => locale);
-	$: editingLocaleLabel = languages.find((language) => language.code === editingLocale)?.title;
-
-	$: localizedField = (field: string) => info?.meta?.i18n?.[editingLocale]?.[field] ?? '';
+	});
+	let knowledge = $state([]);
+	let toolIds = $state([]);
+	let subagents = $state({ model_ids: [] as string[] });
+	let skillIds = $state([]);
+	let skillsList = $state([]);
+	let capabilities = $state({ ...DEFAULT_CAPABILITIES });
+	let defaultFeatureIds = $state([]);
+	let builtinTools: Record<string, boolean> = $state({});
+	let accessGrants: any[] = $state([]);
+	interface Props {
+		onSubmit?: Function;
+		onAccessUpdate?: Function;
+		readOnly?: boolean;
+		onBack?: null | Function;
+		model?: any;
+		providerModel?: unknown;
+		edit?: boolean;
+		admin?: boolean;
+		preset?: boolean;
+		suggestionTags?: { name: string }[];
+	}
+	let {
+		onSubmit = () => {},
+		onAccessUpdate = () => {},
+		readOnly = false,
+		onBack = null,
+		model = $bindable(null),
+		providerModel = null,
+		edit = false,
+		admin = false,
+		preset = true,
+		suggestionTags = $bindable([])
+	}: Props = $props();
 	const setLocalizedField = (field: string, value: string) => {
 		if (!editingLocale) return;
-
 		info.meta.i18n = {
 			...(info.meta.i18n ?? {}),
 			[editingLocale]: {
@@ -238,84 +200,21 @@
 		};
 		info = info;
 	};
-
 	const clearLocalizedField = (field: string) => {
 		if (!editingLocale || !info.meta.i18n?.[editingLocale]) return;
-
 		const nextLocale = { ...info.meta.i18n[editingLocale] };
 		delete nextLocale[field];
-
 		const nextI18n = { ...(info.meta.i18n ?? {}) };
 		if (Object.keys(nextLocale).length === 0) {
 			delete nextI18n[editingLocale];
 		} else {
 			nextI18n[editingLocale] = nextLocale;
 		}
-
 		info.meta.i18n = nextI18n;
 		info = info;
 	};
-
-	const chatVariableKeyRegex = /^[a-z][a-z0-9_]*$/;
-	const getChatVariablesPreview = (prompt: string) => {
-		const variables = extractInputVariables(prompt);
-		const warnings: string[] = [];
-		const seenDefinitions: Record<string, string> = {};
-		const typedRegex = /{{\s*chat\.variables\.([a-zA-Z0-9_.-]+)\s*\|\s*([^}]*)\s*}}/g;
-		const typedUserRegex = /{{\s*user\.variables\.([a-zA-Z0-9_.-]+)\s*\|\s*([^}]*)\s*}}/g;
-
-		for (const match of prompt.matchAll(typedRegex)) {
-			const key = match[1];
-			const definition = match[2].trim();
-			if (seenDefinitions[key] && seenDefinitions[key] !== definition) {
-				warnings.push(`${key} has conflicting duplicate definitions`);
-			}
-			seenDefinitions[key] = definition;
-		}
-
-		const fields = Object.entries(variables)
-			.filter(([name]) => name.startsWith('chat.variables.'))
-			.map(([name, field]) => ({ key: name.replace('chat.variables.', ''), ...(field as any) }));
-		const userFields = Object.entries(variables)
-			.filter(([name]) => name.startsWith('user.variables.'))
-			.map(([name]) => ({ key: name.replace('user.variables.', '') }));
-
-		for (const match of prompt.matchAll(typedUserRegex)) {
-			warnings.push(`${match[1]} uses metadata, but User Variables are configured by each user`);
-		}
-
-		for (const field of fields) {
-			const key = field.key;
-			if (!chatVariableKeyRegex.test(key)) {
-				warnings.push(`${key} must be lowercase snake case`);
-				continue;
-			}
-
-			if (
-				field.type === 'select' &&
-				(!Array.isArray(field.options) || field.options.length === 0)
-			) {
-				warnings.push(`${key} select needs options=[...]`);
-			}
-		}
-
-		for (const field of userFields) {
-			if (!chatVariableKeyRegex.test(field.key)) {
-				warnings.push(`${field.key} must be lowercase snake case`);
-			}
-		}
-
-		return { fields, userFields, warnings };
-	};
-
-	$: chatVariablesPreview = getChatVariablesPreview(system ?? '');
-
-	$: includeHidden =
-		$user?.role === 'admin' || ($user?.permissions?.workspace?.models_hidden ?? false);
-
 	const getBaseModelItems = (models: any[] = []) => {
 		const currentModelId = (model as any)?.id;
-
 		return models
 			.filter(
 				(baseModel) =>
@@ -335,122 +234,12 @@
 				model: baseModel
 			}));
 	};
-
 	const loadSuggestionTags = async () => {
 		const res: string[] = await (preset ? getModelTags : getBaseModelTags)(
 			localStorage.token
 		).catch(() => []);
 		suggestionTags = res.map((tag) => ({ name: tag }));
 	};
-
-	const toModelKnowledgeReference = (item: any) => {
-		if (!item || typeof item !== 'object') {
-			return item;
-		}
-
-		return Object.fromEntries(
-			[
-				'id',
-				'name',
-				'type',
-				'description',
-				'context',
-				'legacy',
-				'collection_name',
-				'collection_names'
-			]
-				.filter((key) => item[key] !== undefined && item[key] !== null && item[key] !== '')
-				.map((key) => [key, item[key]])
-		);
-	};
-
-	$: modelInfo = (() => {
-		const modelInfo = structuredClone(info);
-
-		modelInfo.id = id;
-		modelInfo.name = name;
-
-		modelInfo.params = { ...modelInfo.params, ...params };
-
-		if (edit) delete modelInfo.access_grants;
-		else modelInfo.access_grants = accessGrants;
-		modelInfo.meta.capabilities = capabilities;
-		if (subagents.model_ids.length > 0) {
-			modelInfo.meta.subagents = { model_ids: subagents.model_ids };
-		} else {
-			delete modelInfo.meta.subagents;
-		}
-
-		if (enableDescription) {
-			modelInfo.meta.description =
-				(modelInfo.meta.description ?? '').trim() === '' ? null : modelInfo.meta.description;
-		} else {
-			modelInfo.meta.description = null;
-		}
-
-		if (knowledge.length > 0) {
-			modelInfo.meta.knowledge = knowledge.map(toModelKnowledgeReference);
-		} else {
-			if (modelInfo.meta.knowledge) {
-				delete modelInfo.meta.knowledge;
-			}
-		}
-
-		if (toolIds.length > 0) {
-			modelInfo.meta.toolIds = toolIds;
-		} else {
-			if (modelInfo.meta.toolIds) {
-				delete modelInfo.meta.toolIds;
-			}
-		}
-
-		if (skillIds.length > 0) {
-			modelInfo.meta.skillIds = skillIds;
-		} else {
-			if (modelInfo.meta.skillIds) {
-				delete modelInfo.meta.skillIds;
-			}
-		}
-
-		if (defaultFeatureIds.length > 0 || defaultMeta.defaultFeatureIds?.length > 0) {
-			modelInfo.meta.defaultFeatureIds = defaultFeatureIds;
-		} else {
-			if (modelInfo.meta.defaultFeatureIds) {
-				delete modelInfo.meta.defaultFeatureIds;
-			}
-		}
-
-		if (
-			Object.keys(builtinTools).length > 0 ||
-			Object.keys(defaultMeta.builtinTools ?? {}).length > 0
-		) {
-			modelInfo.meta.builtinTools = builtinTools;
-		} else {
-			if (modelInfo.meta.builtinTools) {
-				delete modelInfo.meta.builtinTools;
-			}
-		}
-
-		modelInfo.meta.i18n = pruneEmptyLocaleEntries(modelInfo.meta.i18n);
-		if (Object.keys(modelInfo.meta.i18n).length === 0) {
-			delete modelInfo.meta.i18n;
-		}
-
-		modelInfo.params.system = system.trim() === '' ? null : system;
-		modelInfo.params.stop = params.stop
-			? (typeof params.stop === 'string' ? params.stop.split(',') : params.stop).filter((s) =>
-					s.trim()
-				)
-			: null;
-		Object.keys(modelInfo.params).forEach((key) => {
-			if (modelInfo.params[key] === '' || modelInfo.params[key] === null) {
-				delete modelInfo.params[key];
-			}
-		});
-
-		return modelInfo;
-	})();
-
 	const preventReadOnlyEdit = (event: Event) => {
 		if (readOnly && event.target instanceof Element && event.target.closest('fieldset:disabled')) {
 			if (event instanceof KeyboardEvent && event.key === 'Tab') return;
@@ -458,52 +247,38 @@
 			event.stopPropagation();
 		}
 	};
-
 	const submitHandler = async () => {
 		if (readOnly || loading || historical || (edit && !configurationChanged)) return;
 		loading = true;
-
 		if (id === '') {
 			toast.error($i18n.t('Model ID is required.'));
 			loading = false;
-
 			return;
 		}
-
 		if (/\s/.test(id)) {
 			toast.error($i18n.t('Model ID cannot contain whitespace.'));
 			loading = false;
-
 			return;
 		}
-
 		if (name === '') {
 			toast.error($i18n.t('Model Name is required.'));
 			loading = false;
-
 			return;
 		}
-
 		if (preset && !info.base_model_id) {
 			toast.error($i18n.t('Base Model is required.'));
 			loading = false;
-
 			return;
 		}
-
 		if (knowledge.some((item) => item.status === 'uploading')) {
 			toast.error($i18n.t('Please wait until all files are uploaded.'));
 			loading = false;
-
 			return;
 		}
-
-		info = structuredClone(modelInfo);
-
+		info = copyEditorDraft(modelInfo);
 		let saveAttempted = false;
 		let uploadedId: string | null = null;
 		const previousBackground = info.meta.background_image_url;
-
 		try {
 			if (backgroundFile) {
 				const uploaded = await uploadFile(localStorage.token, backgroundFile, null, false, false);
@@ -531,17 +306,15 @@
 					await deleteFileById(localStorage.token, fileId).catch(() => {});
 				}
 			}
-
 			toast.error(`${error?.detail ?? error?.message ?? error}`);
 		} finally {
 			loading = false;
 			success = false;
 		}
 	};
-
 	const loadModel = async (value: any) => {
 		customPromptDraft = null;
-		model = value ? structuredClone(value) : null;
+		model = value ? copyEditorDraft(value) : null;
 		backgroundFile = null;
 		commitMessage = '';
 		editingLocale = '';
@@ -550,37 +323,31 @@
 			model.meta ??= {};
 			name = model.name;
 			await tick();
-
 			id = model.id;
-
 			enableDescription = model?.meta?.description !== null;
-
 			if (model.base_model_id) {
 				const base_model = $models
 					.filter(
-						(m) => (!m?.preset && !(m?.arena ?? false)) || (edit && m.id === model.base_model_id)
+						(m) =>
+							(!('preset' in m && m.preset) && !('arena' in m && m.arena)) ||
+							(edit && m.id === model.base_model_id)
 					)
 					.find((m) => [model.base_model_id, `${model.base_model_id}:latest`].includes(m.id));
-
 				console.log('base_model', base_model);
-
 				if (base_model) {
 					model.base_model_id = base_model.id;
 				} else if (!edit) {
 					model.base_model_id = null;
 				}
 			}
-
 			system = model?.params?.system ?? '';
 			showSystemPrompt = !system.trim();
-
 			params = { system: '', ...model?.params };
 			params.stop = params?.stop
 				? (typeof params.stop === 'string' ? params.stop.split(',') : (params?.stop ?? [])).join(
 						','
 					)
 				: null;
-
 			knowledge = (model?.meta?.knowledge ?? []).map((item) => {
 				if (item?.collection_name && item?.type !== 'file') {
 					return {
@@ -599,11 +366,9 @@
 					return item;
 				}
 			});
-
 			toolIds = model?.meta?.toolIds ?? [];
 			subagents = { model_ids: model?.meta?.subagents?.model_ids ?? [] };
 			skillIds = model?.meta?.skillIds ?? [];
-
 			// Per-model overrides take precedence over admin defaults
 			capabilities = {
 				...DEFAULT_CAPABILITIES,
@@ -612,13 +377,10 @@
 			};
 			defaultFeatureIds = model?.meta?.defaultFeatureIds ?? defaultMeta.defaultFeatureIds ?? [];
 			builtinTools = model?.meta?.builtinTools ?? defaultMeta.builtinTools ?? {};
-
 			accessGrants = model?.access_grants ?? [];
-
-			info = structuredClone(model);
+			info = copyEditorDraft(model);
 			info.meta.i18n = info.meta.i18n ?? {};
 		}
-
 		await tick();
 		savedDraft = JSON.stringify(modelInfo);
 	};
@@ -637,7 +399,6 @@
 			toast.error(`${error}`);
 		}
 	};
-
 	onMount(async () => {
 		languages = await getLanguages();
 		await tools.set((await getTools(localStorage.token).catch(() => null)) ?? []);
@@ -645,1055 +406,636 @@
 		if (suggestionTags.length === 0) {
 			await loadSuggestionTags();
 		}
-
 		// Fetch admin-configured default model metadata so the editor
 		// reflects the actual defaults rather than hardcoded values
 		const modelsConfig = await getModelsDefaults(localStorage.token).catch(() => null);
 		defaultMeta = modelsConfig?.DEFAULT_MODEL_METADATA ?? {};
-
 		// Use admin defaults as base, falling back to hardcoded defaults
 		capabilities = { ...DEFAULT_CAPABILITIES, ...(defaultMeta.capabilities ?? {}) };
 		defaultFeatureIds = defaultMeta.defaultFeatureIds ?? [];
 		builtinTools = defaultMeta.builtinTools ?? {};
-
 		// Scroll to top 'workspace-container' element
 		const workspaceContainer = document.getElementById('workspace-container');
 		if (workspaceContainer) {
 			workspaceContainer.scrollTop = 0;
 		}
-
 		await loadModel(model);
 		loaded = true;
 	});
+	let historical = $derived(!!selectedVersion || selectingVersion);
+	$effect(() => {
+		if (!edit) {
+			if (name) {
+				id = name
+					.replace(/\s+/g, '-')
+					.replace(/[^a-zA-Z0-9-]/g, '')
+					.toLowerCase();
+			}
+		}
+	});
+	let modelInfo = $derived(
+		serializeModelEditor({
+			info,
+			id,
+			name,
+			params,
+			edit,
+			accessGrants,
+			capabilities,
+			subagents,
+			enableDescription,
+			knowledge,
+			toolIds,
+			skillIds,
+			defaultFeatureIds,
+			builtinTools,
+			defaultMeta,
+			system
+		})
+	);
+	let configurationChanged = $derived(
+		!!savedDraft && (JSON.stringify(modelInfo) !== savedDraft || !!backgroundFile)
+	);
+	let dirty = $derived(configurationChanged || (!!savedDraft && !!commitMessage));
+	let reportedModel = $derived(
+		providerModel ??
+			$models.find((entry) => entry.id === (info.base_model_id || id)) ??
+			(info.base_model_id ? null : model)
+	);
+	let modifiedParamCount = $derived(
+		Object.entries(params).reduce((count, [key, value]) => {
+			if (key === 'system' || key === 'model_controls') return count;
+			if (key === 'custom_params') {
+				return count + Object.keys(value ?? {}).filter((name) => name.trim()).length;
+			}
+			return count + (value != null && value !== '' ? 1 : 0);
+		}, 0)
+	);
+	let translatedLocales = $derived(
+		Object.entries(info?.meta?.i18n ?? {})
+			.filter(([_, value]: [string, any]) => Object.keys(value ?? {}).length > 0)
+			.map(([locale]) => locale)
+	);
+	let editingLocaleLabel = $derived(
+		languages.find((language) => language.code === editingLocale)?.title
+	);
+	let localizedField = $derived(
+		(field: string) => info?.meta?.i18n?.[editingLocale]?.[field] ?? ''
+	);
+	let chatVariablesPreview = $derived(getChatVariablesPreview(system ?? ''));
+	let includeHidden = $derived(
+		$user?.role === 'admin' || ($user?.permissions?.workspace?.models_hidden ?? false)
+	);
+	import type { NamedSlotComponent } from '$lib/components/common/namedSlotComponent';
+	const PromptSuggestions = PromptSuggestionsWithSlots as unknown as NamedSlotComponent<
+		typeof PromptSuggestionsWithSlots,
+		'label'
+	>;
 </script>
 
-	{#if loaded}
-		<DiffEditorModal
-			bind:show={showComparison}
-			initialContent={comparison?.content ?? ''}
-			filePath="system-prompt.md"
-			onApply={applyComparison}
-		/>
-		<input
-			bind:this={backgroundInput}
-			type="file"
-			accept="image/png,image/jpeg,image/webp,image/gif"
-			hidden
-			on:change={async () => {
-				const selected = backgroundInput.files?.[0];
-				backgroundInput.value = '';
-				if (!selected || readOnly || loading) return;
+{#if loaded}
+	<DiffEditorModal
+		bind:show={showComparison}
+		initialContent={comparison?.content ?? ''}
+		filePath="system-prompt.md"
+		onApply={applyComparison}
+	/>
+	<input
+		bind:this={backgroundInput}
+		type="file"
+		accept="image/png,image/jpeg,image/webp,image/gif"
+		hidden
+		onchange={async () => {
+			const selected = backgroundInput.files?.[0];
+			backgroundInput.value = '';
+			if (!selected || readOnly || loading) return;
+			loading = true;
+			const candidate = URL.createObjectURL(selected);
+			try {
+				if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(selected.type)) {
+					throw new Error($i18n.t('Background image must be PNG, JPEG, WebP, or GIF.'));
+				}
+				if (selected.size > 5 * 1024 * 1024)
+					throw new Error($i18n.t('Background image must be at most 5 MiB.'));
+				const image = new Image();
+				image.src = candidate;
+				await image.decode();
+				if (image.naturalWidth * image.naturalHeight > 25_000_000) {
+					throw new Error($i18n.t('Background image must be at most 25 megapixels.'));
+				}
+				clearBackgroundPreview();
+				backgroundPreview = candidate;
+				backgroundFile = selected;
+			} catch (error) {
+				URL.revokeObjectURL(candidate);
+				toast.error(error instanceof Error ? error.message : $i18n.t('Invalid background image.'));
+			} finally {
+				loading = false;
+			}
+		}}
+	/>
+	<ConfirmDialog
+		bind:show={showDiscard}
+		title={$i18n.t('Discard unsaved changes?')}
+		message={$i18n.t('Your unsaved changes will be lost.')}
+		onConfirm={() => {
+			allowNavigation = true;
+			afterDiscard?.();
+		}}
+	/>
+	<AccessControlModal
+		disabled={loading}
+		bind:show={showAccessControlModal}
+		bind:accessGrants
+		accessRoles={preset ? ['read', 'write'] : ['read']}
+		share={$user?.permissions?.sharing?.models || $user?.role === 'admin'}
+		sharePublic={$user?.permissions?.sharing?.public_models || $user?.role === 'admin'}
+		shareUsers={($user?.permissions?.access_grants?.allow_users ?? true) || $user?.role === 'admin'}
+		allowGroups={($user?.permissions?.access_grants?.allow_groups ?? true) ||
+			$user?.role === 'admin'}
+		onChange={async (grants) => {
+			if (edit && model?.id) {
 				loading = true;
-				const candidate = URL.createObjectURL(selected);
 				try {
-					if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(selected.type)) {
-						throw new Error($i18n.t('Background image must be PNG, JPEG, WebP, or GIF.'));
-					}
-					if (selected.size > 5 * 1024 * 1024)
-						throw new Error($i18n.t('Background image must be at most 5 MiB.'));
-					const image = new Image();
-					image.src = candidate;
-					await image.decode();
-					if (image.naturalWidth * image.naturalHeight > 25_000_000) {
-						throw new Error($i18n.t('Background image must be at most 25 megapixels.'));
-					}
-					clearBackgroundPreview();
-					backgroundPreview = candidate;
-					backgroundFile = selected;
-				} catch (error) {
-					URL.revokeObjectURL(candidate);
-					toast.error(
-						error instanceof Error ? error.message : $i18n.t('Invalid background image.')
+					const saved = await updateModelAccessGrants(
+						localStorage.token,
+						model.id,
+						model.name,
+						grants
 					);
+					model.access_grants = copyEditorDraft(saved.access_grants);
+					accessGrants = copyEditorDraft(saved.access_grants);
+					onAccessUpdate(saved);
+					toast.success($i18n.t('Saved'));
+				} catch (error) {
+					accessGrants = copyEditorDraft(model.access_grants ?? []);
+					toast.error(`${error?.detail ?? error}`);
 				} finally {
 					loading = false;
 				}
-			}}
+			}
+		}}
+	/>
+	<div class="flex h-full min-h-0 w-full flex-col">
+		<ModelVersionBar
+			bind:historyMenu
+			bind:selectedVersion
+			bind:selectingVersion
+			bind:promotingVersion
+			bind:allowNavigation
+			{discardThen}
+			bind:showAccessControlModal
+			{languages}
+			bind:editingLocale
+			{readOnly}
+			{onBack}
+			{model}
+			{edit}
+			{admin}
+			{productionHandler}
+			{historical}
+			{dirty}
+			{translatedLocales}
 		/>
-		<ConfirmDialog
-			bind:show={showDiscard}
-			title={$i18n.t('Discard unsaved changes?')}
-			message={$i18n.t('Your unsaved changes will be lost.')}
-			on:confirm={() => {
-				allowNavigation = true;
-				afterDiscard?.();
-			}}
-		/>
-		<AccessControlModal
-			disabled={loading}
-			bind:show={showAccessControlModal}
-			bind:accessGrants
-			accessRoles={preset ? ['read', 'write'] : ['read']}
-			share={$user?.permissions?.sharing?.models || $user?.role === 'admin'}
-			sharePublic={$user?.permissions?.sharing?.public_models || $user?.role === 'admin'}
-			shareUsers={($user?.permissions?.access_grants?.allow_users ?? true) ||
-				$user?.role === 'admin'}
-			allowGroups={($user?.permissions?.access_grants?.allow_groups ?? true) ||
-				$user?.role === 'admin'}
-			onChange={async (grants) => {
-				if (edit && model?.id) {
-					loading = true;
-					try {
-						const saved = await updateModelAccessGrants(
-							localStorage.token,
-							model.id,
-							model.name,
-							grants
-						);
-						model.access_grants = structuredClone(saved.access_grants);
-						accessGrants = structuredClone(saved.access_grants);
-						onAccessUpdate(saved);
-						toast.success($i18n.t('Saved'));
-					} catch (error) {
-						accessGrants = structuredClone(model.access_grants ?? []);
-						toast.error(`${error?.detail ?? error}`);
-					} finally {
-						loading = false;
-					}
-				}
-			}}
-		/>
-
-		<div class="flex h-full min-h-0 w-full flex-col">
-			<div class="flex shrink-0 items-center gap-3" class:px-3={!admin}>
-				{#if onBack}
-					<button
-						class="flex h-6 w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-md text-xs text-gray-400 transition-colors duration-75 hover:text-gray-700 dark:text-gray-600 dark:hover:text-gray-300"
-						type="button"
-						on:click={() => {
-							discardThen(() => {
-								allowNavigation = true;
-								onBack?.();
-							});
-						}}
-					>
-						<ChevronLeft className="size-3" strokeWidth="2" />
-						<span>{$i18n.t('Back')}</span>
-					</button>
-				{/if}
-
-				{#if edit && model?.version_id && !readOnly}
-					<ModelHistory
-						bind:this={historyMenu}
-						{model}
-						{dirty}
-						bind:selected={selectedVersion}
-						bind:selecting={selectingVersion}
-						bind:promoting={promotingVersion}
-						onProduction={productionHandler}
+		{#if selectingVersion}
+			<div class="flex flex-1 justify-center py-8"><Spinner variant="brand" /></div>
+		{:else if selectedVersion}
+			<section aria-label={$i18n.t('Model version preview')} class="min-h-0 flex-1">
+				{#key selectedVersion.id}
+					<ModelEditor
+						model={{ id: model.id, ...selectedVersion.snapshot }}
+						edit
+						readOnly
+						{admin}
+						preset={!!selectedVersion.snapshot.base_model_id}
 					/>
-				{/if}
-				<div class="ms-auto flex shrink-0 items-center gap-1 pr-0.5">
-					{#if !historical && !readOnly}
-						<LanguageModeSelect
-							bind:value={editingLocale}
-							{languages}
-							{translatedLocales}
-							className="w-fit"
-						/>
-					{/if}
-
-					{#if !historical && !readOnly && ($user?.permissions?.sharing?.models || $user?.role === 'admin')}
-						<AccessButton on:click={() => (showAccessControlModal = true)} />
-					{/if}
-				</div>
+				{/key}
+			</section>
+			<div class="flex shrink-0 justify-end py-2" class:px-1={admin} class:px-3={!admin}>
+				<button
+					type="button"
+					class="flex h-7 items-center gap-1.5 rounded-lg bg-gray-900 px-2.5 text-xs text-white transition hover:bg-black disabled:opacity-60 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
+					disabled={promotingVersion}
+					onclick={() => historyMenu.requestPromotion()}
+				>
+					{$i18n.t('Set as Production')}
+				</button>
 			</div>
-
-			{#if selectingVersion}
-				<div class="flex flex-1 justify-center py-8"><Spinner variant="brand" /></div>
-			{:else if selectedVersion}
-				<section aria-label={$i18n.t('Model version preview')} class="min-h-0 flex-1">
-					{#key selectedVersion.id}
-						<svelte:self
-							model={{ id: model.id, ...selectedVersion.snapshot }}
-							edit
-							readOnly
-							{admin}
-							preset={!!selectedVersion.snapshot.base_model_id}
-						/>
-					{/key}
-				</section>
-				<div class="flex shrink-0 justify-end py-2" class:px-1={admin} class:px-3={!admin}>
-					<button
-						type="button"
-						class="flex h-7 items-center gap-1.5 rounded-lg bg-gray-900 px-2.5 text-xs text-white transition hover:bg-black disabled:opacity-60 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
-						disabled={promotingVersion}
-						on:click={() => historyMenu.requestPromotion()}
-					>
-						{$i18n.t('Set as Production')}
-					</button>
-				</div>
-			{/if}
-			<div
-				class:hidden={historical}
-				class="min-h-0 w-full flex-1 overflow-y-auto px-1 scrollbar-hover"
-			>
-				<input
-					bind:this={filesInputElement}
-					bind:files={inputFiles}
-					type="file"
-					hidden
-					accept="image/*"
-					on:change={() => {
-						let reader = new FileReader();
-						reader.onload = (event) => {
-							let originalImageUrl = `${event.target?.result}`;
-
-							// For animated formats (gif, webp), skip resizing to preserve animation
-							const fileType = (inputFiles[0] as any)?.['type'];
-							if (fileType === 'image/gif' || fileType === 'image/webp') {
-								info.meta.profile_image_url = originalImageUrl;
-								inputFiles = null;
-								filesInputElement.value = '';
-								return;
-							}
-
-							const img = new Image();
-							img.src = originalImageUrl;
-
-							img.onload = function () {
-								const canvas = document.createElement('canvas');
-								const ctx = canvas.getContext('2d');
-
-								// Calculate the aspect ratio of the image
-								const aspectRatio = img.width / img.height;
-
-								// Calculate the new width and height to fit within 100x100
-								let newWidth, newHeight;
-								if (aspectRatio > 1) {
-									newWidth = 250 * aspectRatio;
-									newHeight = 250;
-								} else {
-									newWidth = 250;
-									newHeight = 250 / aspectRatio;
-								}
-
-								// Set the canvas size
-								canvas.width = 250;
-								canvas.height = 250;
-
-								// Calculate the position to center the image
-								const offsetX = (250 - newWidth) / 2;
-								const offsetY = (250 - newHeight) / 2;
-
-								// Draw the image on the canvas
-								ctx.drawImage(img, offsetX, offsetY, newWidth, newHeight);
-
-								// Get the base64 representation of the compressed image
-								const compressedSrc = canvas.toDataURL('image/webp', 0.8);
-
-								// Display the compressed image
-								info.meta.profile_image_url = compressedSrc;
-
-								inputFiles = null;
-								filesInputElement.value = '';
-							};
-						};
-
-						if (
-							inputFiles &&
-							inputFiles.length > 0 &&
-							['image/gif', 'image/webp', 'image/jpeg', 'image/png', 'image/svg+xml'].includes(
-								(inputFiles[0] as any)?.['type']
-							)
-						) {
-							reader.readAsDataURL(inputFiles[0]);
-						} else {
-							console.log(`Unsupported File Type '${(inputFiles[0] as any)?.['type']}'.`);
+		{/if}
+		<div
+			class:hidden={historical}
+			class="min-h-0 w-full flex-1 overflow-y-auto px-1 scrollbar-hover"
+		>
+			<input
+				bind:this={filesInputElement}
+				bind:files={inputFiles}
+				type="file"
+				hidden
+				accept="image/*"
+				onchange={() => {
+					let reader = new FileReader();
+					reader.onload = (event) => {
+						let originalImageUrl = `${event.target?.result}`;
+						// For animated formats (gif, webp), skip resizing to preserve animation
+						const fileType = (inputFiles[0] as any)?.['type'];
+						if (fileType === 'image/gif' || fileType === 'image/webp') {
+							info.meta.profile_image_url = originalImageUrl;
 							inputFiles = null;
+							filesInputElement.value = '';
+							return;
 						}
+						const img = new Image();
+						img.src = originalImageUrl;
+						img.onload = function () {
+							const canvas = document.createElement('canvas');
+							const ctx = canvas.getContext('2d');
+							// Calculate the aspect ratio of the image
+							const aspectRatio = img.width / img.height;
+							// Calculate the new width and height to fit within 100x100
+							let newWidth, newHeight;
+							if (aspectRatio > 1) {
+								newWidth = 250 * aspectRatio;
+								newHeight = 250;
+							} else {
+								newWidth = 250;
+								newHeight = 250 / aspectRatio;
+							}
+							// Set the canvas size
+							canvas.width = 250;
+							canvas.height = 250;
+							// Calculate the position to center the image
+							const offsetX = (250 - newWidth) / 2;
+							const offsetY = (250 - newHeight) / 2;
+							// Draw the image on the canvas
+							ctx.drawImage(img, offsetX, offsetY, newWidth, newHeight);
+							// Get the base64 representation of the compressed image
+							const compressedSrc = canvas.toDataURL('image/webp', 0.8);
+							// Display the compressed image
+							info.meta.profile_image_url = compressedSrc;
+							inputFiles = null;
+							filesInputElement.value = '';
+						};
+					};
+					if (
+						inputFiles &&
+						inputFiles.length > 0 &&
+						['image/gif', 'image/webp', 'image/jpeg', 'image/png', 'image/svg+xml'].includes(
+							(inputFiles[0] as any)?.['type']
+						)
+					) {
+						reader.readAsDataURL(inputFiles[0]);
+					} else {
+						console.log(`Unsupported File Type '${(inputFiles[0] as any)?.['type']}'.`);
+						inputFiles = null;
+					}
+				}}
+			/>
+			{#if !edit || (edit && model)}
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Capture listeners block changes from custom controls in read_only fieldsets.) -->
+				<form
+					id={formId}
+					class="flex w-full flex-col gap-2.5 md:flex-row"
+					onclickcapture={preventReadOnlyEdit}
+					onkeydowncapture={preventReadOnlyEdit}
+					onpointerdowncapture={preventReadOnlyEdit}
+					onsubmit={(event) => {
+						event.preventDefault();
+						submitHandler();
 					}}
-				/>
-
-				{#if !edit || (edit && model)}
-					<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Capture listeners block changes from custom controls in read-only fieldsets.) -->
-					<form
-						id={formId}
-						class="flex w-full flex-col gap-2.5 md:flex-row"
-						on:click|capture={preventReadOnlyEdit}
-						on:keydown|capture={preventReadOnlyEdit}
-						on:pointerdown|capture={preventReadOnlyEdit}
-						on:submit|preventDefault={() => {
-							submitHandler();
-						}}
-					>
-						<div class="w-full px-1">
-							<fieldset disabled={readOnly} class="flex min-w-0 w-full flex-col gap-3">
-								<div class="group/header flex min-w-0 flex-col gap-3">
-									<div
-										class="relative mt-2 w-full transition-[height] duration-200 motion-reduce:transition-none {backgroundPreview ||
-										info.meta.background_image_url
-											? 'h-36 sm:h-48'
-											: 'h-20'}"
+				>
+					<div class="w-full px-1">
+						<ModelIdentitySection
+							{loading}
+							bind:backgroundFile
+							{backgroundInput}
+							{backgroundPreview}
+							{clearBackgroundPreview}
+							{filesInputElement}
+							bind:id
+							bind:name
+							{editingLocale}
+							bind:enableDescription
+							bind:info
+							{readOnly}
+							{edit}
+							{preset}
+							{suggestionTags}
+							{setLocalizedField}
+							{clearLocalizedField}
+							{getBaseModelItems}
+							{editingLocaleLabel}
+							{localizedField}
+							{includeHidden}
+						/>
+						<div class="px-2.5 md:px-4">
+							{#if $user?.role === 'admin' && !readOnly}
+								<div class="mt-2">
+									<ProviderDetails model={reportedModel} />
+								</div>
+							{/if}
+							<section class="mt-4">
+								<ModelPromptVariablesSection
+									{loading}
+									{promotingVersion}
+									bind:showSystemPrompt
+									bind:system
+									{compareRevision}
+									{readOnly}
+									{historical}
+									{chatVariablesPreview}
+								/>
+								<!-- Previous labels retained for i18n extraction: {$i18n.t('Model Params')} -->
+								<div class="mt-2 space-y-0.5">
+									<button
+										type="button"
+										class="grid w-full grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-2 rounded-md px-1 py-1.5 text-start text-xs font-normal focus-visible:outline focus-visible:outline-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto]"
+										aria-expanded={showAdvanced}
+										onclick={() => (showAdvanced = !showAdvanced)}
 									>
-										{#if backgroundPreview || info.meta.background_image_url}
-											<img
-												src={backgroundPreview ?? info.meta.background_image_url}
-												alt={$i18n.t('Background image preview')}
-												class="[mask-image:linear-gradient(to_bottom,black_15%,rgba(0,0,0,0.65)_40%,transparent_85%)] absolute inset-0 h-full w-full rounded-xl object-cover"
-											/>
-										{:else}
-											<div
-												aria-hidden="true"
-												class="[mask-image:linear-gradient(to_bottom,black_15%,rgba(0,0,0,0.65)_40%,transparent_85%)] absolute inset-0 h-full w-full rounded-xl bg-gray-100 dark:bg-gray-850"
-											></div>
-										{/if}
-									</div>
-
-									<div class="flex w-full min-w-0 items-center gap-3 py-0.5">
-										<div
-											class="relative flex min-w-0 flex-1 items-center gap-3.5 px-3 md:px-5 pb-1 {backgroundPreview ||
-											info.meta.background_image_url
-												? '-mt-14 sm:-mt-16'
-												: '-mt-9'}"
+										<span class="font-normal text-gray-600 dark:text-gray-400"
+											><ModelSettingsLabel
+												label={$i18n.t('Advanced Params')}
+												description={$i18n.t(
+													'Override generation settings such as temperature, token limits, and sampling. Unmodified settings use the provider defaults.'
+												)}
+											/></span
 										>
-											<div class="group relative size-12 shrink-0">
-												<button
-													class="group relative flex size-full items-center overflow-hidden rounded-xl {info
-														.meta.profile_image_url !== `${WEAI_BASE_URL}/static/favicon.png`
-														? 'bg-transparent'
-														: 'bg-gray-50 dark:bg-gray-850'} ring-1 ring-gray-200/70 transition hover:ring-gray-300 dark:ring-white/10 dark:hover:ring-white/20"
-													type="button"
-													aria-label={$i18n.t('Upload profile image')}
-													on:click={() => {
-														filesInputElement.click();
-													}}
-												>
-													{#if info.meta.profile_image_url}
-														<img
-															src={info.meta.profile_image_url}
-															alt={$i18n.t('model profile')}
-															class="size-full object-cover"
-														/>
-													{:else}
-														<img
-															src="{WEAI_BASE_URL}/static/favicon.png"
-															alt={$i18n.t('model profile')}
-															class="size-full object-cover"
-														/>
-													{/if}
-
+										<span class="text-gray-900 dark:text-gray-100">
+											<!-- Previous non-plural key retained for i18n extraction: {$i18n.t('{{count}} modified')} -->
+											{modifiedParamCount
+												? $i18n.t('{{count}} modified', { count: modifiedParamCount })
+												: $i18n.t('Default')}
+										</span>
+										<ChevronRight
+											className={`size-3 text-gray-400 transition-transform ${showAdvanced ? 'rotate-90' : ''}`}
+										/>
+									</button>
+									{#if showAdvanced}
+										<fieldset disabled={readOnly} class="min-w-0 my-2 pl-3">
+											<AdvancedParams admin={true} custom={true} layout="grid" bind:params />
+										</fieldset>
+									{/if}
+									<fieldset disabled={readOnly} class="min-w-0">
+										{#if !editingLocale}
+											<ModelControls bind:controls={params.model_controls} />
+										{:else if Object.keys(params.model_controls ?? {}).length}
+											{@const fields = modelControlTranslationSource(params.model_controls ?? {})}
+											{@const customized = Object.keys(fields).some((key) =>
+												info.meta.i18n?.[editingLocale]?.[key]?.trim()
+											)}
+											<ModelSettingsSection
+												label={$i18n.t('Model controls')}
+												description={$i18n.t(
+													'Let people choose approved parameter presets in chat.'
+												)}
+												summary={customized ? $i18n.t('Custom') : $i18n.t('Default')}
+											>
+												{#each Object.entries(fields) as [key, original] (key)}
 													<div
-														class="absolute bottom-0 right-0 z-10 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100"
+														class="rounded-xl px-2 py-1.5 focus-within:bg-gray-50 dark:focus-within:bg-gray-850 {info.meta.i18n?.[
+															editingLocale
+														]?.[key]?.trim()
+															? ''
+															: 'opacity-60 focus-within:opacity-100'}"
 													>
-														<div class="m-1">
-															<div
-																class="rounded-full bg-gray-900 p-1 text-white shadow-sm transition dark:bg-white dark:text-black"
-															>
-																<svg
-																	xmlns="http://www.w3.org/2000/svg"
-																	viewBox="0 0 16 16"
-																	fill="currentColor"
-																	class="size-3"
-																>
-																	<path
-																		fill-rule="evenodd"
-																		d="M2 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4Zm10.5 5.707a.5.5 0 0 0-.146-.353l-1-1a.5.5 0 0 0-.708 0L9.354 9.646a.5.5 0 0 1-.708 0L6.354 7.354a.5.5 0 0 0-.708 0l-2 2a.5.5 0 0 0-.146.353V12a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5V9.707ZM12 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"
-																		clip-rule="evenodd"
-																	/>
-																</svg>
-															</div>
-														</div>
-													</div>
-
-													<div
-														class="absolute inset-0 bg-white opacity-0 transition group-hover:opacity-20 dark:bg-black"
-													></div>
-												</button>
-
-												{#if info.meta.profile_image_url && info.meta.profile_image_url !== `${WEAI_BASE_URL}/static/favicon.png`}
-													<button
-														class="absolute left-1/2 top-full mt-1 -translate-x-1/2 text-[0.5rem] leading-none text-gray-400 opacity-0 transition group-hover:opacity-60 hover:text-gray-500 hover:opacity-100 group-focus-within:opacity-60 dark:text-gray-600 dark:hover:text-gray-400"
-														on:click={() => {
-															info.meta.profile_image_url = `${WEAI_BASE_URL}/static/favicon.png`;
-														}}
-														type="button"
-													>
-														{$i18n.t('Reset')}</button
-													>
-												{/if}
-											</div>
-
-											<div class="min-w-0 w-full flex-1">
-												<div class="flex min-w-0 items-center gap-2">
-													{#if editingLocale}
-														<input
-															class="min-w-0 flex-1 {($settings?.highContrastMode ?? false)
-																? 'min-h-6'
-																: ''} bg-transparent text-base leading-tight text-gray-900 outline-hidden placeholder:text-gray-300 dark:text-white dark:placeholder:text-gray-700 md:text-lg"
-															placeholder={name || $i18n.t('Model Name')}
-															aria-label={$i18n.t('Model Name')}
-															value={localizedField('name')}
-															on:input={(e) =>
+														<Textarea
+															className="min-h-5 w-full min-w-0 resize-none overflow-hidden bg-transparent text-[0.8125rem] font-normal leading-5 text-gray-900 outline-hidden placeholder:text-gray-500 dark:text-gray-100 dark:placeholder:text-gray-400"
+															placeholder={original}
+															value={info.meta.i18n?.[editingLocale]?.[key] ?? ''}
+															onInput={(event) =>
 																setLocalizedField(
-																	'name',
-																	(e.currentTarget as HTMLInputElement).value
+																	key,
+																	(event.currentTarget as HTMLTextAreaElement).value
 																)}
 														/>
-													{:else}
-														<input
-															class="min-w-0 flex-1 {($settings?.highContrastMode ?? false)
-																? 'min-h-6'
-																: ''} bg-transparent text-base leading-tight text-gray-900 outline-hidden placeholder:text-gray-300 dark:text-white dark:placeholder:text-gray-700 md:text-lg"
-															placeholder={$i18n.t('Model Name')}
-															aria-label={$i18n.t('Model Name')}
-															bind:value={name}
-															required
-														/>
-													{/if}
-													{#if !readOnly}
-														<div
-															class="[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/header:opacity-100 [@media(hover:hover)]:group-focus-within/header:opacity-100 absolute bottom-full right-3 mb-1 md:static md:mb-0 flex shrink-0 items-center gap-1 text-xs"
-														>
-															{#if loading}<Spinner />{/if}
-															<!-- Previous labels retained for i18n extraction: {$i18n.t('Background Image')} -->
-															{#if backgroundPreview || info.meta.background_image_url}
-																<button
-																	type="button"
-																	class="rounded-md px-1 py-1 text-xs font-normal text-gray-500 transition hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 dark:text-gray-400 dark:hover:text-gray-300"
-																	disabled={loading}
-																	title={$i18n.t(
-																		'PNG, JPEG, WebP, or GIF. Up to 5 MiB and 25 megapixels.'
-																	)}
-																	on:click={() => backgroundInput.click()}
-																	>{$i18n.t('Change')}</button
-																>
-																<button
-																	type="button"
-																	class="rounded-md px-1 py-1 text-xs font-normal text-gray-500 transition hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 dark:text-gray-400 dark:hover:text-gray-300"
-																	disabled={loading}
-																	on:click={() => {
-																		clearBackgroundPreview();
-																		backgroundFile = null;
-																		info.meta.background_image_url = null;
-																	}}>{$i18n.t('Remove')}</button
-																>
-															{:else}
-																<button
-																	type="button"
-																	class="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-gray-500 transition hover:text-gray-700 disabled:opacity-50 dark:text-gray-400 dark:hover:text-gray-300"
-																	disabled={loading}
-																	title={$i18n.t(
-																		'PNG, JPEG, WebP, or GIF. Up to 5 MiB and 25 megapixels.'
-																	)}
-																	on:click={() => backgroundInput.click()}
-																>
-																	<Photo />
-																	{$i18n.t('Add background')}
-																</button>
-															{/if}
-														</div>
-													{/if}
-												</div>
-
-												{#if editingLocale}
-													<div class="mt-1 flex items-center justify-end gap-3 text-[0.6875rem]">
-														<div
-															class="flex shrink-0 items-center gap-2 text-gray-500 dark:text-gray-400"
-														>
-															<button
-																type="button"
-																on:click={() => setLocalizedField('name', name)}
-															>
-																{$i18n.t('Copy default')}
-															</button>
-															{#if localizedField('name')}
-																<button type="button" on:click={() => clearLocalizedField('name')}>
-																	{$i18n.t('Use default')}
-																</button>
-															{/if}
-														</div>
 													</div>
-												{/if}
-
-												<input
-													class="block w-full {($settings?.highContrastMode ?? false)
-														? 'min-h-6'
-														: ''} bg-transparent py-0.5 text-xs text-gray-500 outline-hidden placeholder:text-gray-300 dark:text-gray-500 dark:placeholder:text-gray-700"
-													placeholder={$i18n.t('Model ID')}
-													aria-label={$i18n.t('Model ID')}
-													bind:value={id}
-													disabled={edit}
-													required
-												/>
-											</div>
-										</div>
-									</div>
-								</div>
-								<div class="flex min-w-0 flex-col gap-3 px-3 md:px-5">
-									<div>
-										<div class="mb-1 flex w-full items-center justify-between">
-											{#if editingLocale}
-												<div
-													class="self-center text-xs font-normal text-gray-600 dark:text-gray-400"
-												>
-													{$i18n.t('Description ({{language}})', {
-														language: editingLocaleLabel || editingLocale
-													})}
-												</div>
-												<div
-													class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"
-												>
-													<button
-														type="button"
-														on:click={() =>
-															setLocalizedField('description', info.meta.description ?? '')}
+												{/each}
+												{#if customized}
+													<div
+														class="flex justify-end px-2 py-1 text-xs text-gray-500 dark:text-gray-400"
 													>
-														{$i18n.t('Copy default')}
-													</button>
-													{#if localizedField('description')}
 														<button
 															type="button"
-															on:click={() => clearLocalizedField('description')}
+															class="hover:text-gray-900 disabled:opacity-40 dark:hover:text-gray-100"
+															onclick={() => Object.keys(fields).forEach(clearLocalizedField)}
+															>{$i18n.t('Use default')}</button
 														>
-															{$i18n.t('Use default')}
-														</button>
-													{/if}
-												</div>
-											{:else}
-												<!-- Preserve the former description labels for i18n extraction:
-											aria-label={enableDescription ? $i18n.t('Custom description enabled') : $i18n.t('Default description enabled')}
-											-->
-												<button
-													class="grid w-full grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 rounded-sm text-start text-xs font-normal text-gray-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:grid-cols-[8rem_minmax(0,1fr)]"
-													type="button"
-													aria-pressed={enableDescription ? 'true' : 'false'}
-													on:click={() => {
-														enableDescription = !enableDescription;
-													}}
-												>
-													<span class="font-normal text-gray-600 dark:text-gray-400">
-														{$i18n.t('Description')}
-													</span>
-													{#if !enableDescription}
-														<span class="justify-self-end">{$i18n.t('Default')}</span>
-													{:else}
-														<span class="justify-self-end">{$i18n.t('Custom')}</span>
-													{/if}
-												</button>
-											{/if}
-										</div>
-
-										{#if editingLocale}
-											<Textarea
-												className="w-full resize-none overflow-y-hidden bg-transparent py-1 text-[0.8125rem] outline-hidden placeholder:text-gray-300 dark:placeholder:text-gray-700 font-normal text-gray-900 dark:text-gray-100"
-												placeholder={info.meta.description ||
-													$i18n.t('Add a short description about what this model does')}
-												minSize={32}
-												value={localizedField('description')}
-												onInput={(e) =>
-													setLocalizedField(
-														'description',
-														(e.currentTarget as HTMLTextAreaElement).value
-													)}
-											/>
-										{:else if enableDescription}
-											<Textarea
-												className="w-full resize-none overflow-y-hidden bg-transparent py-1 text-[0.8125rem] outline-hidden placeholder:text-gray-300 dark:placeholder:text-gray-700 font-normal text-gray-900 dark:text-gray-100"
-												placeholder={$i18n.t('Add a short description about what this model does')}
-												minSize={32}
-												bind:value={info.meta.description}
-											/>
-										{/if}
-									</div>
-
-									<div class="flex min-w-0 flex-col gap-2">
-										{#if preset}
-											<div
-												class="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[8rem_minmax(0,1fr)]"
-											>
-												<div class="text-xs font-normal text-gray-600 dark:text-gray-400">
-													<ModelSettingsLabel
-														label={$i18n.t('Base Model (From)')}
-														description={$i18n.t(
-															'Choose the underlying model that generates responses for this custom model.'
-														)}
-													/>
-												</div>
-
-												<div class="min-w-0">
-													<ModelSelector
-														id="workspace-base-model"
-														placeholder={$i18n.t('Select a base model')}
-														searchPlaceholder={$i18n.t('Search a model')}
-														items={getBaseModelItems($models)}
-														triggerClassName="text-xs font-normal text-gray-900 dark:text-gray-100"
-														selectionOnly
-														{includeHidden}
-														bind:value={info.base_model_id}
-													/>
-												</div>
-											</div>
-										{/if}
-
-										<div
-											class="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[8rem_minmax(0,1fr)]"
-										>
-											<div class="pt-1 text-xs font-normal text-gray-600 dark:text-gray-400">
-												<ModelSettingsLabel
-													label={$i18n.t('Tags')}
-													description={$i18n.t(
-														'Add tags to organize models and make them easier to find.'
-													)}
-												/>
-											</div>
-											<div class="min-w-0">
-												<Tags
-													tags={info?.meta?.tags ?? []}
-													{suggestionTags}
-													on:delete={(e) => {
-														const tagName = e.detail;
-														info.meta.tags = info.meta.tags.filter((tag) => tag.name !== tagName);
-													}}
-													on:add={(e) => {
-														const tagName = e.detail;
-														if (!(info?.meta?.tags ?? null)) {
-															info.meta.tags = [{ name: tagName }];
-														} else {
-															info.meta.tags = [...info.meta.tags, { name: tagName }];
-														}
-													}}
-												/>
-											</div>
-										</div>
-									</div>
-								</div>
-							</fieldset>
-
-							<div class="px-2.5 md:px-4">
-								{#if $user?.role === 'admin' && !readOnly}
-									<div class="mt-2">
-										<ProviderDetails model={reportedModel} />
-									</div>
-								{/if}
-								<section class="mt-4">
-									<div class="space-y-2 px-1">
-										<div
-											class="flex items-center justify-between gap-2 text-xs font-normal text-gray-600 dark:text-gray-400"
-										>
-											<ModelSettingsLabel
-												label={$i18n.t('System Prompt')}
-												description={$i18n.t(
-													'Set instructions that guide how this model behaves throughout a chat.'
-												)}
-											/>
-											{#if !readOnly && !historical}
-												<button
-													type="button"
-													class="shrink-0 rounded-md px-2 py-1 text-gray-500 hover:text-gray-900 disabled:opacity-50 dark:hover:text-gray-100"
-													disabled={loading || promotingVersion}
-													on:click={compareRevision}>{$i18n.t('Compare revision')}</button
-												>
-											{/if}
-										</div>
-
-										{#if showSystemPrompt || !system.trim()}
-											<fieldset disabled={readOnly} class="min-w-0">
-												<div>
-													<Textarea
-														ariaLabel={$i18n.t('System Prompt')}
-														className="min-h-12 w-full resize-none overflow-y-hidden bg-transparent py-1 text-[0.8125rem] outline-hidden placeholder:text-gray-300 dark:placeholder:text-gray-700 font-normal text-gray-900 dark:text-gray-100"
-														placeholder={$i18n.t(
-															'Write your model system prompt content here\ne.g.) You are Mario from Super Mario Bros, acting as an assistant.'
-														)}
-														rows={2}
-														minSize={48}
-														bind:value={system}
-													/>
-												</div>
-												{#if chatVariablesPreview.fields.length > 0 || chatVariablesPreview.userFields.length > 0 || chatVariablesPreview.warnings.length > 0}
-													<div
-														class="mt-2 border-t border-gray-100/60 pt-2 dark:border-gray-850/60"
-													>
-														<div class="mb-1.5 flex items-center justify-between gap-2">
-															<div class="text-xs font-normal text-gray-600 dark:text-gray-400">
-																{$i18n.t('Detected Variables')}
-															</div>
-															{#if chatVariablesPreview.fields.length + chatVariablesPreview.userFields.length > 0}
-																<div class="text-[0.6875rem] text-gray-400 dark:text-gray-600">
-																	{chatVariablesPreview.fields.length +
-																		chatVariablesPreview.userFields.length}
-																</div>
-															{/if}
-														</div>
-
-														{#if chatVariablesPreview.fields.length > 0}
-															<div
-																class="mb-1 text-[0.6875rem] font-normal text-gray-600 dark:text-gray-400"
-															>
-																{$i18n.t('Chat Variables')}
-															</div>
-															<div class="flex flex-wrap gap-x-3 gap-y-1.5 text-xs">
-																{#each chatVariablesPreview.fields as field}
-																	<div
-																		class="flex items-center gap-1 font-normal text-gray-900 dark:text-gray-100"
-																	>
-																		<span class="font-medium">{field.key}</span>
-																		<span class="text-gray-400 dark:text-gray-600"
-																			>{field.type}</span
-																		>
-																		{#if field.required}
-																			<span class="text-amber-600 dark:text-amber-400"
-																				>required</span
-																			>
-																		{/if}
-																	</div>
-																{/each}
-															</div>
-														{/if}
-
-														{#if chatVariablesPreview.userFields.length > 0}
-															<div
-																class="mb-1 mt-2 text-[0.6875rem] font-normal text-gray-600 dark:text-gray-400"
-															>
-																{$i18n.t('User Variables')}
-															</div>
-															<div class="flex flex-wrap gap-x-3 gap-y-1.5 text-xs">
-																{#each chatVariablesPreview.userFields as field}
-																	<div
-																		class="flex items-center gap-1 font-normal text-gray-900 dark:text-gray-100"
-																	>
-																		<span class="font-medium">{field.key}</span>
-																	</div>
-																{/each}
-															</div>
-														{/if}
-
-														{#if chatVariablesPreview.warnings.length > 0}
-															<div
-																class="mt-2 flex flex-col gap-1 text-xs text-amber-600 dark:text-amber-400"
-															>
-																{#each chatVariablesPreview.warnings as warning}
-																	<div>{warning}</div>
-																{/each}
-															</div>
-														{/if}
 													</div>
 												{/if}
-											</fieldset>
-										{:else}
-											<button
-												type="button"
-												aria-label={$i18n.t('System Prompt')}
-												aria-expanded={false}
-												on:click={() => {
-													showSystemPrompt = true;
-												}}
-												class="w-full cursor-text text-start line-clamp-5 whitespace-pre-wrap break-words text-[0.8125rem] font-normal text-gray-900 dark:text-gray-100"
-											>
-												{system}
-											</button>
+											</ModelSettingsSection>
 										{/if}
-										{#if system.trim()}
-											<button
-												class="block text-xs text-gray-500 transition hover:text-gray-700 dark:hover:text-gray-300"
-												type="button"
-												aria-expanded={showSystemPrompt}
-												on:click={() => {
-													showSystemPrompt = !showSystemPrompt;
-												}}
-											>
-												{showSystemPrompt ? $i18n.t('Show less') : $i18n.t('Show more')}
-											</button>
-										{/if}
-									</div>
-									<!-- Previous labels retained for i18n extraction: {$i18n.t('Model Params')} -->
-									<div class="mt-2 space-y-0.5">
-										<button
-											type="button"
-											class="grid w-full grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-2 rounded-md px-1 py-1.5 text-start text-xs font-normal focus-visible:outline focus-visible:outline-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto]"
-											aria-expanded={showAdvanced}
-											on:click={() => (showAdvanced = !showAdvanced)}
-										>
-											<span class="font-normal text-gray-600 dark:text-gray-400"
-												><ModelSettingsLabel
-													label={$i18n.t('Advanced Params')}
-													description={$i18n.t(
-														'Override generation settings such as temperature, token limits, and sampling. Unmodified settings use the provider defaults.'
+									</fieldset>
+								</div>
+							</section>
+							<fieldset disabled={readOnly} class="min-w-0">
+								<section class="mt-0.5">
+									<ModelSettingsSection
+										label={$i18n.t('Prompts')}
+										description={$i18n.t(
+											'Set the starter suggestions people see when opening a new chat with this model.'
+										)}
+										summary={editingLocale
+											? Array.isArray(info.meta.i18n?.[editingLocale]?.suggestion_prompts)
+												? $i18n.t('Custom')
+												: $i18n.t('Default')
+											: info.meta.suggestion_prompts == null
+												? $i18n.t('Default')
+												: `${$i18n.t('Custom')} · ${info.meta.suggestion_prompts.length}`}
+									>
+										{#if editingLocale}
+											<LocalizedPromptSuggestions
+												promptSuggestions={info.meta.suggestion_prompts ??
+													resolveLocalizedPromptSuggestions(
+														$config?.default_prompt_suggestions,
+														$config?.default_prompt_suggestions_i18n ?? {},
+														editingLocale,
+														(key) => $i18n.t(key)
 													)}
-												/></span
-											>
-											<span class="text-gray-900 dark:text-gray-100">
-												<!-- Previous non-plural key retained for i18n extraction: {$i18n.t('{{count}} modified')} -->
-												{modifiedParamCount
-													? $i18n.t('{{count}} modified', { count: modifiedParamCount })
-													: $i18n.t('Default')}
-											</span>
-											<ChevronRight
-												className={`size-3 text-gray-400 transition-transform ${showAdvanced ? 'rotate-90' : ''}`}
+												bind:localizedPromptSuggestions={info.meta.i18n}
+												locale={editingLocale}
+												localeLabel={editingLocaleLabel}
+												disabled={readOnly}
 											/>
-										</button>
-
-										{#if showAdvanced}
-											<fieldset disabled={readOnly} class="min-w-0 my-2 pl-3">
-												<AdvancedParams admin={true} custom={true} layout="grid" bind:params />
-											</fieldset>
-										{/if}
-										<fieldset disabled={readOnly} class="min-w-0">
-											{#if !editingLocale}
-												<ModelControls bind:controls={params.model_controls} />
-											{:else if Object.keys(params.model_controls ?? {}).length}
-												{@const fields = modelControlTranslationSource(params.model_controls ?? {})}
-												{@const customized = Object.keys(fields).some((key) =>
-													info.meta.i18n?.[editingLocale]?.[key]?.trim()
-												)}
-												<ModelSettingsSection
-													label={$i18n.t('Model controls')}
-													description={$i18n.t(
-														'Let people choose approved parameter presets in chat.'
-													)}
-													summary={customized ? $i18n.t('Custom') : $i18n.t('Default')}
-												>
-													{#each Object.entries(fields) as [key, original] (key)}
-														<div
-															class="rounded-xl px-2 py-1.5 focus-within:bg-gray-50 dark:focus-within:bg-gray-850 {info.meta.i18n?.[
-																editingLocale
-															]?.[key]?.trim()
-																? ''
-																: 'opacity-60 focus-within:opacity-100'}"
-														>
-															<Textarea
-																className="min-h-5 w-full min-w-0 resize-none overflow-hidden bg-transparent text-[0.8125rem] font-normal leading-5 text-gray-900 outline-hidden placeholder:text-gray-500 dark:text-gray-100 dark:placeholder:text-gray-400"
-																placeholder={original}
-																value={info.meta.i18n?.[editingLocale]?.[key] ?? ''}
-																onInput={(event) =>
-																	setLocalizedField(
-																		key,
-																		(event.currentTarget as HTMLTextAreaElement).value
-																	)}
-															/>
-														</div>
-													{/each}
-													{#if customized}
-														<div
-															class="flex justify-end px-2 py-1 text-xs text-gray-500 dark:text-gray-400"
-														>
-															<button
-																type="button"
-																class="hover:text-gray-900 disabled:opacity-40 dark:hover:text-gray-100"
-																on:click={() => Object.keys(fields).forEach(clearLocalizedField)}
-																>{$i18n.t('Use default')}</button
-															>
-														</div>
-													{/if}
-												</ModelSettingsSection>
-											{/if}
-										</fieldset>
-									</div>
-								</section>
-
-								<fieldset disabled={readOnly} class="min-w-0">
-									<section class="mt-0.5">
-										<ModelSettingsSection
-											label={$i18n.t('Prompts')}
-											description={$i18n.t(
-												'Set the starter suggestions people see when opening a new chat with this model.'
-											)}
-											summary={editingLocale
-												? Array.isArray(info.meta.i18n?.[editingLocale]?.suggestion_prompts)
-													? $i18n.t('Custom')
-													: $i18n.t('Default')
-												: info.meta.suggestion_prompts == null
-													? $i18n.t('Default')
-													: `${$i18n.t('Custom')} · ${info.meta.suggestion_prompts.length}`}
-										>
-											{#if editingLocale}
-												<LocalizedPromptSuggestions
-													promptSuggestions={info.meta.suggestion_prompts ??
-														resolveLocalizedPromptSuggestions(
-															$config?.default_prompt_suggestions,
-															$config?.default_prompt_suggestions_i18n ?? {},
-															editingLocale,
-															(key) => $i18n.t(key)
-														)}
-													bind:localizedPromptSuggestions={info.meta.i18n}
-													locale={editingLocale}
-													localeLabel={editingLocaleLabel}
-													disabled={readOnly}
-												/>
-											{:else if info.meta.suggestion_prompts != null}
-												<PromptSuggestions
-													bind:promptSuggestions={info.meta.suggestion_prompts}
-													disabled={readOnly}
-												>
+										{:else if info.meta.suggestion_prompts != null}
+											<PromptSuggestions
+												bind:promptSuggestions={info.meta.suggestion_prompts}
+												disabled={readOnly}
+											>
+												{#snippet label()}
 													<button
-														slot="label"
 														disabled={readOnly}
 														type="button"
 														class="hover:text-gray-900 disabled:opacity-40 dark:hover:text-gray-100"
-														on:click={() => {
-															customPromptDraft = structuredClone(info.meta.suggestion_prompts);
+														onclick={() => {
+															customPromptDraft = copyEditorDraft(info.meta.suggestion_prompts);
 															info.meta.suggestion_prompts = null;
 														}}>{$i18n.t('Use default')}</button
 													>
-												</PromptSuggestions>
-											{:else}
-												<div
-													class="flex items-center justify-between gap-3 px-1 py-1 text-xs text-gray-500 dark:text-gray-400"
-												>
-													<span>{$i18n.t('Using default prompt suggestions')}</span>
-													<button
-														type="button"
-														class="shrink-0 hover:text-gray-900 dark:hover:text-gray-100"
-														on:click={() => {
-															info.meta.suggestion_prompts = customPromptDraft ?? [
-																{ content: '', title: ['', ''] }
-															];
-														}}>{$i18n.t('Customize')}</button
-													>
-												</div>
-											{/if}
-										</ModelSettingsSection>
-									</section>
-
-									<hr class="my-3 border-gray-100/60 dark:border-gray-850/60" />
-
-									<div class="my-3 space-y-0.5">
-										<Knowledge bind:selectedItems={knowledge} disabled={readOnly} />
-										<ToolsSelector
-											bind:selectedToolIds={toolIds}
-											tools={$tools ?? []}
-											disabled={readOnly}
-										/>
-										<SkillsSelector
-											bind:selectedSkillIds={skillIds}
-											skills={skillsList}
-											disabled={readOnly}
-										/>
-									</div>
-									<div class="space-y-0.5">
-										<Capabilities
-											bind:capabilities
-											bind:defaultFeatureIds
-											bind:builtinTools
-											disabled={readOnly}
-										/>
-										{#if $config?.features?.enable_subagents && capabilities.builtin_tools && builtinTools.subagents !== false && $visibleControls['model_editor.tools.subagents']}
-											<ModelSettingsSection
-												label={$i18n.t('settings.admin.models.builtinTools.subagents.label')}
-												description={$i18n.t(
-													'Models this model can delegate to. Users must have access to them. Leave empty to use the current model.'
-												)}
-												summary={subagents.model_ids
-													.map((id) => $models.find((model) => model.id === id)?.name || id)
-													.join(', ') || $i18n.t('Current Model')}
+												{/snippet}
+											</PromptSuggestions>
+										{:else}
+											<div
+												class="flex items-center justify-between gap-3 px-1 py-1 text-xs text-gray-500 dark:text-gray-400"
 											>
-												<TypeaheadSelector
-													id="model-subagents"
-													label={$i18n.t('Models')}
-													items={($models ?? [])
-														.filter((model) => !('direct' in model && model.direct))
-														.map((model) => ({
-															id: model.id,
-															name: model.name,
-															meta: model.info?.meta
-														}))}
-													selectedIds={subagents.model_ids}
-													disabled={readOnly}
-													placeholder={$i18n.t('Search Models')}
-													emptyLabel={$i18n.t('No models found')}
-													variant="dropdown"
-													on:select={(e) => {
-														subagents.model_ids = subagents.model_ids.includes(e.detail.id)
-															? subagents.model_ids.filter((id) => id !== e.detail.id)
-															: [...subagents.model_ids, e.detail.id];
-													}}
-													on:enableall={(e) => {
-														subagents.model_ids = [
-															...new Set([
-																...subagents.model_ids,
-																...e.detail.map((model) => model.id)
-															])
+												<span>{$i18n.t('Using default prompt suggestions')}</span>
+												<button
+													type="button"
+													class="shrink-0 hover:text-gray-900 dark:hover:text-gray-100"
+													onclick={() => {
+														info.meta.suggestion_prompts = customPromptDraft ?? [
+															{ content: '', title: ['', ''] }
 														];
-													}}
-													on:clear={() => (subagents.model_ids = [])}
-												/>
-											</ModelSettingsSection>
+													}}>{$i18n.t('Customize')}</button
+												>
+											</div>
 										{/if}
-									</div>
-								</fieldset>
-
-								<div class="my-2 text-xs text-gray-400 dark:text-gray-500">
-									<div
-										class="flex w-full items-center gap-2 {($settings?.highContrastMode ?? false)
-											? ''
-											: 'opacity-30 transition-opacity hover:opacity-60 focus-within:opacity-60'}"
-									>
-										<button
-											type="button"
-											class="flex h-7 min-w-0 flex-1 items-center justify-between gap-3 rounded-sm text-start text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-											aria-expanded={showPreview}
-											on:click={() => (showPreview = !showPreview)}
+									</ModelSettingsSection>
+								</section>
+								<hr class="my-3 border-gray-100/60 dark:border-gray-850/60" />
+								<div class="my-3 space-y-0.5">
+									<Knowledge bind:selectedItems={knowledge} disabled={readOnly} />
+									<ToolsSelector
+										bind:selectedToolIds={toolIds}
+										tools={$tools ?? []}
+										disabled={readOnly}
+									/>
+									<SkillsSelector
+										bind:selectedSkillIds={skillIds}
+										skills={skillsList}
+										disabled={readOnly}
+									/>
+								</div>
+								<div class="space-y-0.5">
+									<Capabilities
+										bind:capabilities
+										bind:defaultFeatureIds
+										bind:builtinTools
+										disabled={readOnly}
+									/>
+									{#if $config?.features?.enable_subagents && capabilities.builtin_tools && builtinTools.subagents !== false && $visibleControls['model_editor.tools.subagents']}
+										<ModelSettingsSection
+											label={$i18n.t('settings.admin.models.builtinTools.subagents.label')}
+											description={$i18n.t(
+												'Models this model can delegate to. Users must have access to them. Leave empty to use the current model.'
+											)}
+											summary={subagents.model_ids
+												.map((id) => $models.find((model) => model.id === id)?.name || id)
+												.join(', ') || $i18n.t('Current Model')}
 										>
-											<span class="font-normal">{$i18n.t('JSON Preview')}</span>
-											<span aria-hidden="true"
-												>{showPreview ? $i18n.t('Hide') : $i18n.t('Show')}</span
-											>
-										</button>
-										<button
-											class="px-1.5 py-0.5 text-xs flex rounded-sm"
-											type="button"
-											on:click={async () => {
-												const copied = await copyToClipboard(
-													JSON.stringify(readOnly ? model : modelInfo, null, 2)
-												);
-												if (copied) {
-													toast.success($i18n.t('Copied to clipboard'));
-												}
-											}}
-										>
-											{$i18n.t('Copy')}
-										</button>
-									</div>
-									{#if showPreview}
-										<div class="pt-2">
-											<textarea
-												aria-label={$i18n.t('JSON Preview')}
-												class="w-full bg-transparent text-xs leading-5 outline-hidden resize-none font-normal text-gray-900 dark:text-gray-100"
-												rows="8"
-												value={JSON.stringify(readOnly ? model : modelInfo, null, 2)}
-												disabled
-												readonly
-											></textarea>
-										</div>
+											<TypeaheadSelector
+												id="model-subagents"
+												label={$i18n.t('Models')}
+												items={($models ?? [])
+													.filter((model) => !('direct' in model && model.direct))
+													.map((model) => ({
+														id: model.id,
+														name: model.name,
+														meta: model.info?.meta
+													}))}
+												selectedIds={subagents.model_ids}
+												disabled={readOnly}
+												placeholder={$i18n.t('Search Models')}
+												emptyLabel={$i18n.t('No models found')}
+												variant="dropdown"
+												onSelect={(e) => {
+													subagents.model_ids = subagents.model_ids.includes(e.detail.id)
+														? subagents.model_ids.filter((id) => id !== e.detail.id)
+														: [...subagents.model_ids, e.detail.id];
+												}}
+												onEnableAll={(e) => {
+													subagents.model_ids = [
+														...new Set([
+															...subagents.model_ids,
+															...e.detail.map((model) => model.id)
+														])
+													];
+												}}
+												onClear={() => (subagents.model_ids = [])}
+											/>
+										</ModelSettingsSection>
 									{/if}
 								</div>
+							</fieldset>
+							<div class="my-2 text-xs text-gray-400 dark:text-gray-500">
+								<div
+									class="flex w-full items-center gap-2 {($settings?.highContrastMode ?? false)
+										? ''
+										: 'opacity-30 transition-opacity hover:opacity-60 focus-within:opacity-60'}"
+								>
+									<button
+										type="button"
+										class="flex h-7 min-w-0 flex-1 items-center justify-between gap-3 rounded-sm text-start text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+										aria-expanded={showPreview}
+										onclick={() => (showPreview = !showPreview)}
+									>
+										<span class="font-normal">{$i18n.t('JSON Preview')}</span>
+										<span aria-hidden="true">{showPreview ? $i18n.t('Hide') : $i18n.t('Show')}</span
+										>
+									</button>
+									<button
+										class="px-1.5 py-0.5 text-xs flex rounded-sm"
+										type="button"
+										onclick={async () => {
+											const copied = await copyToClipboard(
+												JSON.stringify(readOnly ? model : modelInfo, null, 2)
+											);
+											if (copied) {
+												toast.success($i18n.t('Copied to clipboard'));
+											}
+										}}
+									>
+										{$i18n.t('Copy')}
+									</button>
+								</div>
+								{#if showPreview}
+									<div class="pt-2">
+										<textarea
+											aria-label={$i18n.t('JSON Preview')}
+											class="w-full bg-transparent text-xs leading-5 outline-hidden resize-none font-normal text-gray-900 dark:text-gray-100"
+											rows="8"
+											value={JSON.stringify(readOnly ? model : modelInfo, null, 2)}
+											disabled
+											readonly
+										></textarea>
+									</div>
+								{/if}
 							</div>
 						</div>
-					</form>
-				{/if}
-			</div>
-			{#if !readOnly && !historical && (!edit || model)}
-				<div
-					class="flex shrink-0 items-center justify-end gap-2 py-2"
-					class:px-1={admin}
-					class:px-3={!admin}
-				>
-					{#if edit}
-						<input
-							form={formId}
-							type="text"
-							aria-label={$i18n.t('Commit message')}
-							placeholder={$i18n.t('Describe this change')}
-							class="min-w-0 flex-1 border-0 bg-transparent px-1 text-xs outline-hidden focus:ring-0"
-							bind:value={commitMessage}
-						/>
-					{/if}
-					<button
-						form={formId}
-						class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-2.5 text-xs font-normal text-white transition hover:bg-black disabled:opacity-60 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
-						type="submit"
-						disabled={loading || (edit && !configurationChanged)}
-					>
-						{edit ? $i18n.t('Save & Update') : $i18n.t('Save & Create')}
-						{#if loading}<Spinner className="size-3" />{/if}
-					</button>
-				</div>
+					</div>
+				</form>
 			{/if}
 		</div>
-	{:else}
-		<div class="flex h-full w-full items-center justify-center" role="status">
-			<Spinner variant="brand" />
-			<span class="sr-only">{$i18n.t('Loading...')}</span>
-		</div>
-	{/if}
+		{#if !readOnly && !historical && (!edit || model)}
+			<div
+				class="flex shrink-0 items-center justify-end gap-2 py-2"
+				class:px-1={admin}
+				class:px-3={!admin}
+			>
+				{#if edit}
+					<input
+						form={formId}
+						type="text"
+						aria-label={$i18n.t('Commit message')}
+						placeholder={$i18n.t('Describe this change')}
+						class="min-w-0 flex-1 border-0 bg-transparent px-1 text-xs outline-hidden focus:ring-0"
+						bind:value={commitMessage}
+					/>
+				{/if}
+				<button
+					form={formId}
+					class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-2.5 text-xs font-normal text-white transition hover:bg-black disabled:opacity-60 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
+					type="submit"
+					disabled={loading || (edit && !configurationChanged)}
+				>
+					{edit ? $i18n.t('Save & Update') : $i18n.t('Save & Create')}
+					{#if loading}<Spinner className="size-3" />{/if}
+				</button>
+			</div>
+		{/if}
+	</div>
+{:else}
+	<div class="flex h-full w-full items-center justify-center" role="status">
+		<Spinner variant="brand" />
+		<span class="sr-only">{$i18n.t('Loading...')}</span>
+	</div>
+{/if}

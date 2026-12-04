@@ -8,30 +8,28 @@
 
 	type Tag = { name: string };
 
-	export let tags: Tag[] = [];
-	export let suggestionTags: (Tag | string | null | undefined)[] = [];
-	export let disabled = false;
-
-	let inputValue = '';
-	let inputElement: HTMLInputElement | null = null;
-	let popupElement: HTMLDivElement | null = null;
-	let suggestionsOpen = false;
-	let suggestionIndex = -1;
-	const listboxId = `tag-suggestions-${uuidv4()}`;
-
-	$: tagNames = new Set((tags ?? []).map((tag) => tag.name.toLowerCase()));
-	$: filteredSuggestionTags = (suggestionTags ?? [])
-		.map((tag) => (typeof tag === 'string' ? tag : (tag?.name ?? '')).trim())
-		.filter(
-			(name) =>
-				name &&
-				!tagNames.has(name.toLowerCase()) &&
-				name.toLowerCase().includes(inputValue.trim().toLowerCase())
-		)
-		.slice(0, 8);
-	$: if (suggestionsOpen && filteredSuggestionTags.length > 0) {
-		tick().then(positionPopup);
+	interface Props {
+		onDelete?: ((event: CustomEvent<any>) => void) | undefined;
+		onAdd?: ((event: CustomEvent<any>) => void) | undefined;
+		tags?: Tag[];
+		suggestionTags?: (Tag | string | null | undefined)[];
+		disabled?: boolean;
 	}
+
+	let {
+		onDelete = undefined,
+		onAdd = undefined,
+		tags = [],
+		suggestionTags = [],
+		disabled = false
+	}: Props = $props();
+
+	let inputValue = $state('');
+	let inputElement: HTMLInputElement | null = $state(null);
+	let popupElement: HTMLDivElement | null = $state(null);
+	let suggestionsOpen = $state(false);
+	let suggestionIndex = $state(-1);
+	const listboxId = `tag-suggestions-${uuidv4()}`;
 
 	const portal = (node: HTMLElement) => {
 		document.body.appendChild(node);
@@ -53,7 +51,7 @@
 		const value = tagName.trim();
 		if (value !== '') {
 			if (!tagNames.has(value.toLowerCase())) {
-				dispatch('add', value);
+				notifyAdd(value);
 			}
 			inputValue = '';
 		}
@@ -71,20 +69,45 @@
 
 		suggestionsOpen = false;
 	};
+	const notifyDelete = (detail?: any) => {
+		if (onDelete) onDelete(new CustomEvent('delete', { detail }));
+		else dispatch('delete', detail);
+	};
+	const notifyAdd = (detail?: any) => {
+		if (onAdd) onAdd(new CustomEvent('add', { detail }));
+		else dispatch('add', detail);
+	};
+	let tagNames = $derived(new Set((tags ?? []).map((tag) => tag.name.toLowerCase())));
+	let filteredSuggestionTags = $derived(
+		(suggestionTags ?? [])
+			.map((tag) => (typeof tag === 'string' ? tag : (tag?.name ?? '')).trim())
+			.filter(
+				(name) =>
+					name &&
+					!tagNames.has(name.toLowerCase()) &&
+					name.toLowerCase().includes(inputValue.trim().toLowerCase())
+			)
+			.slice(0, 8)
+	);
+	$effect(() => {
+		if (suggestionsOpen && filteredSuggestionTags.length > 0) {
+			tick().then(positionPopup);
+		}
+	});
 </script>
 
 <svelte:window
-	on:pointerdown={handlePointerDown}
-	on:scroll|capture={positionPopup}
-	on:resize={positionPopup}
+	onpointerdown={handlePointerDown}
+	onscrollcapture={positionPopup}
+	onresize={positionPopup}
 />
 
 <div class="flex flex-wrap items-center gap-1 w-full">
 	<TagList
 		{tags}
 		{disabled}
-		on:delete={(e) => {
-			dispatch('delete', e.detail);
+		onDelete={(e) => {
+			notifyDelete(e.detail);
 		}}
 	/>
 
@@ -106,17 +129,17 @@
 					? `${listboxId}-${suggestionIndex}`
 					: undefined}
 				autocomplete="off"
-				on:focus={() => {
+				onfocus={() => {
 					suggestionsOpen = true;
 					suggestionIndex = -1;
 					positionPopup();
 				}}
-				on:input={() => {
+				oninput={() => {
 					suggestionsOpen = true;
 					suggestionIndex = -1;
 					positionPopup();
 				}}
-				on:keydown={(event) => {
+				onkeydown={(event) => {
 					if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 						if (filteredSuggestionTags.length === 0) return;
 						event.preventDefault();
@@ -146,7 +169,7 @@
 						suggestionIndex = -1;
 					}
 				}}
-				on:blur={() => {
+				onblur={() => {
 					setTimeout(() => {
 						if (!popupElement?.contains(document.activeElement)) {
 							suggestionsOpen = false;
@@ -175,10 +198,10 @@
 							role="option"
 							aria-selected={suggestionIndex === index}
 							tabindex="-1"
-							on:mousedown={(event) => {
+							onmousedown={(event) => {
 								event.preventDefault();
 							}}
-							on:click={() => {
+							onclick={() => {
 								addTag(tag);
 							}}
 						>
