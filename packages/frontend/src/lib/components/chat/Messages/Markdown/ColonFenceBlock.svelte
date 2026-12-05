@@ -2,7 +2,7 @@
 	import { getContext } from 'svelte';
 	const i18n = getContext('i18n');
 
-	import { copyToClipboard } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { settings } from '$lib/stores';
 	import MarkdownTokens from './MarkdownTokens.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';

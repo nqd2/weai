@@ -301,6 +301,14 @@ async def process_tool_result(
         tool_result_embeds.append(tool_result.embed)
         tool_result = tool_result.context
 
+    from weai.utils.a2ui import split_a2ui_tool_result
+
+    a2ui_parts = split_a2ui_tool_result(tool_result)
+    if a2ui_parts is not None:
+        summary_json, embed_payload = a2ui_parts
+        tool_result_embeds.append(embed_payload)
+        return summary_json, [], tool_result_embeds
+
     tool_result, embeds = _html_response_result(tool_function_name, tool_result)
     tool_result_embeds.extend(embeds)
     tool_result, embeds = _external_response_result(tool_function_name, tool_result, tool_type, direct_tool)

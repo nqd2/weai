@@ -16,6 +16,7 @@
 	import { WEAI_BASE_URL } from '$lib/constants';
 	import LanguageModeSelect from '$lib/components/common/LanguageModeSelect.svelte';
 	import LocalizedField from '$lib/components/common/LocalizedField.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 
 	export let show = false;
 	export let edit = false;
@@ -386,19 +387,23 @@
 
 						<hr class=" border-gray-100 dark:border-gray-700/10 my-2.5 w-full" />
 
-						<div class="flex items-center">
-							<select
-								class="w-full py-1 text-sm rounded-lg bg-transparent {selectedModelId
-									? ''
-									: 'text-gray-500'} placeholder:text-gray-300 dark:placeholder:text-gray-700 outline-hidden"
-								bind:value={selectedModelId}
-								aria-label={$i18n.t('Select a model')}
-							>
-								<option value="">{$i18n.t('Select a model')}</option>
-								{#each $models.filter((m) => m?.owned_by !== 'arena' && !modelIds.includes(m?.id)) as model}
-									<option value={model.id} class="bg-gray-50 dark:bg-gray-700">{model.name}</option>
-								{/each}
-							</select>
+						<div class="flex items-center gap-2">
+							<div class="flex-1 min-w-0">
+								<Select
+									bind:value={selectedModelId}
+									placeholder={$i18n.t('Select a model')}
+									ariaLabel={$i18n.t('Select a model')}
+									items={[
+										{ value: '', label: $i18n.t('Select a model') },
+										...$models
+											.filter((m) => m?.owned_by !== 'arena' && !modelIds.includes(m?.id))
+											.map((model) => ({ value: model.id, label: model.name }))
+									]}
+									triggerClass="flex w-full items-center justify-between gap-2 rounded-lg bg-transparent py-1 px-1.5 text-sm {selectedModelId
+										? 'text-gray-900 dark:text-gray-100'
+										: 'text-gray-500'} outline-hidden transition hover:bg-gray-50/60 dark:hover:bg-white/[0.04]"
+								/>
+							</div>
 
 							<div>
 								<button

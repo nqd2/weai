@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from weai.env import ENABLE_FUNCTIONS
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.users import UserModel
 from weai.utils.chat_runtime.citations import CITATION_TOOL_NAMES, get_citation_source_from_tool_result
 from weai.utils.chat_runtime.messages import (
@@ -28,7 +28,7 @@ from weai.utils.chat_runtime.tool_results import (
     build_terminal_file_tool_result,
     process_tool_result,
 )
-from weai.utils.oauth import get_system_oauth_token
+from weai.utils.oauth.sso_manager import get_system_oauth_token
 from weai.utils.tool_approval import complete_tool_call, pending_tool_calls
 
 

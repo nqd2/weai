@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { safeLinkUrl } from '$lib/utils';
+	import { safeLinkUrl } from '$lib/utils/url';
 
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import ChevronUp from '$lib/components/icons/ChevronUp.svelte';

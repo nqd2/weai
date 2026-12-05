@@ -96,7 +96,8 @@ class Google:
 
 @pytest_asyncio.fixture
 async def workspace(monkeypatch, tmp_path, request):
-    from weai import config
+    import weai.models.config as config_config
+    import weai.config.webui_chat as config_webui_chat
     from weai.integrations.google_workspace import GoogleWorkspaceConnectionService
     from weai.integrations.google_workspace.models import WorkspaceAttempt, WorkspaceConnection
     from weai.internal import db as weai_db
@@ -153,12 +154,12 @@ async def workspace(monkeypatch, tmp_path, request):
         'tool_server.connections': [],
     }
     monkeypatch.setattr(
-        config.Config, 'get', AsyncMock(side_effect=lambda key, default=None, **kw: settings.get(key, default))
+        config_config.Config, 'get', AsyncMock(side_effect=lambda key, default=None, **kw: settings.get(key, default))
     )
     monkeypatch.setattr(
-        config.Config, 'get_many', AsyncMock(side_effect=lambda *keys, **kw: {k: settings.get(k) for k in keys})
+        config_config.Config, 'get_many', AsyncMock(side_effect=lambda *keys, **kw: {k: settings.get(k) for k in keys})
     )
-    monkeypatch.setattr(config, 'CORS_ALLOW_ORIGIN', ['https://ui.example'])
+    monkeypatch.setattr(config_webui_chat, 'CORS_ALLOW_ORIGIN', ['https://ui.example'])
     monkeypatch.setattr(Groups, 'get_groups_by_member_id', AsyncMock(return_value=[]))
     google = Google()
     service = GoogleWorkspaceConnectionService(session_factory=factory, transport=httpx.MockTransport(google.dispatch))
@@ -352,10 +353,12 @@ async def test_absolute_frontend_return_is_limited_to_allowed_origins(workspace)
 async def test_google_login_ignores_workspace_scopes_in_stored_config(monkeypatch):
     from authlib.integrations.starlette_client import OAuth
 
-    from weai import config
+    import weai.config.auth_oauth as config_auth_oauth
+    import weai.config.webui_chat as config_webui_chat
+    import weai.models.config as config_config
 
     monkeypatch.setattr(
-        config.Config,
+        config_config.Config,
         'get_namespace',
         AsyncMock(
             return_value={
@@ -365,15 +368,15 @@ async def test_google_login_ignores_workspace_scopes_in_stored_config(monkeypatc
             }
         ),
     )
-    await config.load_oauth_providers()
-    client = config.OAUTH_PROVIDERS['google']['register'](OAuth())
+    await config_auth_oauth.load_oauth_providers()
+    client = config_auth_oauth.OAUTH_PROVIDERS['google']['register'](OAuth())
     assert set(client.client_kwargs['scope'].split()) == {'openid', 'email', 'profile'}
 
 
 @pytest.mark.asyncio
 async def test_official_mcp_alias_uses_shared_grant_only_for_its_destination(workspace, monkeypatch):
     from weai.integrations.google_workspace import service
-    from weai.utils.oauth import OAuthClientManager
+    from weai.utils.oauth.client_manager import OAuthClientManager
 
     await workspace.finish(await workspace.begin())
     monkeypatch.setattr(service, 'get_google_workspace_service', lambda: workspace.service)
@@ -393,7 +396,7 @@ async def test_official_mcp_alias_uses_shared_grant_only_for_its_destination(wor
 
 @pytest.mark.asyncio
 async def test_official_profile_uses_canonical_credentials_and_restricts_scopes(workspace):
-    from weai.utils.oauth import (
+    from weai.utils.oauth.discovery import (
         apply_connection_oauth_options,
         recover_oauth_client_metadata,
         resolve_oauth_client_info,
@@ -424,7 +427,7 @@ async def test_official_profile_uses_canonical_credentials_and_restricts_scopes(
     ('mcp:custom-docs', 'https://www.googleapis.com/auth/drive'),
 ])
 async def test_retired_google_grants_cannot_be_sent_to_reconfigured_destination(workspace, monkeypatch, client_id, scope):
-    from weai.utils.oauth import OAuthClientManager
+    from weai.utils.oauth.client_manager import OAuthClientManager
     from weai.models.oauth_sessions import OAuthSessions
 
     monkeypatch.setattr(OAuthSessions, 'get_session_by_provider_and_user_id', AsyncMock(return_value=SimpleNamespace(
@@ -438,16 +441,16 @@ async def test_retired_google_grants_cannot_be_sent_to_reconfigured_destination(
 async def test_picker_configuration_uses_login_client_and_app_number(workspace, monkeypatch):
     from starlette.responses import Response
 
-    main = importlib.import_module('weai.main')
+    app_meta = importlib.import_module('weai.routers.app_meta')
     monkeypatch.delenv('GOOGLE_WORKSPACE_CLIENT_ID', raising=False)
     monkeypatch.delenv('GOOGLE_WORKSPACE_CLIENT_SECRET', raising=False)
 
     workspace.settings.update(
         {'google_drive.client_id': 'stale', 'google_drive.api_key': 'picker-key', 'google_drive.app_id': '1234'}
     )
-    monkeypatch.setattr(main.Users, 'has_users', AsyncMock(return_value=True))
+    monkeypatch.setattr(app_meta.Users, 'has_users', AsyncMock(return_value=True))
     req = workspace.request('/api/config', bearer='')
-    body = await main.get_app_config(req, Response())
+    body = await app_meta.get_app_config(req, Response())
     assert body['google_drive'] == {'client_id': 'client', 'api_key': 'picker-key', 'app_id': '1234'}
     assert 'client-secret' not in repr(body)
 
@@ -458,10 +461,10 @@ async def test_separate_agent_client_applies_to_picker_and_authorization(workspa
 
     from weai.integrations.google_workspace import GoogleWorkspaceConnectionError
 
-    main = importlib.import_module('weai.main')
+    app_meta = importlib.import_module('weai.routers.app_meta')
     monkeypatch.delenv('GOOGLE_WORKSPACE_CLIENT_ID', raising=False)
     monkeypatch.delenv('GOOGLE_WORKSPACE_CLIENT_SECRET', raising=False)
-    monkeypatch.setattr(main.Users, 'has_users', AsyncMock(return_value=True))
+    monkeypatch.setattr(app_meta.Users, 'has_users', AsyncMock(return_value=True))
     monkeypatch.setenv('GOOGLE_WORKSPACE_CLIENT_ID', 'agent-client')
     with pytest.raises(GoogleWorkspaceConnectionError) as exc:
         await workspace.begin()
@@ -470,7 +473,7 @@ async def test_separate_agent_client_applies_to_picker_and_authorization(workspa
     request = workspace.request('/drive/connect')
     response = await workspace.service.begin_authorization(request, SimpleNamespace(id='user'), '/')
     assert parse_qs(urlsplit(response.headers['location']).query)['client_id'] == ['agent-client']
-    body = await main.get_app_config(workspace.request('/api/config', bearer=''), Response())
+    body = await app_meta.get_app_config(workspace.request('/api/config', bearer=''), Response())
     assert body['google_drive']['client_id'] == 'agent-client'
     assert 'agent-client-secret' not in repr(body)
 
@@ -482,12 +485,12 @@ async def test_mcp_authorization_alias_validates_configured_grants(workspace, mo
     from weai import env
     from weai.integrations.google_workspace import GoogleWorkspaceConnectionError, service
 
-    main = importlib.import_module('weai.main')
+    oauth_callbacks = importlib.import_module('weai.routers.oauth_callbacks')
     monkeypatch.delenv('GOOGLE_WORKSPACE_CLIENT_ID', raising=False)
     monkeypatch.delenv('GOOGLE_WORKSPACE_CLIENT_SECRET', raising=False)
 
     monkeypatch.setattr(service, 'get_google_workspace_service', lambda: workspace.service)
-    monkeypatch.setattr(main, 'ENABLE_TOOL_SERVERS', True)
+    monkeypatch.setattr(oauth_callbacks, 'ENABLE_TOOL_SERVERS', True)
     monkeypatch.setattr(env, 'ENABLE_TOOL_SERVERS', True)
     alias = 'mcp:google-sheets'
     official = {
@@ -502,17 +505,17 @@ async def test_mcp_authorization_alias_validates_configured_grants(workspace, mo
     request.scope['path_params'] = {'client_id': alias}
     user = SimpleNamespace(id='user', role='user')
     with pytest.raises(GoogleWorkspaceConnectionError) as exc:
-        await main.oauth_client_authorize(alias, request, Response(), user=user)
+        await oauth_callbacks.oauth_client_authorize(alias, request, Response(), user=user)
     assert exc.value.status_code == 403
     official['config']['access_grants'] = [{'principal_type': 'user', 'principal_id': 'user', 'permission': 'read'}]
-    response = await main.oauth_client_authorize(alias, request, Response(), user=user)
+    response = await oauth_callbacks.oauth_client_authorize(alias, request, Response(), user=user)
     params = parse_qs(urlsplit(response.headers['location']).query)
     assert params['redirect_uri'] == [APP + '/oauth/clients/mcp:google-drive/callback']
     workspace.google.nonce, workspace.google.challenge = params['nonce'][0], params['code_challenge'][0]
     callback = workspace.request(
         '/oauth/clients/mcp:google-drive/callback', {'state': params['state'][0], 'code': 'code'}
     )
-    result = await main.oauth_client_callback('mcp:google-drive', callback, Response())
+    result = await oauth_callbacks.oauth_client_callback('mcp:google-drive', callback, Response())
     assert result.headers['location'] == 'https://ui.example/c/my-chat?drive=connected'
 
 
@@ -641,7 +644,7 @@ async def test_client_change_immediately_requires_reconnect(workspace, monkeypat
 
 @pytest.mark.asyncio
 async def test_current_role_overrides_captured_admin_at_invocation(workspace, monkeypatch):
-    from weai.utils import tools
+    from weai.utils.tools import mcp_loader as tools
     from weai.integrations import google_workspace
     from fastapi import HTTPException
 

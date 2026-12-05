@@ -6,10 +6,10 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from weai.constants import ERROR_MESSAGES
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.users import Users
-from weai.socket.main import get_event_emitter
+from weai.socket.emitter import get_event_emitter
 from weai.utils.ask_user import normalize_ask_user_request
 from weai.utils.json_codec import JSONCodec
 
@@ -18,6 +18,7 @@ class ResolveToolCallForm(BaseModel):
     call_id: str
     action: Literal['approve', 'reject', 'answer']
     answers: Any | None = None
+    reason: str | None = None
     timed_out: bool = False
 
 
@@ -109,16 +110,103 @@ async def complete_tool_call(chat_id, message_id, call, result, *, output_filter
         return output
 
 
+async def _build_gworkspace_batch_preview(
+    tool: dict,
+    item: dict,
+    metadata: dict,
+    chat_id: str,
+    *,
+    cli_risk_assessment,
+) -> dict | None:
+    """Build a bounded preview of pending Google Workspace mutations and batch files."""
+    import hashlib
+    from pathlib import PurePosixPath
+
+    raw_args = item.get('arguments')
+    if isinstance(raw_args, str):
+        try:
+            parsed = JSONCodec.loads(raw_args)
+        except Exception:
+            return None
+    elif isinstance(raw_args, dict):
+        parsed = raw_args
+    else:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+
+    cli = str(tool.get('google_workspace_cli') or '')
+    namespace = str(tool.get('google_workspace_namespace') or 'mutate')
+    command = str(parsed.get('command') or '').strip()
+    args_list = [str(x) for x in (parsed.get('args') or [])] if isinstance(parsed.get('args'), list) else []
+    risk_level, risk_warning = cli_risk_assessment(cli, namespace, command, args_list)
+
+    batch_file = None
+    for idx, tok in enumerate(args_list):
+        if tok in {'-f', '--file', '--body-file'} and idx + 1 < len(args_list):
+            batch_file = args_list[idx + 1]
+            break
+        if tok.startswith(('--file=', '--body-file=')):
+            batch_file = tok.split('=', 1)[1]
+            break
+
+    preview: dict[str, Any] = {
+        'cli': cli,
+        'command': command,
+        'risk_level': risk_level,
+        'destructive': risk_level == 'high',
+    }
+    if risk_warning:
+        preview['warning'] = risk_warning
+
+    user_id = metadata.get('user_id')
+    if batch_file and user_id and chat_id:
+        rel = PurePosixPath(batch_file)
+        if not rel.is_absolute() and '..' not in rel.parts and '\\' not in batch_file and rel.parts[:1] == ('work',):
+            preview['file'] = batch_file
+            try:
+                from weai.agent_runtime.sandbox import SandboxClient
+
+                workspace_id = hashlib.sha256(f'{user_id}:{chat_id}'.encode()).hexdigest()
+                read_res = await SandboxClient().fs_read(workspace_id, batch_file, raw_text=True, max_chars=4_000)
+                content = read_res.get('content')
+                if isinstance(content, str):
+                    preview['raw_preview'] = content[:4_000]
+                    try:
+                        ops = JSONCodec.loads(content)
+                    except Exception:
+                        ops = None
+                    if isinstance(ops, list):
+                        preview['operation_count'] = len(ops)
+                        ranges = [
+                            str(op.get('range'))
+                            for op in ops
+                            if isinstance(op, dict) and op.get('range')
+                        ]
+                        if ranges:
+                            preview['ranges'] = ranges[:20]
+                        if any(
+                            isinstance(op, dict) and op.get('op') == 'clear'
+                            for op in ops
+                        ):
+                            preview['destructive'] = True
+            except Exception:
+                preview['read_error'] = 'Preview file unavailable from sandbox'
+
+    return preview if (batch_file or risk_level == 'high') else None
+
+
 async def pause_for_tool_approval(
     chat_id: str, message_id: str, output: list[dict], form_data: dict, metadata: dict
 ) -> None:
     """Persist the ordered approval queue and notify the active chat session."""
     from weai.utils.chat_runtime.resource_execution import ResourceAnswerGate, resource_task_state_metadata
+    from weai.utils.chat_runtime.tool_execution import requires_mcp_tool_confirmation
 
     result_call_ids = {
         item.get('call_id') for item in output if item.get('type') == 'function_call_output' and item.get('call_id')
     }
-    from weai.utils.mcp.google_workspace_policy import issue_proposal, valid_proposal
+    from weai.utils.mcp.google_workspace_policy import cli_risk_assessment, issue_proposal, valid_proposal
     from weai.integrations.google_workspace import get_google_workspace_service
     workspace_binding = None
     for item in output:
@@ -137,6 +225,12 @@ async def pause_for_tool_approval(
             'url': tool.get('mcp_url'), 'service': tool['google_workspace_service'],
             'connection_id': workspace_binding['connection_id'], 'generation': workspace_binding['generation'],
         }
+        if tool.get('type') == 'gworkspace' and tool.get('google_workspace_namespace') == 'mutate':
+            batch_preview = await _build_gworkspace_batch_preview(
+                tool, item, metadata, chat_id, cli_risk_assessment=cli_risk_assessment
+            )
+            if batch_preview is not None:
+                item['workspace_batch_preview'] = batch_preview
         item['workspace_proposal'] = issue_proposal(metadata.get('user_id'), chat_id, message_id, item)
     has_pending_approval = False
     for item in output:
@@ -149,6 +243,9 @@ async def pause_for_tool_approval(
             and item.get('call_id') not in result_call_ids
             and item.get('status') != 'rejected'
         ):
+            tool = (metadata.get('tools') or {}).get(item.get('name'), {})
+            if requires_mcp_tool_confirmation(item.get('name', ''), tool):
+                item['requires_approval'] = True
             if not has_pending_approval:
                 item['status'] = 'pending'
                 has_pending_approval = True
@@ -296,12 +393,18 @@ async def resolve_tool_call_output(
             function_call['workspace_approval'] = issue_approval(user.id, chat_id, message_id, function_call)
         elif form_data.action == 'reject':
             function_call['status'] = 'rejected'
+            clean_reason = (form_data.reason or '').strip()[:500]
+            rejection_text = (
+                f'Error: tool call rejected by user. User instruction: {clean_reason}'
+                if clean_reason
+                else 'Error: tool call rejected by user.'
+            )
             output.append(
                 {
                     'type': 'function_call_output',
                     'id': f'fco_{form_data.call_id}',
                     'call_id': form_data.call_id,
-                    'output': [{'type': 'input_text', 'text': 'Error: tool call rejected by user.'}],
+                    'output': [{'type': 'input_text', 'text': rejection_text}],
                     'status': 'rejected',
                 }
             )

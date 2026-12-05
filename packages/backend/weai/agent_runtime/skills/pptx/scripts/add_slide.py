@@ -33,6 +33,9 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+# Direct CLI execution also needs the bundled Office package on its import path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_office_common"))
+
 from office.helpers import rezip, safe_extract
 
 MINIMAL_SLIDE_XML = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

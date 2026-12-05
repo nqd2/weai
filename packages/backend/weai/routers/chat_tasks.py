@@ -4,10 +4,11 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from weai.config import ENABLE_ADMIN_CHAT_ACCESS
+from weai.env import ENABLE_ADMIN_CHAT_ACCESS
 from weai.constants import ERROR_MESSAGES
-from weai.models.chats import Chats
-from weai.socket.main import get_event_emitter, get_user_id_from_session_pool
+from weai.models.chats.repository import Chats
+from weai.socket.emitter import get_event_emitter
+from weai.socket.sessions import get_user_id_from_session_pool
 from weai.tasks import (
     get_response_streams_by_chat_id,
     list_task_ids_by_item_id,

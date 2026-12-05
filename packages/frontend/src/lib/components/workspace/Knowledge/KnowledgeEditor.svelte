@@ -6,7 +6,7 @@
 	const i18n = getContext('i18n');
 
 	import { user } from '$lib/stores';
-	import { createNewKnowledge, updateKnowledgeById } from '$lib/apis/knowledge';
+	import { createNewKnowledge, updateKnowledgeById } from '$lib/apis/knowledge/base';
 
 	import AccessControl from '../common/AccessControl.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';

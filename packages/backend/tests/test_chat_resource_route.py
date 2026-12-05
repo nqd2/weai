@@ -22,7 +22,7 @@ def _build_model(model_id: str) -> dict:
     }
 
 
-def _install_model_configuration(monkeypatch, main, model_id: str, model: dict) -> None:
+def _install_model_configuration(monkeypatch, main, chat_completions, model_id: str, model: dict) -> None:
     monkeypatch.setattr(main.app.state, 'MODELS', {model_id: model}, raising=False)
 
     async def config_get(key, *_args, **_kwargs):
@@ -32,16 +32,16 @@ def _install_model_configuration(monkeypatch, main, model_id: str, model: dict) 
             'openai.api_base_urls': ['https://api.1min.ai/openai/v1'],
         }
         if key == 'rag.template':
-            from weai.config import DEFAULT_RAG_TEMPLATE
+            from weai.config.prompts import DEFAULT_RAG_TEMPLATE
 
             return DEFAULT_RAG_TEMPLATE
         return values.get(key)
 
-    monkeypatch.setattr(main.Config, 'get', staticmethod(config_get))
+    monkeypatch.setattr(chat_completions.Config, 'get', staticmethod(config_get))
 
 
 def _install_chat_adapters(
-    monkeypatch, main, middleware, resource_service, attachment, prompt, evidence_id
+    monkeypatch, chat_completions, payload_pipeline, resource_service, attachment, prompt, evidence_id
 ) -> list[dict]:
     async def search(owner_id, files, chat_id, query, **kwargs):
         assert owner_id == 'alice'
@@ -78,11 +78,11 @@ def _install_chat_adapters(
         return None
 
     monkeypatch.setattr(resource_service, 'search_chat_files', search)
-    monkeypatch.setattr(middleware, 'get_event_emitter', no_event_handler)
-    monkeypatch.setattr(middleware, 'get_event_call', no_event_handler)
-    monkeypatch.setattr(middleware, 'get_system_oauth_token', no_oauth_token)
-    monkeypatch.setattr(middleware, 'get_task_model_id', lambda model, *_args: model)
-    monkeypatch.setattr(middleware, 'resolve_system_prompt', no_system_prompt)
+    monkeypatch.setattr(payload_pipeline, 'get_event_emitter', no_event_handler)
+    monkeypatch.setattr(payload_pipeline, 'get_event_call', no_event_handler)
+    monkeypatch.setattr(payload_pipeline, 'get_system_oauth_token', no_oauth_token)
+    monkeypatch.setattr(payload_pipeline, 'get_task_model_id', lambda model, *_args: model)
+    monkeypatch.setattr(payload_pipeline, 'resolve_system_prompt', no_system_prompt)
 
     provider_requests = []
 
@@ -112,9 +112,9 @@ def _install_chat_adapters(
         assert ResourceRequestPipeline.decision(metadata).status == 'completed'
         return {'answer': 'Program 301', 'sources': metadata['sources']}
 
-    monkeypatch.setattr(main, 'chat_completion_handler', provider_transport)
-    monkeypatch.setattr(main, 'build_chat_response_context', build_context)
-    monkeypatch.setattr(main, 'process_chat_response', present_answer)
+    monkeypatch.setattr(chat_completions, 'chat_completion_handler', provider_transport)
+    monkeypatch.setattr(chat_completions, 'build_chat_response_context', build_context)
+    monkeypatch.setattr(chat_completions, 'process_chat_response', present_answer)
     return provider_requests
 
 
@@ -143,8 +143,9 @@ async def test_provider_http_error_marks_runtime_metadata_before_return(monkeypa
     from starlette.responses import JSONResponse
     from weai.agent_runtime.runtime import AgentRuntime
     main = importlib.import_module('weai.main')
+    chat_completions = importlib.import_module('weai.routers.chat_completions')
     model = _build_model('model')
-    _install_model_configuration(monkeypatch, main, 'model', model)
+    _install_model_configuration(monkeypatch, main, chat_completions, 'model', model)
     captured = {}
 
     async def prepare(request, form_data, user, metadata, model):
@@ -160,10 +161,10 @@ async def test_provider_http_error_marks_runtime_metadata_before_return(monkeypa
         captured.update(metadata)
         return result
 
-    monkeypatch.setattr(main, 'process_chat_payload', prepare)
-    monkeypatch.setattr(main, 'chat_completion_handler', provider)
+    monkeypatch.setattr(chat_completions, 'process_chat_payload', prepare)
+    monkeypatch.setattr(chat_completions, 'chat_completion_handler', provider)
     monkeypatch.setattr(AgentRuntime, 'configured', classmethod(lambda cls: SimpleNamespace(run_chat_turn=run)))
-    result = await main.chat_completion(_build_request(main.app), {
+    result = await chat_completions.chat_completion(_build_request(main.app), {
         'model': 'model', 'model_item': model, 'messages': [{'role': 'user', 'content': 'hello'}],
         'id': 'assistant-1', 'params': {}, 'stream': False,
     }, SimpleNamespace(id='alice', role='admin', name='Alice'))
@@ -174,7 +175,8 @@ async def test_provider_http_error_marks_runtime_metadata_before_return(monkeypa
 @pytest.mark.asyncio
 async def test_chat_route_runs_bounded_resource_evidence_before_provider(monkeypatch):
     main = importlib.import_module('weai.main')
-    middleware = importlib.import_module('weai.utils.middleware')
+    chat_completions = importlib.import_module('weai.routers.chat_completions')
+    payload_pipeline = importlib.import_module('weai.utils.chat_runtime.payload_pipeline')
     resource_service = importlib.import_module('weai.documents.resource_service')
 
     prompt = 'Which program is related to Computer Science?'
@@ -182,12 +184,12 @@ async def test_chat_route_runs_bounded_resource_evidence_before_provider(monkeyp
     evidence_id = 'evidence-program-301'
     model_id = 'qwen3.7-plus'
     model = _build_model(model_id)
-    _install_model_configuration(monkeypatch, main, model_id, model)
+    _install_model_configuration(monkeypatch, main, chat_completions, model_id, model)
     provider_requests = _install_chat_adapters(
-        monkeypatch, main, middleware, resource_service, attachment, prompt, evidence_id
+        monkeypatch, chat_completions, payload_pipeline, resource_service, attachment, prompt, evidence_id
     )
 
-    result = await main.chat_completion(
+    result = await chat_completions.chat_completion(
         _build_request(main.app),
         {
             'model': model_id,
@@ -210,7 +212,8 @@ async def test_chat_route_runs_bounded_resource_evidence_before_provider(monkeyp
 
 def test_chat_completion_http_route_binds_user_body_and_resource_files(monkeypatch):
     main = importlib.import_module('weai.main')
-    middleware = importlib.import_module('weai.utils.middleware')
+    chat_completions = importlib.import_module('weai.routers.chat_completions')
+    payload_pipeline = importlib.import_module('weai.utils.chat_runtime.payload_pipeline')
     resource_service = importlib.import_module('weai.documents.resource_service')
 
     prompt = 'Which program is related to Computer Science?'
@@ -218,17 +221,17 @@ def test_chat_completion_http_route_binds_user_body_and_resource_files(monkeypat
     evidence_id = 'evidence-program-301-http'
     model_id = 'qwen3.7-plus'
     model = {**_build_model(model_id), 'direct': False}
-    _install_model_configuration(monkeypatch, main, model_id, model)
+    _install_model_configuration(monkeypatch, main, chat_completions, model_id, model)
     user = SimpleNamespace(id='alice', role='user', name='Alice')
-    monkeypatch.setitem(main.app.dependency_overrides, main.get_verified_user, lambda: user)
-    monkeypatch.setattr(main, 'BYPASS_MODEL_ACCESS_CONTROL', True)
+    monkeypatch.setitem(main.app.dependency_overrides, chat_completions.get_verified_user, lambda: user)
+    monkeypatch.setattr(chat_completions, 'BYPASS_MODEL_ACCESS_CONTROL', True)
 
     async def no_saved_model(_model_id):
         return None
 
-    monkeypatch.setattr(main.Models, 'get_model_by_id', no_saved_model)
+    monkeypatch.setattr(chat_completions.Models, 'get_model_by_id', no_saved_model)
     provider_requests = _install_chat_adapters(
-        monkeypatch, main, middleware, resource_service, attachment, prompt, evidence_id
+        monkeypatch, chat_completions, payload_pipeline, resource_service, attachment, prompt, evidence_id
     )
 
     response = TestClient(main.app).post(

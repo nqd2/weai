@@ -7,7 +7,7 @@
 
 	import Modal from '$lib/components/common/Modal.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
-	import { isValidHttpUrl } from '$lib/utils';
+	import { isValidHttpUrl } from '$lib/utils/url';
 
 	export let show = false;
 	export let onSubmit: (e) => void;

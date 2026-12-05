@@ -7,6 +7,7 @@
 	import Modal from '$lib/components/common/Modal.svelte';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
 	import Check from '$lib/components/icons/Check.svelte';
 	import ChevronUp from '$lib/components/icons/ChevronUp.svelte';
@@ -197,16 +198,18 @@
 				class="min-w-0 h-7 w-full sm:w-56 bg-transparent p-0 text-xs text-gray-500 dark:text-gray-400 placeholder:text-gray-400 outline-none focus:text-gray-900 dark:focus:text-gray-100"
 			/>
 			<div class="flex w-full sm:w-auto items-center gap-x-4">
-				<select
+				<Select
 					bind:value={modelId}
-					aria-label={$i18n.t('Model')}
-					class="min-w-0 w-fit max-w-40 pr-5 py-1 text-xs bg-transparent outline-none text-gray-500 dark:text-gray-400"
-				>
-					<option value="">{$i18n.t('All models')}</option>
-					{#each Object.entries(modelNames).sort( (a, b) => a[1].localeCompare(b[1]) ) as [id, name]}<option
-							value={id}>{name}</option
-						>{/each}
-				</select>
+					ariaLabel={$i18n.t('Model')}
+					align="end"
+					items={[
+						{ value: '', label: $i18n.t('All models') },
+						...Object.entries(modelNames)
+							.sort((a, b) => a[1].localeCompare(b[1]))
+							.map(([id, name]) => ({ value: id, label: name }))
+					]}
+					triggerClass="flex h-7 min-w-0 w-fit max-w-44 items-center gap-1.5 rounded-lg bg-transparent px-2 text-xs text-gray-500 outline-none transition hover:bg-gray-100/70 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.05] dark:hover:text-gray-200"
+				/>
 				<div class="ml-auto shrink-0">
 					<Dropdown align="end" closeOnSelect>
 						<button

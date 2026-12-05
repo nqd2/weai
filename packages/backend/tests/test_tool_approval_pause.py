@@ -2,8 +2,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from weai.utils import middleware, tool_approval
-from weai.utils.chat_runtime import resource_execution
+from weai.utils import tool_approval
+from weai.utils.chat_runtime import resource_execution, tool_loop
 
 
 @pytest.mark.asyncio
@@ -53,7 +53,7 @@ async def test_pause_for_tool_approval_persists_queue_and_emits_active(monkeypat
     monkeypatch.setattr(resource_execution, 'resource_task_state_metadata', lambda _metadata: {'checkpoint': 'cp-1'})
     monkeypatch.setenv('AGENT_RUNTIME_AGENT_EXECUTION_V1', 'true')
 
-    await middleware.pause_for_tool_approval('chat-1', 'assistant-1', output, {}, metadata)
+    await tool_loop.pause_for_tool_approval('chat-1', 'assistant-1', output, {}, metadata)
 
     upsert.assert_awaited_once_with(
         'chat-1',
@@ -84,4 +84,4 @@ async def test_pause_for_tool_approval_persists_queue_and_emits_active(monkeypat
     assert output[2]['status'] == 'rejected'
     assert output[3]['status'] == 'completed'
     assert emitted == [{'type': 'chat:active', 'data': {'active': True}}]
-    assert middleware.pause_for_tool_approval is tool_approval.pause_for_tool_approval
+    assert tool_loop.pause_for_tool_approval is tool_approval.pause_for_tool_approval

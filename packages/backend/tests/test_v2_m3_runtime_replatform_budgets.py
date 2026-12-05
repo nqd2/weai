@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import uuid
 
@@ -25,9 +26,9 @@ from weai.persistence.v2.runtime import (
     FencingTokenMismatchError,
     V2AgentRepository,
     V2AgentRuntime,
-    execute_v2_tool_with_retry,
 )
-from weai.persistence.v2.tools import ToolError
+from weai.persistence.v2.runtime.retry_policy import execute_v2_tool_with_retry
+from weai.persistence.v2.tools.common import ToolError
 
 
 async def make_v2_runtime(
@@ -43,6 +44,62 @@ async def make_v2_runtime(
     repo = V2AgentRepository(factory)
     rt = V2AgentRuntime(repo, worker_id=worker_id, lease_seconds=lease_seconds)
     return engine, factory, repo, rt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["event", "checkpoint", "tool_start"])
+async def test_concurrent_repository_writers_use_database_coordination(tmp_path, operation):
+    engine, factory, repo, rt = await make_v2_runtime(tmp_path)
+    other_engine = create_async_engine(engine.url)
+    other_factory = async_sessionmaker(other_engine, expire_on_commit=False)
+    try:
+        status = await rt.start(
+            conversation_id=str(uuid.uuid4()),
+            owner_id="user-1",
+            request_payload={"messages": [{"role": "user", "content": "Hello"}]},
+        )
+        run_id = status["run_id"]
+
+        async def write(index):
+            # Independent repositories and connection pools must coordinate through the DB.
+            writer = V2AgentRepository(factory if index % 2 else other_factory)
+            if operation == "event":
+                return await writer.append_event(run_id, "assistant.delta", {"index": index})
+            if operation == "checkpoint":
+                return await writer.save_checkpoint(run_id, {"index": index})
+            return await writer.begin_tool_call(
+                run_id,
+                call_id="same-call",
+                tool_name="read_document",
+                arguments={"document_id": "doc-1"},
+                retry_safe=True,
+            )
+
+        results = await asyncio.gather(*(write(i) for i in range(12)), return_exceptions=True)
+        assert not [result for result in results if isinstance(result, BaseException)]
+        if operation == "checkpoint":
+            # Runtime start already persisted checkpoint version 1.
+            assert sorted(result.version for result in results) == list(range(2, 14))
+        elif operation == "tool_start":
+            assert sum(should_execute for _, should_execute in results) == 1
+            assert len({invocation.id for invocation, _ in results}) == 1
+        else:
+            assert sorted(result.sequence for result in results) == list(range(3, 15))
+
+        # Rejected writes roll back without consuming a durable event sequence.
+        with pytest.raises(FencingTokenMismatchError):
+            await repo.append_event(run_id, "assistant.delta", {}, fencing_token=999)
+        await repo.append_event(run_id, "assistant.delta", {"text": "after rollback"})
+        page = await repo.get_event_page(run_id)
+        last = {"event": 15, "checkpoint": 3, "tool_start": 4}[operation]
+        assert [event.sequence for event in page["events"]] == list(range(1, last + 1))
+        assert page["latest_sequence"] == last
+        assert page["gap_detected"] is False
+        assert page["snapshot_required"] is False
+        assert not hasattr(repo, "_append_locks")
+    finally:
+        await other_engine.dispose()
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

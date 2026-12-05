@@ -21,14 +21,7 @@ import concurrent.futures  # for parallel batch upserts
 import functools  # for partial binding in async tasks
 import random  # for jitter in retry backoff
 
-from weai.config import (
-    PINECONE_API_KEY,
-    PINECONE_CLOUD,
-    PINECONE_DIMENSION,
-    PINECONE_ENVIRONMENT,
-    PINECONE_INDEX_NAME,
-    PINECONE_METRIC,
-)
+from weai.config.vector_dbs import PINECONE_API_KEY, PINECONE_CLOUD, PINECONE_DIMENSION, PINECONE_ENVIRONMENT, PINECONE_INDEX_NAME, PINECONE_METRIC
 from weai.retrieval.vector.main import (
     GetResult,
     SearchResult,

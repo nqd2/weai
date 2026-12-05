@@ -17,7 +17,7 @@
 		updateFolderById,
 		createNewFolder
 	} from '$lib/apis/folders';
-	import { getChatsByFolderId } from '$lib/apis/chats';
+	import { getChatsByFolderId } from '$lib/apis/chats/queries';
 
 	import FolderModal from '$lib/components/layout/Sidebar/Folders/FolderModal.svelte';
 

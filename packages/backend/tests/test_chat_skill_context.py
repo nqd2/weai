@@ -8,7 +8,7 @@ from weai.utils.chat_runtime.skill_context import (
     ChatSkillServices,
     prepare_chat_skill_context,
 )
-from weai.utils.misc import add_or_update_system_message, get_last_user_message, set_last_user_message_content
+from weai.utils.message_tree import add_or_update_system_message, get_last_user_message, set_last_user_message_content
 from weai.utils.skills import extract_skill_ids_from_messages, strip_skill_mentions
 
 

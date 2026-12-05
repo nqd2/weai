@@ -7,7 +7,8 @@
 
 	dayjs.extend(localizedFormat);
 
-	import { getChatListByUserId, deleteChatById, getArchivedChatList } from '$lib/apis/chats';
+	import { getChatListByUserId, getArchivedChatList } from '$lib/apis/chats/queries';
+	import { deleteChatById } from '$lib/apis/chats/crud';
 
 	import Modal from '$lib/components/common/Modal.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';

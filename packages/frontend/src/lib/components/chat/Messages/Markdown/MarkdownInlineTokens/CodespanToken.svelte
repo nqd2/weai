@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { copyToClipboard, unescapeHtml } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { unescapeHtml } from '$lib/utils/markdown';
 	import { toast } from 'svelte-sonner';
 
 	import { getContext } from 'svelte';

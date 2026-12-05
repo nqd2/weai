@@ -10,14 +10,16 @@ from uuid import uuid4
 from fastapi import Request
 from fastapi.security import HTTPAuthorizationCredentials
 from weai.models.chat_messages import ChatMessages
-from weai.models.chats import ChatForm, Chats
+from weai.models.chats.schemas import ChatForm
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.auths import Auths
 from weai.models.users import UserModel, Users
 from weai.tasks import create_task, has_active_tasks
 from weai.utils.auth import VERIFIED_USER_ROLES, create_token
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import add_or_update_system_message, get_message_list, is_raster_image_content_type
+from weai.utils.message_tree import add_or_update_system_message, get_message_list
+from weai.utils.text_utils import is_raster_image_content_type
 from weai.utils.models import get_filtered_models
 from weai.utils.tool_search import strip_deferred_tools_manifest
 from starlette.datastructures import Headers
@@ -244,9 +246,9 @@ async def process_pending_internal_messages(
         await ChatMessages.upsert_message(user_message_id, parent_chat_id, user_id, user_message)
         await ChatMessages.upsert_message(assistant_message_id, parent_chat_id, user_id, assistant_message)
 
-        from weai.socket.main import sio
+        import weai.socket.server as _socket_server
 
-        await sio.emit(
+        await _socket_server.sio.emit(
             'events',
             {
                 'chat_id': parent_chat_id,
@@ -698,9 +700,9 @@ async def delegate(
             )
 
         if pending_message['meta'].get('status') == 'pending':
-            from weai.socket.main import sio
+            import weai.socket.server as _socket_server
 
-            await sio.emit(
+            await _socket_server.sio.emit(
                 'events',
                 {
                     'chat_id': parent_chat_id,

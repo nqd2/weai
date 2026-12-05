@@ -10,7 +10,7 @@
 		loadProviderModel,
 		unloadProviderModel
 	} from '$lib/apis/openai';
-	import { getModels } from '$lib/apis';
+	import { getModels } from '$lib/apis/models';
 	import { config, models, settings } from '$lib/stores';
 
 	import Tooltip from '$lib/components/common/Tooltip.svelte';

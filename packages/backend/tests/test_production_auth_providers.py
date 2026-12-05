@@ -4,7 +4,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from weai import config
+import weai.config.auth_oauth as config_auth_oauth
+import weai.config.defaults as config_defaults
+import weai.models.config as config_config
 from weai.routers.auths import (
     OAUTH_CONFIG_KEYS,
     OAuthConfigForm,
@@ -15,7 +17,7 @@ from weai.routers.auths import (
 
 @pytest.mark.asyncio
 async def test_only_google_oauth_is_registered_even_if_other_credentials_are_present(monkeypatch):
-    monkeypatch.setattr(config.Config, 'get_namespace', AsyncMock(return_value={
+    monkeypatch.setattr(config_config.Config, 'get_namespace', AsyncMock(return_value={
         'oauth.google.client_id': 'google-id',
         'oauth.google.client_secret': 'google-secret',
         'oauth.microsoft.client_id': 'microsoft-id',
@@ -29,19 +31,19 @@ async def test_only_google_oauth_is_registered_even_if_other_credentials_are_pre
         'oauth.feishu.client_id': 'feishu-id',
         'oauth.feishu.client_secret': 'feishu-secret',
     }))
-    await config.load_oauth_providers()
-    assert set(config.OAUTH_PROVIDERS) == {'google'}
+    await config_auth_oauth.load_oauth_providers()
+    assert set(config_auth_oauth.OAUTH_PROVIDERS) == {'google'}
 
 
 def test_retired_identity_provider_configuration_is_not_exposed():
     assert {'oauth.google.client_id', 'oauth.google.client_secret', 'oauth.google.scope',
-            'oauth.google.redirect_uri'} <= set(config.DEFAULT_CONFIG)
+            'oauth.google.redirect_uri'} <= set(config_defaults.DEFAULT_CONFIG)
     assert {'oauth.google.client_id', 'oauth.google.client_secret', 'oauth.google.scope',
             'oauth.google.redirect_uri'} <= set(OAUTH_CONFIG_KEYS.values())
     retired_prefixes = ('oauth.microsoft.', 'oauth.github.', 'oauth.feishu.', 'ldap.')
     retired_keys = {'oauth.client_id', 'oauth.client_secret', 'oauth.provider_url',
                     'oauth.redirect_uri', 'oauth.scopes', 'oauth.provider_name'}
-    for mapping in (config.DEFAULT_CONFIG, OAUTH_CONFIG_KEYS.values()):
+    for mapping in (config_defaults.DEFAULT_CONFIG, OAUTH_CONFIG_KEYS.values()):
         assert not any(key.startswith(retired_prefixes) or key in retired_keys for key in mapping)
     assert not ({'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET', 'OPENID_PROVIDER_URL'}
                 & set(OAuthConfigForm.model_fields))
@@ -55,7 +57,7 @@ async def test_google_admin_configuration_round_trips_to_provider_keys(monkeypat
         'oauth.google.scope': 'openid email profile',
         'oauth.google.redirect_uri': 'https://office.example.invalid/oauth/google/callback',
     }
-    monkeypatch.setattr(config.Config, 'get_many', AsyncMock(return_value=stored))
+    monkeypatch.setattr(config_config.Config, 'get_many', AsyncMock(return_value=stored))
     values = await get_oauth_config_values()
     assert values['GOOGLE_CLIENT_ID'] == 'google-id'
     assert values['GOOGLE_CLIENT_SECRET'] == 'google-secret'

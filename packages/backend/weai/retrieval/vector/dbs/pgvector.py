@@ -1,23 +1,7 @@
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from weai.config import (
-    PGVECTOR_CREATE_EXTENSION,
-    PGVECTOR_DB_URL,
-    PGVECTOR_HNSW_EF_CONSTRUCTION,
-    PGVECTOR_HNSW_M,
-    PGVECTOR_INDEX_METHOD,
-    PGVECTOR_INITIALIZE_MAX_VECTOR_LENGTH,
-    PGVECTOR_ITERATIVE_SCAN,
-    PGVECTOR_IVFFLAT_LISTS,
-    PGVECTOR_PGCRYPTO,
-    PGVECTOR_PGCRYPTO_KEY,
-    PGVECTOR_POOL_MAX_OVERFLOW,
-    PGVECTOR_POOL_RECYCLE,
-    PGVECTOR_POOL_SIZE,
-    PGVECTOR_POOL_TIMEOUT,
-    PGVECTOR_USE_HALFVEC,
-)
+from weai.config.vector_dbs import PGVECTOR_CREATE_EXTENSION, PGVECTOR_DB_URL, PGVECTOR_HNSW_EF_CONSTRUCTION, PGVECTOR_HNSW_M, PGVECTOR_INDEX_METHOD, PGVECTOR_INITIALIZE_MAX_VECTOR_LENGTH, PGVECTOR_ITERATIVE_SCAN, PGVECTOR_IVFFLAT_LISTS, PGVECTOR_PGCRYPTO, PGVECTOR_PGCRYPTO_KEY, PGVECTOR_POOL_MAX_OVERFLOW, PGVECTOR_POOL_RECYCLE, PGVECTOR_POOL_SIZE, PGVECTOR_POOL_TIMEOUT, PGVECTOR_USE_HALFVEC
 from weai.internal.db import ScopedSession, enable_iam_token_auth
 from weai.retrieval.vector.main import (
     GetResult,
@@ -27,7 +11,7 @@ from weai.retrieval.vector.main import (
 )
 from weai.retrieval.vector.utils import merge_hybrid_search_results, process_metadata
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import sanitize_text_for_db
+from weai.utils.text_utils import sanitize_text_for_db
 from pgvector.sqlalchemy import HALFVEC, Vector
 from sqlalchemy import (
     Column,

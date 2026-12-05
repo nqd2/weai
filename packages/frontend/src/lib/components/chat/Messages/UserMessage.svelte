@@ -9,12 +9,10 @@
 
 	import { models, settings } from '$lib/stores';
 	import { user as _user } from '$lib/stores';
-	import {
-		copyToClipboard as _copyToClipboard,
-		formatMessageTimestamp,
-		formatMessageTimestampFull,
-		isRasterImageContentType
-	} from '$lib/utils';
+	import { copyToClipboard as _copyToClipboard } from '$lib/utils/clipboard';
+	import { cloneSnapshot } from '$lib/utils/clone.svelte';
+	import { formatMessageTimestamp, formatMessageTimestampFull } from '$lib/utils/dateTime';
+	import { isRasterImageContentType } from '$lib/utils/image';
 	import { WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';
 	import equal from 'fast-deep-equal';
 
@@ -66,7 +64,7 @@
 	let messageEditTextAreaElement: HTMLTextAreaElement;
 	let editScrollContainer: HTMLDivElement;
 
-	let message = structuredClone(history.messages[messageId]);
+	let message = cloneSnapshot(history.messages[messageId]);
 	$: authorId = message.user_id || message.user?.id || user?.id;
 	$: author =
 		message.user?.id === authorId
@@ -83,9 +81,9 @@
 		const source = history.messages[messageId];
 		if (source) {
 			if (message.content !== source.content) {
-				message = structuredClone(source);
+				message = cloneSnapshot(source);
 			} else if (!equal(message, source)) {
-				message = structuredClone(source);
+				message = cloneSnapshot(source);
 			}
 		}
 	}

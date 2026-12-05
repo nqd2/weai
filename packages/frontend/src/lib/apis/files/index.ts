@@ -1,5 +1,5 @@
 import { WEAI_API_BASE_URL } from '$lib/constants';
-import { splitStream } from '$lib/utils';
+import { splitStream } from '$lib/utils/async';
 
 export const uploadFile = async (
 	token: string,

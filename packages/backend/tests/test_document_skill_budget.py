@@ -1,6 +1,6 @@
 import pytest
 
-from weai.agent_runtime.tools import read_document_skill
+from weai.agent_runtime.tools.workspace_exec import read_document_skill
 from weai.utils.chat_runtime.resource_execution import prepare_resource_tool_result
 
 

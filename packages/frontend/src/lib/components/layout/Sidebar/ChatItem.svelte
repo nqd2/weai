@@ -1,16 +1,9 @@
-<script context="module" lang="ts">
+<script module lang="ts">
 	/** Shared 1×1 transparent drag preview; avoids one Image per sidebar row */
 	const invisibleDragImage = new Image();
 	invisibleDragImage.src =
 		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
-	/**
-	 * At most one chat hover preview may be open across all ChatItem instances.
-	 * bits-ui's safe-polygon close only re-evaluates on pointermove, so a
-	 * preview can be left open when the pointer stops on a neighboring row
-	 * while still inside the previous row's grace area; opening a preview
-	 * therefore force-closes whichever one is still up.
-	 */
 	const activeHoverPreview: { close: (() => void) | null } = { close: null };
 </script>
 
@@ -20,7 +13,7 @@
 	import dayjs, { getDayjsLocale } from '$lib/dayjs';
 	import relativeTime from 'dayjs/plugin/relativeTime';
 	import type { ChatParticipant } from '$lib/apis/folders';
-	import { goto, invalidate, invalidateAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { onMount, getContext, createEventDispatcher, tick } from 'svelte';
 	import { LinkPreview } from 'bits-ui';
 	import { readable, type Readable } from 'svelte/store';
@@ -29,13 +22,12 @@
 		archiveChatById,
 		cloneChatById,
 		deleteChatById,
-		getAllTags,
 		getChatById,
-		getChatListByTagName,
 		markChatUnreadById,
 		updateChatById,
 		updateChatFolderIdById
-	} from '$lib/apis/chats';
+	} from '$lib/apis/chats/crud';
+	import { getAllTags } from '$lib/apis/chats/tags';
 	import {
 		chatId,
 		chatTitle as _chatTitle,
@@ -60,8 +52,8 @@
 	import SparklesIcon from './icons/Sparkles.svelte';
 	import ArchiveBoxIcon from '$lib/components/icons/ArchiveBox.svelte';
 	import GarbageBinIcon from '$lib/components/icons/GarbageBin.svelte';
-	import { generateTitle } from '$lib/apis';
-	import { createMessagesList } from '$lib/utils';
+	import { generateTitle } from '$lib/apis/generators';
+	import { createMessagesList } from '$lib/utils/history';
 	import { getOutputText } from '$lib/components/chat/Messages/structuredOutput';
 
 	dayjs.extend(relativeTime);
@@ -80,32 +72,63 @@
 	>('sidebar-chat-selection');
 	const selectedChatIds = chatSelection?.ids ?? readable(new Set<string>());
 	const selectionBusy = chatSelection?.busy ?? readable(false);
-	$: selecting = $selectedChatIds.size > 0;
-	$: multiSelected = $selectedChatIds.has(id);
-	$: if (selecting) openPreview = false;
 
-	export let className = '';
+	interface Props {
+		/**
+		 * At most one chat hover preview may be open across all ChatItem instances.
+		 * bits-ui's safe-polygon close only re-evaluates on pointermove, so a
+		 * preview can be left open when the pointer stops on a neighboring row
+		 * while still inside the previous row's grace area; opening a preview
+		 * therefore force-closes whichever one is still up.
+		 */
+		onSelect?: ((event: CustomEvent<any>) => void) | undefined;
+		onUnselect?: ((event: CustomEvent<any>) => void) | undefined;
+		onChange?: ((event: CustomEvent<any>) => void) | undefined;
+		onTag?: ((event: CustomEvent<any>) => void) | undefined;
+		className?: string;
+		id: any;
+		title: any;
+		createdAt?: number | null;
+		updatedAt?: number | null;
+		lastReadAt?: number | null;
+		active?: boolean;
+		pendingApproval?: boolean;
+		selected?: boolean;
+		shiftKey?: boolean;
+		readonly?: boolean;
+		canMove?: boolean;
+		canRename?: boolean;
+		ownerName?: string | null;
+		ownerUserId?: string | null;
+		participants?: ChatParticipant[];
+		onReadStateChange?: (data: Record<string, unknown>) => void;
+		onDragEnd?: (event: DragEvent) => void;
+	}
 
-	export let id;
-	export let title;
-	export let createdAt: number | null = null;
-	export let updatedAt: number | null = null;
-	export let lastReadAt: number | null = null;
-	export let active = false;
-	export let pendingApproval = false;
-
-	export let selected = false;
-	export let shiftKey = false;
-	export let readonly = false;
-	export let canMove = false;
-	export let canRename = false;
-
-	export let ownerName: string | null = null;
-	export let ownerUserId: string | null = null;
-	export let participants: ChatParticipant[] = [];
-	export let onReadStateChange: (data: Record<string, unknown>) => void = () => {};
-
-	export let onDragEnd = () => {};
+	let {
+		onSelect = undefined,
+		onUnselect = undefined,
+		onChange = undefined,
+		onTag = undefined,
+		className = '',
+		id,
+		title,
+		createdAt = null,
+		updatedAt = null,
+		lastReadAt = $bindable(),
+		active = false,
+		pendingApproval = false,
+		selected = false,
+		shiftKey = false,
+		readonly = false,
+		canMove = false,
+		canRename = false,
+		ownerName = null,
+		ownerUserId = null,
+		participants = [],
+		onReadStateChange = () => {},
+		onDragEnd = () => {}
+	}: Props = $props();
 
 	function formatTimeAgo(timestamp: number): string {
 		const now = Date.now();
@@ -128,14 +151,12 @@
 
 	let chat = null;
 
-	let mouseOver = false;
-	let focusWithin = false;
-	let menuOpen = false;
-	let openPreview = false;
-	let activeProfileId: string | null = null;
-	let overflowOpen = false;
-
-	$: if (activeProfileId || overflowOpen) openPreview = false;
+	let mouseOver = $state(false);
+	let focusWithin = $state(false);
+	let menuOpen = $state(false);
+	let openPreview = $state(false);
+	let activeProfileId: string | null = $state(null);
+	let overflowOpen = $state(false);
 
 	const closeHoverPreview = () => {
 		if (openPreview) {
@@ -143,47 +164,10 @@
 		}
 	};
 
-	$: if (openPreview && activeHoverPreview.close !== closeHoverPreview) {
-		activeHoverPreview.close?.();
-		activeHoverPreview.close = closeHoverPreview;
-	}
-
 	// Local state: tracks the last updatedAt seen while the user was viewing
 	// this chat.  Survives prop refreshes from sidebar data re-fetches that
 	// would overwrite the `lastReadAt` prop with a stale server value.
-	let viewedAt: number | null = null;
-
-	$: if (id === $chatId) {
-		viewedAt = updatedAt ?? Date.now() / 1000;
-	}
-
-	$: effectiveReadAt = Math.max(lastReadAt ?? 0, viewedAt ?? 0) || null;
-
-	$: unread =
-		id !== $chatId &&
-		!active &&
-		(effectiveReadAt === null || (updatedAt !== null && updatedAt > effectiveReadAt));
-	$: showInlineActions =
-		id === $chatId ||
-		confirmEdit ||
-		mouseOver ||
-		focusWithin ||
-		menuOpen ||
-		selected ||
-		multiSelected;
-	$: chatItemClass = ` w-full flex justify-between rounded-xl px-2 py-1.5 ${
-		id === $chatId || confirmEdit
-			? ($settings?.highContrastMode ?? false)
-				? 'bg-black/[0.035] dark:bg-white/[0.06] selected'
-				: 'bg-black/[0.035] dark:bg-white/[0.045] selected'
-			: selected || multiSelected
-				? ($settings?.highContrastMode ?? false)
-					? 'bg-black/[0.035] dark:bg-white/[0.055] selected'
-					: 'bg-black/[0.035] dark:bg-white/[0.045] selected'
-				: $mobile
-					? ''
-					: ' hover:bg-gray-100 dark:hover:bg-gray-900 group-hover:bg-gray-100 dark:group-hover:bg-gray-900'
-	}  whitespace-nowrap text-ellipsis transition`;
+	let viewedAt: number | null = $state(null);
 
 	const selectChatHandler = (event?: MouseEvent) => {
 		openPreview = false;
@@ -196,7 +180,7 @@
 			}
 			chatSelection.setAnchor(id);
 		}
-		dispatch('select');
+		notifySelect();
 
 		if ($selectedFolder) {
 			selectedFolder.set(null);
@@ -224,9 +208,7 @@
 
 	const loadChat = async () => {
 		if (!chat) {
-			draggable = false;
 			chat = await getChatById(localStorage.token, id);
-			draggable = true;
 		}
 	};
 
@@ -242,9 +224,9 @@
 		onReadStateChange(res);
 	};
 
-	let confirmEdit = false;
+	let confirmEdit = $state(false);
 
-	let chatTitle = '';
+	let chatTitle = $state('');
 
 	const editChatTitle = async (id, title) => {
 		title = title?.trim();
@@ -265,7 +247,7 @@
 
 			await refreshChatList(localStorage.token, { refreshPinned: true });
 
-			dispatch('change');
+			notifyChange();
 		}
 	};
 
@@ -293,7 +275,7 @@
 		}
 	};
 
-	let deleting = false;
+	let deleting = $state(false);
 
 	const deleteChatHandler = async (id) => {
 		if (deleting) return;
@@ -313,13 +295,13 @@
 				await tick();
 			}
 
-			dispatch('change');
+			notifyChange();
 		}
 
 		deleting = false;
 	};
 
-	let archiving = false;
+	let archiving = $state(false);
 
 	const archiveChatHandler = async (id) => {
 		if (archiving) return;
@@ -333,7 +315,7 @@
 				chatId.set('');
 			}
 
-			dispatch('change');
+			notifyChange();
 			toast.success($i18n.t('Chat archived.'));
 		} catch (error) {
 			console.error('Error archiving chat:', error);
@@ -355,7 +337,7 @@
 			if (res) {
 				await refreshChatList(localStorage.token, { refreshPinned: true });
 
-				dispatch('change');
+				notifyChange();
 
 				toast.success($i18n.t('Chat moved successfully'));
 			}
@@ -364,16 +346,16 @@
 		}
 	};
 
-	let itemElement;
+	let itemElement = $state<HTMLElement>();
 
-	let generating = false;
+	let generating = $state(false);
 
 	let ignoreBlur = false;
-	let doubleClicked = false;
+	let doubleClicked = $state(false);
 
-	let dragged = false;
-	let x = 0;
-	let y = 0;
+	let dragged = $state(false);
+	let x = $state(0);
+	let y = $state(0);
 
 	const onDragStart = (event) => {
 		event.stopPropagation();
@@ -445,7 +427,7 @@
 		};
 	});
 
-	let showDeleteConfirm = false;
+	let showDeleteConfirm = $state(false);
 
 	const chatTitleInputKeydownHandler = (e) => {
 		// Let Enter and Escape finish IME composition without saving or cancelling the rename.
@@ -480,7 +462,7 @@
 			const input = document.getElementById(`chat-title-input-${id}`);
 			if (input) {
 				input.focus();
-				input.select();
+				if (input instanceof HTMLInputElement) input.select();
 			}
 		}, 0);
 	};
@@ -559,6 +541,67 @@
 
 		generating = false;
 	};
+	const notifySelect = (detail?: any) => {
+		if (onSelect) onSelect(new CustomEvent('select', { detail }));
+		else dispatch('select', detail);
+	};
+	const notifyUnselect = (detail?: any) => {
+		if (onUnselect) onUnselect(new CustomEvent('unselect', { detail }));
+		else dispatch('unselect', detail);
+	};
+	const notifyChange = (detail?: any) => {
+		if (onChange) onChange(new CustomEvent('change', { detail }));
+		else dispatch('change', detail);
+	};
+	let selecting = $derived($selectedChatIds.size > 0);
+	let multiSelected = $derived($selectedChatIds.has(id));
+	$effect(() => {
+		if (selecting) openPreview = false;
+	});
+	$effect(() => {
+		if (activeProfileId || overflowOpen) openPreview = false;
+	});
+	$effect(() => {
+		if (openPreview && activeHoverPreview.close !== closeHoverPreview) {
+			activeHoverPreview.close?.();
+			activeHoverPreview.close = closeHoverPreview;
+		}
+	});
+	$effect(() => {
+		if (id === $chatId) {
+			viewedAt = updatedAt ?? Date.now() / 1000;
+		}
+	});
+	let effectiveReadAt = $derived(Math.max(lastReadAt ?? 0, viewedAt ?? 0) || null);
+	let unread = $derived(
+		id !== $chatId &&
+			!active &&
+			(effectiveReadAt === null || (updatedAt !== null && updatedAt > effectiveReadAt))
+	);
+	let showInlineActions = $derived(
+		id === $chatId ||
+			confirmEdit ||
+			mouseOver ||
+			focusWithin ||
+			menuOpen ||
+			selected ||
+			multiSelected
+	);
+	let chatItemClass = $derived(
+		` w-full flex justify-between rounded-xl px-2 py-1.5 ${
+			id === $chatId || confirmEdit
+				? ($settings?.highContrastMode ?? false)
+					? 'bg-black/[0.035] dark:bg-white/[0.06] selected'
+					: 'bg-black/[0.035] dark:bg-white/[0.045] selected'
+				: selected || multiSelected
+					? ($settings?.highContrastMode ?? false)
+						? 'bg-black/[0.035] dark:bg-white/[0.055] selected'
+						: 'bg-black/[0.035] dark:bg-white/[0.045] selected'
+					: $mobile
+						? ''
+						: ' hover:bg-gray-100 dark:hover:bg-gray-900 group-hover:bg-gray-100 dark:group-hover:bg-gray-900'
+		}  whitespace-nowrap text-ellipsis transition`
+	);
 </script>
 
 {#snippet chatItemContent()}
@@ -613,11 +656,10 @@
 	{/if}
 {/snippet}
 
-
 <DeleteConfirmDialog
 	bind:show={showDeleteConfirm}
 	title={$i18n.t('Delete chat?')}
-	on:confirm={() => {
+	onConfirm={() => {
 		deleteChatHandler(id);
 	}}
 >
@@ -639,7 +681,7 @@
 	</DragGhost>
 {/if}
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	id="sidebar-chat-group"
 	data-sidebar-chat-id={id}
@@ -647,16 +689,16 @@
 	bind:this={itemElement}
 	class=" w-full {className} relative group"
 	draggable={!confirmEdit && (!readonly || canMove) && !selecting}
-	on:mouseenter={() => {
+	onmouseenter={() => {
 		mouseOver = true;
 	}}
-	on:mouseleave={() => {
+	onmouseleave={() => {
 		mouseOver = false;
 	}}
-	on:focusin={() => {
+	onfocusin={() => {
 		focusWithin = true;
 	}}
-	on:focusout={() => {
+	onfocusout={() => {
 		focusWithin = false;
 	}}
 >
@@ -682,8 +724,8 @@
 				class=" bg-transparent w-full outline-hidden mr-10"
 				placeholder={generating ? $i18n.t('Generating...') : ''}
 				disabled={generating}
-				on:keydown={chatTitleInputKeydownHandler}
-				on:blur={async (e) => {
+				onkeydown={chatTitleInputKeydownHandler}
+				onblur={async (e) => {
 					if (doubleClicked) {
 						e.preventDefault();
 						e.stopPropagation();
@@ -712,7 +754,10 @@
 					class="mr-2 flex size-3.5 shrink-0 self-center items-center justify-center rounded border disabled:opacity-40 {multiSelected
 						? 'border-gray-900 bg-gray-900 text-white dark:border-gray-200 dark:bg-gray-200 dark:text-gray-900'
 						: 'border-gray-300 dark:border-gray-600'}"
-					on:click|stopPropagation={(event) => chatSelection?.select(id, event.shiftKey)}
+					onclick={(event) => {
+						event.stopPropagation();
+						chatSelection?.select(id, event.shiftKey);
+					}}
 				>
 					{#if multiSelected}<CheckIcon className="size-2.5" strokeWidth="2" />{/if}
 				</button>
@@ -733,7 +778,7 @@
 					class="flex min-w-0 flex-1 items-center"
 					href="/c/{id}"
 					aria-current={id === $chatId ? 'page' : undefined}
-					on:click={selectChatHandler}
+					onclick={selectChatHandler}
 					draggable="false"
 				>
 					{@render chatItemContent()}
@@ -799,7 +844,7 @@
 							class="flex size-5 items-center justify-center self-center dark:hover:text-white transition disabled:cursor-not-allowed"
 							id="generate-title-button"
 							disabled={generating}
-							on:click={() => {
+							onclick={() => {
 								generateTitleHandler();
 							}}
 						>
@@ -815,7 +860,7 @@
 								aria-label={$i18n.t('Archive')}
 								class="flex size-5 items-center justify-center self-center dark:hover:text-white transition disabled:cursor-not-allowed"
 								disabled={archiving}
-								on:click={() => {
+								onclick={() => {
 									archiveChatHandler(id);
 								}}
 								type="button"
@@ -831,7 +876,7 @@
 								aria-label={$i18n.t('Delete')}
 								class=" self-center dark:hover:text-white transition disabled:cursor-not-allowed"
 								disabled={deleting}
-								on:click={() => {
+								onclick={() => {
 									deleteChatHandler(id);
 								}}
 								type="button"
@@ -860,14 +905,14 @@
 						{markUnreadHandler}
 						onOpen={() => {
 							menuOpen = true;
-							dispatch('select');
+							notifySelect();
 						}}
 						onClose={() => {
 							menuOpen = false;
-							dispatch('unselect');
+							notifyUnselect();
 						}}
 						onPinChange={async () => {
-							dispatch('change');
+							notifyChange();
 						}}
 					>
 						<button

@@ -10,9 +10,10 @@ from io import BytesIO
 
 from fastapi import HTTPException
 from sqlalchemy import exists, or_, select
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import aliased
 
-from weai.internal.db import AsyncSessionLocal, lock_document_authorization
+from weai.internal.db import AsyncSessionLocal, async_engine, lock_document_authorization
 
 from .drive import NATIVE_TO_OFFICE, DriveError, Gateway
 from .document_analysis_tasks import process_analysis_step
@@ -429,47 +430,91 @@ async def process_sync(job_id: str):
         await db.commit()
 
 
+_TRANSIENT_DB_BACKOFF_SECONDS = (1, 2, 5)
+
+
+def _is_transient_db_disconnect(exc: BaseException) -> bool:
+    return isinstance(exc, OperationalError) or (
+        isinstance(exc, DBAPIError) and bool(getattr(exc, 'connection_invalidated', False))
+    )
+
+
+async def _dispose_async_pool() -> None:
+    try:
+        await async_engine.dispose()
+    except Exception:
+        log.debug('Failed to dispose async DB pool after disconnect', exc_info=True)
+
+
+async def _run_worker_cycle(
+    loop_time: float,
+    next_preview_cleanup: float,
+    next_resource_index_backfill: float,
+) -> tuple[bool, float, float]:
+    if loop_time >= next_preview_cleanup:
+        removed = await cleanup_abandoned_previews()
+        if removed:
+            log.info('Removed %d expired staged preview artifacts', removed)
+        next_preview_cleanup = loop_time + 300
+    if loop_time >= next_resource_index_backfill:
+        queued = await enqueue_legacy_resource_indexes()
+        if queued:
+            log.info('Queued %d legacy resource revisions for indexing', queued)
+        next_resource_index_backfill = loop_time + 60
+    pipelines = (
+        (claim_preview, process_preview),
+        (claim_resource_index_job, process_resource_index_job_worker),
+        (claim_description, process_description),
+        (claim_resource_task, process_resource_task_job),
+        (claim_sync, process_sync),
+    )
+    for claim_fn, process_fn in pipelines:
+        item_id = await claim_fn()
+        if item_id:
+            await process_fn(item_id)
+            return True, next_preview_cleanup, next_resource_index_backfill
+    return False, next_preview_cleanup, next_resource_index_backfill
+
+
 async def run():
     logging.basicConfig(level=logging.INFO)
     logging.getLogger('weai.documents').setLevel(logging.INFO)
     next_preview_cleanup = 0.0
     next_resource_index_backfill = 0.0
+    disconnect_streak = 0
     while True:
         try:
             loop_time = asyncio.get_running_loop().time()
-            if loop_time >= next_preview_cleanup:
-                removed = await cleanup_abandoned_previews()
-                if removed:
-                    log.info('Removed %d expired staged preview artifacts', removed)
-                next_preview_cleanup = loop_time + 300
-            if loop_time >= next_resource_index_backfill:
-                queued = await enqueue_legacy_resource_indexes()
-                if queued:
-                    log.info('Queued %d legacy resource revisions for indexing', queued)
-                next_resource_index_backfill = loop_time + 60
-            preview_id = await claim_preview()
-            if preview_id:
-                await process_preview(preview_id)
+            ran_job, next_preview_cleanup, next_resource_index_backfill = await _run_worker_cycle(
+                loop_time,
+                next_preview_cleanup,
+                next_resource_index_backfill,
+            )
+            disconnect_streak = 0
+            if ran_job:
                 continue
-            index_job_id = await claim_resource_index_job()
-            if index_job_id:
-                await process_resource_index_job_worker(index_job_id)
-                continue
-            description_id = await claim_description()
-            if description_id:
-                await process_description(description_id)
-                continue
-            resource_task_id = await claim_resource_task()
-            if resource_task_id:
-                await process_resource_task_job(resource_task_id)
-                continue
-            job_id = await claim_sync()
-            if job_id:
-                await process_sync(job_id)
-                continue
+            delay = 1
+        except (OperationalError, DBAPIError) as exc:
+            if not _is_transient_db_disconnect(exc):
+                disconnect_streak = 0
+                log.exception('Worker cycle failed; will retry')
+                delay = 1
+            else:
+                disconnect_streak += 1
+                delay = _TRANSIENT_DB_BACKOFF_SECONDS[
+                    min(disconnect_streak - 1, len(_TRANSIENT_DB_BACKOFF_SECONDS) - 1)
+                ]
+                await _dispose_async_pool()
+                log.warning(
+                    'Worker database connection lost (%s); disposed pool and retrying in %ss',
+                    type(exc).__name__,
+                    delay,
+                )
         except Exception:
+            disconnect_streak = 0
             log.exception('Worker cycle failed; will retry')
-        await asyncio.sleep(1)
+            delay = 1
+        await asyncio.sleep(delay)
 
 
 if __name__ == '__main__':

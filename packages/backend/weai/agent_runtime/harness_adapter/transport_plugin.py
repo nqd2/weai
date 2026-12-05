@@ -46,7 +46,7 @@ class TransportConfig:
 async def _default_emitter_resolver(metadata: dict[str, Any]) -> EventEmitter | None:
     if not metadata.get('chat_id') or not metadata.get('message_id'):
         return None
-    from weai.socket.main import get_event_emitter
+    from weai.socket.emitter import get_event_emitter
 
     return await get_event_emitter(metadata, update_db=False)
 

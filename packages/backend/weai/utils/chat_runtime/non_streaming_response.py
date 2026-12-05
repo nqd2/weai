@@ -15,7 +15,7 @@ from weai.utils.chat_runtime.stream_state import (
     merge_events_into_response,
     output_id,
 )
-from weai.utils.misc import get_output_text
+from weai.utils.message_tree import get_output_text
 from weai.utils.response import merge_usage, normalize_usage
 
 log = logging.getLogger(__name__)

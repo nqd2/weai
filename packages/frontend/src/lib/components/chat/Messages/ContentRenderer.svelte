@@ -16,7 +16,8 @@
 	import Markdown from './Markdown.svelte';
 	import StructuredOutputRenderer from './StructuredOutputRenderer.svelte';
 	import FloatingButtons from '../ContentRenderer/FloatingButtons.svelte';
-	import { createMessagesList, replaceOutsideCode } from '$lib/utils';
+	import { createMessagesList } from '$lib/utils/history';
+	import { replaceOutsideCode } from '$lib/utils/markdown';
 
 	/**
 	 * Extracts all top-level <details>...</details> blocks from content,

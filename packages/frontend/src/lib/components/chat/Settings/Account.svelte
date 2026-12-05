@@ -15,8 +15,8 @@
 
 	import UpdatePassword from './Account/UpdatePassword.svelte';
 	import Mfa from './Account/Mfa.svelte';
-	import { generateInitialsImage } from '$lib/utils';
-	import { copyToClipboard } from '$lib/utils';
+	import { generateInitialsImage } from '$lib/utils/image';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';

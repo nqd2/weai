@@ -35,6 +35,9 @@ import defusedxml.minidom
 from xml.parsers.expat import ExpatError
 from xml.sax.saxutils import escape as xml_escape
 
+# Direct CLI execution also needs the bundled Office package on its import path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_office_common"))
+
 from office.helpers import opc_target, rezip as _rezip, safe_extract as _safe_extract
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"

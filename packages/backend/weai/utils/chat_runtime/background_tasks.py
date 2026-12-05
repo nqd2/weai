@@ -4,17 +4,12 @@ import re
 from typing import Any
 
 from weai.constants import TASKS
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.routers.tasks import generate_chat_tags, generate_follow_ups, generate_title
 from weai.utils.chat_id import is_saved_chat_id
 from weai.utils.json_codec import JSONCodec
 from weai.utils.memory import review_memory_after_turn
-from weai.utils.misc import (
-    get_content_from_message,
-    get_last_user_message,
-    get_last_user_message_item,
-    get_message_list,
-)
+from weai.utils.message_tree import get_content_from_message, get_last_user_message, get_last_user_message_item, get_message_list
 from weai.utils.skills import replace_skill_mentions_with_labels
 from weai.utils.task import parse_follow_ups
 

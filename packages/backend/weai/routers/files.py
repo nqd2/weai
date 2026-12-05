@@ -21,12 +21,14 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse, StreamingResponse
-from weai.config import BYPASS_ADMIN_ACCESS_CONTROL, STORAGE_LOCAL_CACHE, STORAGE_PROVIDER, UPLOAD_DIR
+from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL
+from weai.config.paths_storage import STORAGE_LOCAL_CACHE, STORAGE_PROVIDER, UPLOAD_DIR
 from weai.constants import ERROR_MESSAGES
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_db_context, get_async_session
 from weai.models.access_grants import AccessGrants
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
 from weai.models.files import (
     FileForm,
@@ -39,12 +41,12 @@ from weai.models.groups import Groups
 from weai.models.knowledge import Knowledges
 from weai.models.users import Users
 from weai.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
-from weai.routers.audio import transcribe
-from weai.routers.knowledge import check_knowledge_upload_limits
-from weai.routers.retrieval import ProcessFileForm, index_file, process_file
+from weai.routers.audio.stt import transcribe
+from weai.retrieval.knowledge_service import check_knowledge_upload_limits
+from weai.retrieval.ingestion import ProcessFileForm, index_file, process_file
 from weai.storage.provider import Storage
 from weai.utils.auth import get_admin_user, get_verified_user
-from weai.utils.misc import strict_match_mime_type
+from weai.utils.text_utils import strict_match_mime_type
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 

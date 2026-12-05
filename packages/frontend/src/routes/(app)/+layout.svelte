@@ -5,7 +5,9 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 
-	import { getBackendConfig, getModels, getToolServersData } from '$lib/apis';
+	import { getBackendConfig } from '$lib/apis/system';
+	import { getModels } from '$lib/apis/models';
+	import { getToolServersData } from '$lib/apis/toolServers';
 	import { getTools } from '$lib/apis/tools';
 	import { getSkills } from '$lib/apis/skills';
 	import { getSessionUser } from '$lib/apis/auths';
@@ -308,7 +310,7 @@
 				} else if (shortcut === Shortcut.SHOW_SHORTCUTS) {
 					console.log('Shortcut triggered: SHOW_SHORTCUTS');
 					event.preventDefault();
-					showSettings.set('shortcuts');
+					showSettings.set($showSettings ? false : 'shortcuts');
 				} else if (shortcut === Shortcut.OPEN_MODEL_SELECTOR) {
 					console.log('Shortcut triggered: OPEN_MODEL_SELECTOR');
 					event.preventDefault();

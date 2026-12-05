@@ -6,10 +6,10 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
-from weai.events import EVENT_DEFINITIONS_BY_NAME, NOTIFICATION_EVENTS
+from weai.events.catalog import EVENT_DEFINITIONS_BY_NAME, NOTIFICATION_EVENTS
 from weai.models.config import Config
 from weai.models.users import Users
-from weai.retrieval.web.utils import validate_url
+from weai.utils.ssrf_http import validate_url
 from weai.utils.webhook import post_webhook
 
 
@@ -381,7 +381,7 @@ async def dispatch_notification_event(app: Any, event: Any) -> None:
     if event.event not in VALID_EVENTS or not await Config.get('ui.enable_user_webhooks'):
         return
 
-    from weai.events import event_user_ids
+    from weai.events.webhooks import event_user_ids
 
     app_name = getattr(getattr(app, 'state', None), 'WEAI_NAME', 'WeAI')
     for user_id in event_user_ids(event):

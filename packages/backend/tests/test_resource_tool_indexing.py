@@ -66,7 +66,7 @@ async def seed_document(sessions):
 
 def install_tool_scope(monkeypatch, sessions, document):
     from weai.documents import storage
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import document_read, document_tasks
 
     @asynccontextmanager
     async def open_db():
@@ -76,11 +76,12 @@ def install_tool_scope(monkeypatch, sessions, document):
     async def scoped_document(*_args, **_kwargs):
         return document
 
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
-    monkeypatch.setattr(tools, '_scoped_document', scoped_document)
-    monkeypatch.setattr(tools, 'ObjectStore', NoReadStore)
+    monkeypatch.setattr(document_read, 'get_async_db', open_db)
+    monkeypatch.setattr(document_read, '_scoped_document', scoped_document)
+    monkeypatch.setattr(document_read, 'ObjectStore', NoReadStore)
+    monkeypatch.setattr(document_tasks, 'get_async_db', open_db)
     monkeypatch.setattr(storage, 'ObjectStore', NoReadStore)
-    return tools
+    return document_read, document_tasks
 
 
 class NoReadStore:
@@ -98,8 +99,8 @@ class NoReadStore:
 @pytest.mark.asyncio
 async def test_bounded_read_tools_return_pending_while_worker_indexes(resource_db, monkeypatch, tool_name, arguments):
     document = await seed_document(resource_db)
-    tools = install_tool_scope(monkeypatch, resource_db, document)
-    tool = getattr(tools, tool_name)
+    document_read, _ = install_tool_scope(monkeypatch, resource_db, document)
+    tool = getattr(document_read, tool_name)
 
     result = await tool(
         document.id,
@@ -120,9 +121,9 @@ async def test_bounded_read_tools_return_pending_while_worker_indexes(resource_d
 @pytest.mark.asyncio
 async def test_summary_task_queues_indexing_instead_of_parsing_in_the_chat_request(resource_db, monkeypatch):
     document = await seed_document(resource_db)
-    tools = install_tool_scope(monkeypatch, resource_db, document)
+    _, document_tasks = install_tool_scope(monkeypatch, resource_db, document)
 
-    result = await tools.start_document_summary_task(
+    result = await document_tasks.start_document_summary_task(
         document.id,
         __user__={'id': 'alice'},
         __resource_scope_ids__=['upload-1'],
@@ -142,7 +143,7 @@ async def test_summary_task_queues_indexing_instead_of_parsing_in_the_chat_reque
 @pytest.mark.asyncio
 async def test_completed_document_task_provides_versioned_coverage_to_the_answer_gate(resource_db, monkeypatch):
     document = await seed_document(resource_db)
-    tools = install_tool_scope(monkeypatch, resource_db, document)
+    _, document_tasks = install_tool_scope(monkeypatch, resource_db, document)
     async with resource_db() as db:
         db.add(
             ResourceTask(
@@ -166,7 +167,7 @@ async def test_completed_document_task_provides_versioned_coverage_to_the_answer
         )
         await db.commit()
 
-    result = await tools.get_document_task(
+    result = await document_tasks.get_document_task(
         'summary-task', __user__={'id': 'alice'}, __resource_scope_ids__=['upload-1']
     )
 
@@ -180,7 +181,7 @@ async def test_completed_document_task_provides_versioned_coverage_to_the_answer
 async def test_completed_document_task_for_old_revision_is_not_current_evidence(resource_db, monkeypatch):
     document = await seed_document(resource_db)
     document.current_revision = 2
-    tools = install_tool_scope(monkeypatch, resource_db, document)
+    _, document_tasks = install_tool_scope(monkeypatch, resource_db, document)
     async with resource_db() as db:
         db.add(
             ResourceTask(
@@ -204,7 +205,7 @@ async def test_completed_document_task_for_old_revision_is_not_current_evidence(
         )
         await db.commit()
 
-    result = await tools.get_document_task(
+    result = await document_tasks.get_document_task(
         'stale-summary-task', __user__={'id': 'alice'}, __resource_scope_ids__=['upload-1']
     )
 

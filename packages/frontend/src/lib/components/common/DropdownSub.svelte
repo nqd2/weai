@@ -216,11 +216,12 @@
 		bind:this={contentEl}
 		role="menu"
 		tabindex="-1"
+		transition:flyAndScale={{ x: -4, y: 0, start: 0.97, duration: 150 }}
 		on:mouseleave={handleContentMouseLeave}
 		on:keydown={handleContentKeydown}
 	>
-		<!-- Inner content: visual styles and transition -->
-		<div transition:flyAndScale>
+		<!-- Inner content: visual styles -->
+		<div>
 			<DropdownMenu className={contentClass} style="max-width: {maxWidth / 16}rem;">
 				<slot />
 			</DropdownMenu>

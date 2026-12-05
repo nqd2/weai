@@ -2,8 +2,8 @@
 	import dayjs from 'dayjs';
 	import { onDestroy, onMount, tick, getContext } from 'svelte';
 
-	import { decodeString } from '$lib/utils';
-	import { getChatList, getChatListBySearchText, getChatSearchSnippet } from '$lib/apis/chats';
+	import { decodeString } from '$lib/utils/string';
+	import { getChatList, getChatListBySearchText, getChatSearchSnippet } from '$lib/apis/chats/queries';
 
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';

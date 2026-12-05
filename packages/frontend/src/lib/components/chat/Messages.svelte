@@ -6,8 +6,10 @@
 	const dispatch = createEventDispatcher();
 
 	import { toast } from 'svelte-sonner';
-	import { deleteChatMessageById, updateChatById } from '$lib/apis/chats';
-	import { copyToClipboard, extractCurlyBraceWords, getDeepestChildId } from '$lib/utils';
+	import { deleteChatMessageById, updateChatById } from '$lib/apis/chats/crud';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { extractCurlyBraceWords } from '$lib/utils/promptVariables';
+	import { getDeepestChildId } from '$lib/utils/history';
 	import { getOutputText } from './Messages/structuredOutput';
 
 	import Message from './Messages/Message.svelte';

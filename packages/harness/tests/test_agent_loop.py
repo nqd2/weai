@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from harness.kernel import Context
-from harness.plugins.agent_loop import AgentLoopPlugin, RunStateConflictError
+from harness.plugins.agent_loop.config import RunStateConflictError
+from harness.plugins.agent_loop.plugin import AgentLoopPlugin
 from harness.plugins.budget_compaction import BudgetCompactionPlugin
 from harness.plugins.models import (
     ModelProviderError,
@@ -18,12 +19,12 @@ from harness.plugins.models import (
     count_content_tokens,
     deterministic_dumps,
 )
-from harness.plugins.storage_sqlite import (
+from harness.plugins.storage_sqlite.errors import (
     BindingMismatchError,
     IdempotencyConflictError,
     QuarantinedInvocationError,
-    SqliteStoragePlugin,
 )
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
 from harness.seams.agent_loop import AGENT_LOOP_SERVICE, StartRunRequest
 from harness.seams.model import (
     MODEL_SERVICE,

@@ -87,8 +87,8 @@ async def _emit_progress_update(
     receipt: dict[str, Any],
     done: bool,
 ) -> None:
-    from weai.models.chats import Chats
-    from weai.socket.main import get_event_emitter
+    from weai.models.chats.repository import Chats
+    from weai.socket.emitter import get_event_emitter
 
     await Chats.upsert_message_to_chat_by_id_and_message_id(
         chat_id,
@@ -118,7 +118,7 @@ async def resume_pending_resource_turn(
     message_id: str,
 ) -> None:
     """Resume a paused chat turn after its underlying resource task or index finishes."""
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
     from weai.models.users import Users
     from weai.utils.tool_approval import build_tool_approval_resume_payload
 

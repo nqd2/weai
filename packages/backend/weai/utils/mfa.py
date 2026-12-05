@@ -28,6 +28,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 CHALLENGE_SECONDS = 300
+CHALLENGE_COOKIE = 'mfa_challenge'
 LIMIT_SECONDS = 900
 MFA_CONFIG_KEYS = {
     'ENABLE_MFA': 'auth.mfa.enable',
@@ -115,7 +116,7 @@ async def record_mfa_event(event: str, user_id: str | None = None, *, request=No
         extra=data,
     )
     if request is not None:
-        from weai.events import publish_event
+        from weai.events.bus import publish_event
 
         await publish_event(request, event, subject_id=user_id, subject_type='user', data=data)
 
@@ -446,7 +447,7 @@ async def update_mfa_config(request, updates: dict) -> bool:
     except (ValueError, ValidationError) as error:
         raise HTTPException(409, 'Unable to update MFA policy. Check configuration and retry.') from error
     if changed:
-        from weai.socket.main import disconnect_user_sessions
+        from weai.socket.sessions import disconnect_user_sessions
 
         for user_id in user_ids:
             await disconnect_user_sessions(user_id)

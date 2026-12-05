@@ -14,16 +14,18 @@ from pathlib import Path
 from typing import IO, Any
 
 from harness.bootstrap import HarnessApp
-from harness.cli.repl import InputFn, ReplSession, _fetch_sessions
+from harness.cli.repl.approvals import InputFn
+from harness.cli.repl.session import ReplSession
 from harness.config.loader import resolve_4_layers, resolve_config
 from harness.config.registry import ConfigRegistry
 from harness.config.schema import PatchLayer, PluginEntry, ProfileSpec, ResolvedConfig
-from harness.plugins.creator_mode import CREATOR_MODE_SERVICE
+from harness.plugins.creator_mode.service import CREATOR_MODE_SERVICE
 from harness.plugins.models import assert_not_ollama
 from harness.seams.agent_loop import AGENT_LOOP_SERVICE, StartRunRequest
 from harness.seams.skills import SKILL_SERVICE
 from harness.seams.storage import STORAGE_SERVICE
 from harness.seams.types import ChatMessage, ConversationEngineBinding, EventPage, RunBinding, TurnEvent
+from harness.server.config_builder import is_model_provider_entry
 
 AppBuilderFn = Callable[..., HarnessApp]
 ServeRunnerFn = Callable[[Any, str, int], None]
@@ -108,10 +110,7 @@ def build_cli_harness_app(
             cfg['default_model'] = model
             overrides.append(PluginEntry(entry_id='agent_loop', plugin=loop_entry.plugin, enabled=True, config=cfg))
 
-    has_model = any(
-        entry.enabled and (entry.plugin.startswith('harness.model_') or entry.plugin == 'weai.provider_gateway')
-        for entry in base.plugins
-    )
+    has_model = any(is_model_provider_entry(entry, registry) for entry in base.plugins)
     if not has_model:
         overrides.append(_choose_model_entry(model))
 
@@ -345,7 +344,7 @@ async def _run_sessions_list(
 ) -> int:
     async with app:
         storage = app.ctx.get(STORAGE_SERVICE)
-        sessions = await _fetch_sessions(storage, owner_id)
+        sessions = list(await storage.list_sessions(owner_id=owner_id))
         if json_output:
             payload = {
                 'sessions': [

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, getContext } from 'svelte';
 
-	import { isRasterImageContentType } from '$lib/utils';
+	import { isRasterImageContentType } from '$lib/utils/image';
 
 	import { searchFiles } from '$lib/apis/files';
 

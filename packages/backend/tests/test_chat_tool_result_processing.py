@@ -55,10 +55,10 @@ async def test_external_inline_html_keeps_embed_and_returns_success_context():
     assert embeds == ['<section>external</section>']
 
 
-def test_middleware_keeps_legacy_tool_result_import():
-    from weai.utils.middleware import process_tool_result as legacy_process_tool_result
+def test_tool_loop_uses_process_tool_result():
+    from weai.utils.chat_runtime.tool_loop import process_tool_result as loop_process_tool_result
 
-    assert legacy_process_tool_result is process_tool_result
+    assert loop_process_tool_result is process_tool_result
 
 
 def test_nested_image_data_uri_is_removed_from_model_text_and_attached_as_file():

@@ -2,8 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from weai.utils import middleware
-from weai.utils.chat_runtime import legacy_tool_calling
+from weai.utils.chat_runtime import legacy_tool_calling, payload_pipeline
 
 
 @pytest.mark.asyncio
@@ -76,7 +75,7 @@ async def test_legacy_tool_calling_filters_arguments_runs_all_calls_and_collects
         'metadata': {'files': [{'id': 'file-1'}]},
     }
 
-    result_body, flags = await middleware.chat_completion_tools_handler(
+    result_body, flags = await payload_pipeline.chat_completion_tools_handler(
         request=object(),
         body=body,
         extra_params={'__event_call__': None, '__event_emitter__': None, '__metadata__': {}},

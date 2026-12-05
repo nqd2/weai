@@ -91,6 +91,14 @@ async def resolve_chat_tools(
         adapters,
     )
     await adapters.filter_user_terminal_tools(request, user, tools_dict, metadata, extra_params)
+    if 'render_a2ui' in tools_dict:
+        from weai.utils.a2ui import A2UI_PROMPT_GUIDANCE
+
+        form_data['messages'] = adapters.add_or_update_system_message(
+            A2UI_PROMPT_GUIDANCE,
+            form_data['messages'],
+            append=True,
+        )
     if tools_dict:
         metadata['tools'] = tools_dict
         form_data, sources = await _prepare_provider_tool_calls(
@@ -110,7 +118,7 @@ async def resolve_chat_tools(
 
 
 async def _resolve_selected_tools(request, form_data, user, metadata, extra_params, models, task_model_id, adapters):
-    tool_ids = metadata.get('tool_ids', None)
+    tool_ids = list(metadata.get('tool_ids') or [])
     adapters.logger.debug('tool_ids=%r', tool_ids)
     direct_tool_servers = metadata.get('tool_servers', None)
     adapters.logger.debug('direct_tool_servers=%r', direct_tool_servers)
@@ -118,6 +126,26 @@ async def _resolve_selected_tools(request, form_data, user, metadata, extra_para
     tools_dict = {}
     mcp_clients = {}
     mcp_tools_dict = {}
+
+    cli_enabled = bool(await adapters.config_get('google_workspace.cli.enable', False))
+    official_mcp_ids: set[str] = set()
+    if cli_enabled:
+        from weai.integrations.google_workspace import (
+            detect_google_workspace_cli_ids,
+            official_google_service,
+        )
+
+        connections = await adapters.config_get('tool_server.connections', []) or []
+        for conn in connections:
+            if official_google_service(conn):
+                conn_id = str((conn.get('info') or {}).get('id') or '').strip()
+                if conn_id:
+                    official_mcp_ids.add(f'server:mcp:{conn_id}')
+
+        for auto_id in detect_google_workspace_cli_ids(metadata.get('files'), form_data.get('messages')):
+            if auto_id not in tool_ids:
+                tool_ids.append(auto_id)
+
     if not tool_ids:
         return tools_dict, mcp_clients
 
@@ -125,11 +153,14 @@ async def _resolve_selected_tools(request, form_data, user, metadata, extra_para
     gworkspace_clis = []
     for tool_id in tool_ids:
         if tool_id.startswith('server:mcp:'):
+            if cli_enabled and tool_id in official_mcp_ids:
+                continue
             await _connect_mcp_tool_server(
                 request, form_data, user, extra_params, tool_id, mcp_clients, mcp_tools_dict, adapters
             )
         elif tool_id.startswith('server:gworkspace:'):
-            gworkspace_clis.append(tool_id)
+            if tool_id not in gworkspace_clis:
+                gworkspace_clis.append(tool_id)
         else:
             resolved_tool_ids.append(tool_id)
 
@@ -205,17 +236,64 @@ async def _resolve_google_workspace_cli_tools(form_data, user, extra_params, too
 
     if enabled_clis:
         tools.update(await build_google_workspace_skill_tool(extra_params))
+        await _inject_workspace_tools_for_cli(tools, extra_params)
         services_list = ', '.join(enabled_clis)
         form_data['messages'] = adapters.add_or_update_system_message(
-            (
-                f'Google Workspace CLI tools are active for: {services_list}.\n'
-                '- Use `read_google_workspace_skill(service=...)` to read syntax, flags, and batch JSON recipes before issuing unfamiliar commands.\n'
-                '- Use `<service>_readonly` for reading/searching/exporting and `<service>_mutate` for any write/send/delete/share action (always provide a clear `summary` for user approval).\n'
-                '- For batch files, email bodies, or exported images/PDFs, write to `work/` with `write_workspace_file`, export to `outputs/`, inspect PNGs via `read_workspace_file(..., as_image=True)`, and never try to access OAuth tokens or call `auth` commands.'
-            ),
+            _google_workspace_cli_instructions(services_list),
             form_data['messages'],
             append=True,
         )
+
+
+_GOOGLE_WORKSPACE_SANDBOX_TOOLS = (
+    'list_workspace_files',
+    'read_workspace_file',
+    'write_workspace_file',
+    'edit_workspace_file',
+    'run_workspace_command',
+)
+
+
+async def _inject_workspace_tools_for_cli(tools: dict, extra_params: dict) -> None:
+    from weai.agent_runtime.agent_tools import get_agent_tools
+    from weai.utils.tools.schema_compiler import (
+        get_async_tool_function_and_apply_extra_params,
+        get_builtin_tool_spec,
+    )
+
+    handlers = {fn.__name__: fn for fn in get_agent_tools()}
+    for name in _GOOGLE_WORKSPACE_SANDBOX_TOOLS:
+        if name in tools:
+            continue
+        fn = handlers.get(name)
+        if fn is None:
+            continue
+        spec = get_builtin_tool_spec(fn)
+        wrapped = await get_async_tool_function_and_apply_extra_params(fn, extra_params)
+        tools[spec['name']] = {
+            'spec': spec,
+            'callable': wrapped,
+            'type': 'builtin',
+            'direct': False,
+        }
+
+
+def _google_workspace_cli_instructions(services_list: str) -> str:
+    return (
+        f'Google Workspace CLI tools are active for: {services_list}.\n'
+        '- Call `read_google_workspace_skill(service=...)` first if unsure of syntax, flags, or batch JSON schemas.\n'
+        '- Use `<service>_readonly` for reading/searching/exporting and `<service>_mutate` for writes/sends/shares '
+        '(always provide a clear `summary` for user approval).\n'
+        '- Keep local files inside `work/` (`write_workspace_file`) and `outputs/`; never access OAuth tokens or call `auth` commands.\n'
+        '- For structured Google Sheets (templates, formulas, dropdowns, notes), follow the 4-step workflow:\n'
+        '  1) `gsheets_readonly("list-sheets", [id, "--json"])` + `gdrive_readonly("export", [id, "work/sheet.xlsx", "--format", "xlsx"])` '
+        '+ `run_workspace_command("python /app/packages/backend/weai/agent_runtime/skills/google_workspace/gsheets/scripts/inspect_xlsx.py work/sheet.xlsx")` '
+        'to extract cell notes, merges, data validations, and formulas.\n'
+        '  2) Inspect live formulas (`--value-render-option FORMULA --json`) and formatting/validations (`inspect-cell`).\n'
+        '  3) Write narrow input-only JSON ops (`[{"op": "write", "range": "...", "data": [[...]]}]`, using `data` not `values`) '
+        'to `work/batch.json` and run `gsheets_mutate("batch", [id, "-f", "work/batch.json"], summary=...)`.\n'
+        '  4) Verify calculated formulas (`read` for zero `#REF!`/`#DIV/0!`/`#VALUE!`) and validations (`inspect-cell`) after every write.'
+    )
 
 
 async def _connect_mcp_tool_server(request, form_data, user, extra_params, tool_id, clients, tools, adapters):

@@ -19,14 +19,15 @@ from fastapi import (
     status,
 )
 from fastapi.responses import RedirectResponse, StreamingResponse
-from weai.config import BYPASS_ADMIN_ACCESS_CONTROL
+from weai.config.webui_chat import BYPASS_ADMIN_ACCESS_CONTROL
 from weai.constants import ERROR_MESSAGES
 from weai.env import (
     BYPASS_MODEL_ACCESS_CONTROL,
     ENABLE_PROFILE_IMAGE_URL_FORWARDING,
     PROFILE_IMAGE_ALLOWED_MIME_TYPES,
 )
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.access_grants import AccessGrants
 from weai.models.config import Config
@@ -872,7 +873,7 @@ async def delete_model_history_entry(
 async def _verify_version_dependencies(request, form, user, db):
     from weai.models.knowledge import Knowledges
     from weai.models.skills import Skills
-    from weai.routers.tools import get_tools
+    from weai.routers.tools.service import list_accessible_tools
 
     async def require_resource(resource_type, resource_id, resource):
         if not resource or getattr(resource, 'is_active', True) is False:
@@ -900,7 +901,7 @@ async def _verify_version_dependencies(request, form, user, db):
         await require_resource('skill', skill_id, await Skills.get_skill_by_id(skill_id, db=db))
     tool_ids = set(getattr(form.meta, 'toolIds', None) or [])
     if tool_ids:
-        available_tools = {tool.id for tool in await get_tools(request, user=user, db=db)}
+        available_tools = {tool.id for tool in await list_accessible_tools(request, user=user, db=db)}
         if not tool_ids.issubset(available_tools):
             raise HTTPException(400, 'A referenced tool is missing or inaccessible.')
 

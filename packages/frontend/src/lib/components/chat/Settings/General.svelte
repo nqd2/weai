@@ -264,18 +264,6 @@
 					{/each}
 				</SettingsSelect>
 			</UserSettingRow>
-			{#if $i18n.language === 'en-US'}
-				<div class="-mt-1 text-[0.6875rem] text-gray-400 dark:text-gray-600">
-					{$i18n.t("Couldn't find your language?")}
-					<a
-						class="font-normal underline text-gray-400 dark:text-gray-600"
-						href="https://github.com/open-webui/open-webui/blob/main/docs/CONTRIBUTING.md#-translations-and-internationalization"
-						target="_blank"
-					>
-						{$i18n.t('Help us translate WeAI!')}
-					</a>
-				</div>
-			{/if}
 		</UserSettingSection>
 
 		{#if canEditSystemPrompt}

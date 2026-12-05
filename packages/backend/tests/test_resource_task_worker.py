@@ -251,3 +251,103 @@ async def test_description_context_rejection_is_terminal_until_manual_retry(monk
     assert len(submitted) == 1
     assert await worker.claim_description() is None
     await engine.dispose()
+
+
+class _StopLoopError(BaseException):
+    """Sentinel BaseException to break out of worker.run() cleanly in tests."""
+
+
+@pytest.mark.asyncio
+async def test_worker_run_disposes_pool_and_backs_off_on_transient_db_disconnect(monkeypatch):
+    from sqlalchemy.exc import DBAPIError, OperationalError
+
+    from weai.documents import worker
+
+    disposed = 0
+    sleep_calls = []
+    warnings = []
+    exceptions = []
+
+    async def fake_dispose():
+        nonlocal disposed
+        disposed += 1
+
+    class _FakeEngine:
+        async def dispose(self):
+            await fake_dispose()
+
+    invalidated = DBAPIError('SELECT 1', {}, RuntimeError('eof'), connection_invalidated=True)
+    outcomes = iter(
+        [
+            OperationalError('SELECT 1', {}, RuntimeError('server closed the connection unexpectedly')),
+            invalidated,
+            OperationalError('SELECT 1', {}, RuntimeError('eof again')),
+            OperationalError('SELECT 1', {}, RuntimeError('eof fourth')),
+            (False, 300.0, 60.0),
+            OperationalError('SELECT 1', {}, RuntimeError('eof after recovery')),
+            _StopLoopError(),
+        ]
+    )
+
+    async def fake_cycle(_loop_time, _next_cleanup, _next_backfill):
+        item = next(outcomes)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    async def fake_sleep(seconds):
+        sleep_calls.append(seconds)
+
+    monkeypatch.setattr(worker, 'async_engine', _FakeEngine())
+    monkeypatch.setattr(worker, '_run_worker_cycle', fake_cycle)
+    monkeypatch.setattr(worker.asyncio, 'sleep', fake_sleep)
+    monkeypatch.setattr(worker.log, 'warning', lambda msg, *args: warnings.append(msg % args))
+    monkeypatch.setattr(worker.log, 'exception', lambda msg, *args: exceptions.append(msg % args))
+
+    with pytest.raises(_StopLoopError):
+        await worker.run()
+
+    assert disposed == 5
+    assert sleep_calls == [1, 2, 5, 5, 1, 1]
+    assert len(warnings) == 5
+    assert exceptions == []
+
+
+@pytest.mark.asyncio
+async def test_worker_run_logs_exception_without_disposing_pool_on_non_db_error(monkeypatch):
+    from weai.documents import worker
+
+    disposed = 0
+    sleep_calls = []
+    warnings = []
+    exceptions = []
+
+    class _FakeEngine:
+        async def dispose(self):
+            nonlocal disposed
+            disposed += 1
+
+    outcomes = iter([RuntimeError('unexpected bug'), _StopLoopError()])
+
+    async def fake_cycle(_loop_time, _next_cleanup, _next_backfill):
+        item = next(outcomes)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    async def fake_sleep(seconds):
+        sleep_calls.append(seconds)
+
+    monkeypatch.setattr(worker, 'async_engine', _FakeEngine())
+    monkeypatch.setattr(worker, '_run_worker_cycle', fake_cycle)
+    monkeypatch.setattr(worker.asyncio, 'sleep', fake_sleep)
+    monkeypatch.setattr(worker.log, 'warning', lambda msg, *args: warnings.append(msg % args))
+    monkeypatch.setattr(worker.log, 'exception', lambda msg, *args: exceptions.append(msg % args))
+
+    with pytest.raises(_StopLoopError):
+        await worker.run()
+
+    assert disposed == 0
+    assert sleep_calls == [1]
+    assert warnings == []
+    assert exceptions == ['Worker cycle failed; will retry']

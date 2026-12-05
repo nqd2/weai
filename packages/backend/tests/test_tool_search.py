@@ -13,17 +13,17 @@ async def test_document_summary_tools_stay_loaded_when_tool_search_defers_large_
     config_module.Config = type('Config', (), {})
     monkeypatch.setitem(sys.modules, 'weai.models.config', config_module)
 
-    misc_module = types.ModuleType('weai.utils.misc')
+    misc_module = types.ModuleType('weai.utils.message_tree')
     misc_module.add_or_update_system_message = lambda _text, messages, **_kwargs: messages
-    monkeypatch.setitem(sys.modules, 'weai.utils.misc', misc_module)
+    monkeypatch.setitem(sys.modules, 'weai.utils.message_tree', misc_module)
 
-    tool_utils = types.ModuleType('weai.utils.tools')
+    tool_utils = types.ModuleType('weai.utils.tools.schema_compiler')
     tool_utils.get_async_tool_function_and_apply_extra_params = AsyncMock(return_value=lambda: None)
     tool_utils.get_builtin_function_introspection = lambda _function: {}
     tool_utils.get_builtin_tool_spec = lambda function: {
         'name': function.__name__, 'description': '', 'parameters': {'type': 'object'}
     }
-    monkeypatch.setitem(sys.modules, 'weai.utils.tools', tool_utils)
+    monkeypatch.setitem(sys.modules, 'weai.utils.tools.schema_compiler', tool_utils)
     tool_search = import_module('weai.utils.tool_search')
 
     monkeypatch.setattr(
@@ -32,13 +32,13 @@ async def test_document_summary_tools_stay_loaded_when_tool_search_defers_large_
         AsyncMock(return_value={'defer_threshold': 1, 'always_loaded': [], 'defer_builtin_tools': True} if configured else None),
     )
 
-    builtin_module = types.ModuleType('weai.tools.builtin')
+    builtin_module = types.ModuleType('weai.tools.tool_discovery')
 
     async def search_tools(query: str):
         return []
 
     builtin_module.search_tools = search_tools
-    monkeypatch.setitem(sys.modules, 'weai.tools.builtin', builtin_module)
+    monkeypatch.setitem(sys.modules, 'weai.tools.tool_discovery', builtin_module)
 
     required_tools = {'list_editable_documents', 'start_document_summary_task', 'get_document_task'}
     tools = {
@@ -73,28 +73,28 @@ async def test_apply_tool_search_auto_defers_unrelated_builtins_when_mcp_schemas
     config_module.Config = type('Config', (), {})
     monkeypatch.setitem(sys.modules, 'weai.models.config', config_module)
 
-    misc_module = types.ModuleType('weai.utils.misc')
+    misc_module = types.ModuleType('weai.utils.message_tree')
     misc_module.add_or_update_system_message = lambda _text, messages, **_kwargs: messages
-    monkeypatch.setitem(sys.modules, 'weai.utils.misc', misc_module)
+    monkeypatch.setitem(sys.modules, 'weai.utils.message_tree', misc_module)
 
-    tool_utils = types.ModuleType('weai.utils.tools')
+    tool_utils = types.ModuleType('weai.utils.tools.schema_compiler')
     tool_utils.get_async_tool_function_and_apply_extra_params = AsyncMock(return_value=lambda: None)
     tool_utils.get_builtin_function_introspection = lambda _function: {}
     tool_utils.get_builtin_tool_spec = lambda function: {
         'name': function.__name__, 'description': '', 'parameters': {'type': 'object'}
     }
-    monkeypatch.setitem(sys.modules, 'weai.utils.tools', tool_utils)
+    monkeypatch.setitem(sys.modules, 'weai.utils.tools.schema_compiler', tool_utils)
     tool_search = import_module('weai.utils.tool_search')
 
     monkeypatch.setattr(tool_search, 'get_tool_search_config', AsyncMock(return_value=None))
 
-    builtin_module = types.ModuleType('weai.tools.builtin')
+    builtin_module = types.ModuleType('weai.tools.tool_discovery')
 
     async def search_tools(query: str):
         return []
 
     builtin_module.search_tools = search_tools
-    monkeypatch.setitem(sys.modules, 'weai.tools.builtin', builtin_module)
+    monkeypatch.setitem(sys.modules, 'weai.tools.tool_discovery', builtin_module)
 
     tools = {
         'google-docs_update_doc': {'type': 'mcp', 'spec': {'name': 'google-docs_update_doc', 'description': 'x' * 40_000}},
@@ -121,7 +121,7 @@ async def test_apply_tool_search_auto_defers_unrelated_builtins_when_mcp_schemas
 async def test_codex_hybrid_defers_all_connection_types_and_lists_sources_in_search_tools(monkeypatch):
     from types import SimpleNamespace
     from weai.agent_runtime.runtime import AgentRuntime
-    from weai.tools.builtin import search_tools as builtin_search_tools
+    from weai.tools.tool_discovery import search_tools as builtin_search_tools
     from weai.utils import tool_search
     from weai.utils.json_codec import JSONCodec
 
@@ -178,7 +178,7 @@ async def test_codex_hybrid_defers_all_connection_types_and_lists_sources_in_sea
     # Core tools stay direct.
     assert 'ask_user' not in deferred
     assert 'read_agent_artifact' not in deferred
-    # No <available_tools> dump in system prompt — Codex-style source listing lives in search_tools description.
+    # No <available_tools> dump in system prompt â€” Codex-style source listing lives in search_tools description.
     assert '<available_tools>' not in messages[0]['content']
     search_desc = tools['search_tools']['spec']['description']
     assert '- github (1 tool): create_issue' in search_desc
@@ -232,7 +232,7 @@ async def test_codex_hybrid_defers_all_connection_types_and_lists_sources_in_sea
 async def test_search_tools_enforces_response_budget_and_deduplicates_within_turn(monkeypatch):
     from types import SimpleNamespace
     from weai.agent_runtime.runtime import AgentRuntime
-    from weai.tools.builtin import search_tools as builtin_search_tools
+    from weai.tools.tool_discovery import search_tools as builtin_search_tools
     from weai.utils.json_codec import JSONCodec
     from weai.utils.tool_schema_compaction import MAX_SEARCH_TOOLS_RESPONSE_CHARS
 

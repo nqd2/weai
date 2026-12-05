@@ -19,7 +19,7 @@ from weai.env import (
     FORWARD_USER_INFO_HEADER_USER_ROLE,
 )
 from weai.models.groups import Groups
-from weai.utils.oauth import get_system_oauth_token
+from weai.utils.oauth.sso_manager import get_system_oauth_token
 
 log = logging.getLogger(__name__)
 

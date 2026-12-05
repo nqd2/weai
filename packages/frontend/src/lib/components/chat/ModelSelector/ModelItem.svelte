@@ -8,7 +8,9 @@
 
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import ModelIcon from '$lib/components/common/ModelIcon.svelte';
-	import { copyToClipboard, removeFormattings, sanitizeResponseContent } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { removeFormattings } from '$lib/utils/string';
+	import { sanitizeResponseContent } from '$lib/utils/markdown';
 	import { resolveLocalizedModelDescription } from '$lib/utils/localizedContent';
 	import { formatModelNameWithProvider } from '$lib/utils/providerTag';
 	import ArrowUpTray from '$lib/components/icons/ArrowUpTray.svelte';

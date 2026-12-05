@@ -17,12 +17,11 @@
 	import {
 		createExternalKnowledgeSource,
 		getExternalKnowledgeConnections,
-		searchKnowledgeBases,
 		testExternalKnowledgeSource,
 		updateExternalKnowledgeConnection,
-		updateExternalKnowledgeSource,
-		updateKnowledgeAccessGrants
-	} from '$lib/apis/knowledge';
+		updateExternalKnowledgeSource
+	} from '$lib/apis/knowledge/externalKnowledge';
+	import { searchKnowledgeBases, updateKnowledgeAccessGrants } from '$lib/apis/knowledge/base';
 	import SettingsSelect from '$lib/components/common/SettingsSelect.svelte';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');

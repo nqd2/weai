@@ -14,12 +14,13 @@ from uuid import uuid4
 from fastapi import HTTPException, Request
 from weai.internal.db import get_async_db
 from weai.models.chat_messages import ChatMessages
-from weai.models.chats import Chat, ChatForm, Chats
+from weai.models.chats.schemas import Chat, ChatForm
+from weai.models.chats.repository import Chats
 from weai.models.users import UserModel, Users
 from weai.tasks import has_active_tasks
 from weai.utils.auth import VERIFIED_USER_ROLES
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_message_list
+from weai.utils.message_tree import get_message_list
 from weai.utils.tool_search import strip_deferred_tools_manifest
 from sqlalchemy import select
 from starlette.datastructures import Headers
@@ -231,7 +232,7 @@ async def cancel_timers_for_chat(
 async def execute_due_timer(app, timer_id: str, claim_id: str | None = None) -> None:
     lock = _timer_locks.setdefault(timer_id, asyncio.Lock())
     async with lock:
-        from weai.socket.main import sio
+        import weai.socket.server as _socket_server
         from weai.utils.subagents import _parent_locks
 
         timer = await Chats.get_chat_by_id(timer_id)
@@ -366,7 +367,7 @@ async def execute_due_timer(app, timer_id: str, claim_id: str | None = None) -> 
             await ChatMessages.upsert_message(user_message_id, parent_chat_id, timer.user_id, user_message)
             await ChatMessages.upsert_message(assistant_message_id, parent_chat_id, timer.user_id, assistant_message)
 
-        await sio.emit(
+        await _socket_server.sio.emit(
             'events',
             {
                 'chat_id': parent_chat_id,
@@ -432,7 +433,7 @@ async def execute_due_timer(app, timer_id: str, claim_id: str | None = None) -> 
             await Chats.upsert_message_to_chat_by_id_and_message_id(
                 parent_chat_id, assistant_message_id, {'error': {'content': error_detail}, 'done': True}
             )
-            await sio.emit(
+            await _socket_server.sio.emit(
                 'events',
                 {
                     'chat_id': parent_chat_id,

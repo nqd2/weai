@@ -7,16 +7,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Union
 
 import weaviate
-from weai.config import (
-    WEAVIATE_API_KEY,
-    WEAVIATE_GRPC_HOST,
-    WEAVIATE_GRPC_PORT,
-    WEAVIATE_GRPC_SECURE,
-    WEAVIATE_HTTP_HOST,
-    WEAVIATE_HTTP_PORT,
-    WEAVIATE_HTTP_SECURE,
-    WEAVIATE_SKIP_INIT_CHECKS,
-)
+from weai.config.vector_dbs import WEAVIATE_API_KEY, WEAVIATE_GRPC_HOST, WEAVIATE_GRPC_PORT, WEAVIATE_GRPC_SECURE, WEAVIATE_HTTP_HOST, WEAVIATE_HTTP_PORT, WEAVIATE_HTTP_SECURE, WEAVIATE_SKIP_INIT_CHECKS
 from weai.retrieval.vector.main import (
     GetResult,
     SearchResult,

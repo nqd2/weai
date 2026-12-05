@@ -24,7 +24,8 @@
 		getPromptTags,
 		getPrompts
 	} from '$lib/apis/prompts';
-	import { capitalizeFirstLetter, slugify, copyToClipboard } from '$lib/utils';
+	import { capitalizeFirstLetter, slugify } from '$lib/utils/string';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 
 	import PromptMenu from './Prompts/PromptMenu.svelte';
 	import EllipsisHorizontal from '../icons/EllipsisHorizontal.svelte';

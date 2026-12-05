@@ -1,5 +1,5 @@
 from weai.models import chat_history_mutations
-from weai.models.chats import ChatTable
+from weai.models.chats.repository import ChatTable
 
 
 def test_message_history_mutations_preserve_branch_and_metadata():

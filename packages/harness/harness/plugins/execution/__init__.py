@@ -9,13 +9,13 @@ from harness.plugins.execution.docker_sandbox import (
     DockerSandboxShellService,
     SandboxTransportError,
 )
-from harness.plugins.execution.local_host import (
+from harness.plugins.execution.local_fs import LocalFilesystemService
+from harness.plugins.execution.local_host import LocalHostExecutionPlugin
+from harness.plugins.execution.local_shell import LocalShellService
+from harness.plugins.execution.policy import (
     DEFAULT_FORBIDDEN_PATTERNS,
     ExecutionPolicyError,
-    LocalFilesystemService,
     LocalHostConfig,
-    LocalHostExecutionPlugin,
-    LocalShellService,
     PathEscapeError,
 )
 

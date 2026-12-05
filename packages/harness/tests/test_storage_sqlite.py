@@ -16,16 +16,17 @@ from harness.plugins.artifacts_local import (
     LocalArtifactPlugin,
     LocalArtifactStore,
 )
-from harness.plugins.storage_sqlite import (
+from harness.plugins.storage_sqlite.errors import (
     BindingMismatchError,
     IdempotencyConflictError,
     LeaseConflictError,
     QuarantinedInvocationError,
-    SqliteStoragePlugin,
-    SqliteStorageStore,
+    RunNotFoundError,
     StaleFenceError,
     StorageAccessError,
 )
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
+from harness.plugins.storage_sqlite.store import SqliteStorageStore
 from harness.seams.artifacts import ARTIFACT_SERVICE
 from harness.seams.storage import STORAGE_SERVICE
 from harness.seams.types import (
@@ -487,3 +488,79 @@ async def test_local_cas_artifacts_owner_and_utf8_range(tmp_path: Path) -> None:
     blob_file.write_bytes(b'tampered-bytes')
     with pytest.raises(ArtifactIntegrityError):
         await store.read_bytes(secret_ref.artifact_id, owner_id='alice')
+
+
+async def test_list_sessions_and_list_quarantined_invocations_owner_scoped(tmp_path: Path) -> None:
+    store = SqliteStorageStore(tmp_path / 'seam_list.sqlite3')
+    try:
+        await store.initialize()
+        await store.create_or_get_session(
+            'sess-a1',
+            owner_id='alice',
+            binding=ConversationEngineBinding(engine_type='harness.loop', engine_version='v1'),
+        )
+        await store.create_or_get_session(
+            'sess-a2',
+            owner_id='alice',
+            binding=ConversationEngineBinding(engine_type='harness.loop', engine_version='v1'),
+        )
+        await store.create_or_get_session(
+            'sess-b1',
+            owner_id='bob',
+            binding=ConversationEngineBinding(engine_type='harness.loop', engine_version='v1'),
+        )
+
+        alice_sessions = await store.list_sessions(owner_id='alice')
+        assert {s.session_id for s in alice_sessions} == {'sess-a1', 'sess-a2'}
+        assert len(await store.list_sessions('alice', limit=1)) == 1
+        assert [s.session_id for s in await store.list_sessions(owner_id='bob')] == ['sess-b1']
+
+        await store.create_or_get_run(
+            'run-q1',
+            session_id='sess-a1',
+            owner_id='alice',
+            binding=RunBinding(
+                engine_type='harness.loop',
+                engine_version='v1',
+                engine_run_id='run-q1',
+                engine_thread_id='sess-a1',
+                tool_contract_version='t1',
+                skill_snapshot_version='s1',
+            ),
+            idempotency_key='idem-q1',
+            request_hash='hash-q1',
+        )
+        await store.claim_tool_invocation(
+            'run-q1',
+            call_id='call-ok',
+            tool_name='echo',
+            arguments_hash='h-ok',
+        )
+        await store.complete_tool_invocation('run-q1:call-ok', result='ok')
+        await store.claim_tool_invocation(
+            'run-q1',
+            call_id='call-q',
+            tool_name='http_post',
+            arguments_hash='h-q',
+        )
+        await store.fail_tool_invocation('run-q1:call-q', error='timeout', uncertain=True)
+
+        quarantined = await store.list_quarantined_invocations('run-q1', owner_id='alice')
+        assert len(quarantined) == 1
+        assert quarantined[0].invocation_key == 'run-q1:call-q'
+        assert quarantined[0].status == 'outcome_unknown'
+
+        with pytest.raises(StorageAccessError):
+            await store.list_quarantined_invocations('run-q1', owner_id='bob')
+        with pytest.raises(RunNotFoundError):
+            await store.list_quarantined_invocations('run-missing', owner_id='alice')
+
+        await store.reconcile_tool_invocation(
+            'run-q1:call-q',
+            resolution='failed',
+            error='aborted',
+            reconciled_by='alice',
+        )
+        assert await store.list_quarantined_invocations('run-q1', owner_id='alice') == ()
+    finally:
+        await store.close()

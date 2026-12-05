@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext, onMount, tick } from 'svelte';
+	import { getContext, setContext, onMount, tick } from 'svelte';
 	import { v4 as uuidv4 } from 'uuid';
 	import {
 		socket,
@@ -8,29 +8,62 @@
 		models,
 		settings,
 		config,
-		toolServers,
-		type Model
+		toolServers
 	} from '$lib/stores';
 	import { createTemporaryChatId } from '$lib/utils/chatId';
+	import { cloneSnapshot } from '$lib/utils/clone.svelte';
 	import { generateOpenAIChatCompletion, getErrorMessage } from '$lib/apis/openai';
-	import { resumeTemporaryChat, stopTasksByChatId } from '$lib/apis';
+	import { resumeTemporaryChat, stopTasksByChatId } from '$lib/apis/tasks';
 	import { applyResponseStreamEvent } from '../Messages/structuredOutput';
 	import Messages from '../Messages.svelte';
 	import MessageInput from '../MessageInput.svelte';
-	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
+	import Modal from '$lib/components/common/Modal.svelte';
+	import XMark from '$lib/components/icons/XMark.svelte';
 	import ElicitationDialog from '../ElicitationDialog.svelte';
-	import { isRasterImageContentType } from '$lib/utils';
+	import A2UISurface from '../A2UI/A2UISurface.svelte';
+	import { createA2UISurfaceRegistry } from '../A2UI/surfaceStore';
+	import {
+		formatA2UIActionMessage,
+		isForbiddenA2UIAction,
+		parseA2UIPayload
+	} from '../A2UI/parser';
+	import {
+		A2UI_CONTEXT_KEY,
+		type A2UIContextValue,
+		type A2UIUserActionEvent
+	} from '../A2UI/types';
+	import {
+		formatHitlToolName,
+		isMandatoryConfirmToolCall,
+		summarizeToolArguments,
+		type HITLConfirmationItem
+	} from '../hitlDock';
+	import { isRasterImageContentType } from '$lib/utils/image';
+	import { ChatSessionState, setChatSessionContext } from '../chatSessionState.svelte';
 
-	export let initialPrompt = '';
-	export let history;
-	export let modelId: string;
-	export let systemPrompt = '';
+	interface SideChatProps {
+		initialPrompt?: string;
+		history: any;
+		modelId: string;
+		systemPrompt?: string;
+	}
+
+	let {
+		initialPrompt = '',
+		history,
+		modelId,
+		systemPrompt = ''
+	}: SideChatProps = $props();
+
 	const i18n = getContext<any>('i18n');
-	$: sideChatAllowed =
-		$user?.role === 'admin' ||
-		($user?.role === 'user' &&
-			($user.permissions?.chat?.temporary ?? true) &&
-			($user.permissions?.chat?.side_chat ?? false));
+
+	const session = setChatSessionContext(
+		new ChatSessionState({
+			selectedModels: [modelId],
+			params: { ...($settings?.params ?? {}) }
+		})
+	);
+
 	// Snapshot the active branch once; later parent edits and streaming stay in the parent.
 	const context = (() => {
 		const branch: any[] = [];
@@ -43,7 +76,7 @@
 			current = message.parentId;
 		}
 		while (branch.at(-1)?.role === 'assistant' && !branch.at(-1)?.done) branch.pop();
-		return structuredClone(
+		return cloneSnapshot(
 			branch.map(({ id, role, content, output, files, contextSummary }) => ({
 				id,
 				role,
@@ -53,29 +86,82 @@
 			}))
 		);
 	})();
-	let selectedModels = [modelId];
-	let atSelectedModel: Model | undefined = undefined;
-	$: sideModelId = atSelectedModel?.id ?? selectedModels[0];
-	let files: any[] = [];
-	let params: Record<string, any> = { ...$settings.params };
-	let selectedToolIds: string[] = [];
-	let selectedSkillIds: string[] = [];
-	let webSearchEnabled = false;
-	let codeInterpreterEnabled = false;
-	$: toolApprovalMode =
-		(params.tool_approval_mode ?? $settings.params?.tool_approval_mode) === 'ask' ? 'ask' : 'full';
-	let interactions: { id: string; type: string; data: any; callback: (value: any) => void }[] = [];
-	$: interaction = interactions[0];
+
+	const system = systemPrompt;
+	const inputId = `side-chat-input-${uuidv4()}`;
+	const messagesContainerId = `${inputId}-messages`;
+
+	let id = $state('');
+	let messages = $state<any[]>([]);
+	let error = $state('');
+	let busy = $state(false);
+	let disposed = false;
+	let request: Promise<any> | null = null;
+	let scroller = $state<HTMLDivElement | null>(null);
+	let interactions = $state<
+		{ id: string; type: string; data: any; callback: (value: any) => void }[]
+	>([]);
+	let showA2UIModal = $state(false);
+	let expandedA2UI = $state<{ surfaceId: string; title?: string } | null>(null);
+
+	const a2uiRegistry = createA2UISurfaceRegistry();
+	let lastSideA2UISignature = '';
+
+	const sideChatAllowed = $derived(
+		$user?.role === 'admin' ||
+			($user?.role === 'user' &&
+				($user.permissions?.chat?.temporary ?? true) &&
+				($user.permissions?.chat?.side_chat ?? false))
+	);
+	const sideModelId = $derived(session.atSelectedModel?.id ?? session.selectedModels[0]);
+	const toolApprovalMode = $derived(
+		(session.params.tool_approval_mode ?? $settings.params?.tool_approval_mode) === 'ask'
+			? 'ask'
+			: 'full'
+	);
+	const interaction = $derived(interactions[0]);
+
 	const resolveInteraction = (pending: typeof interaction, value: any) => {
-		if (!interactions.includes(pending)) return;
+		if (!pending || !interactions.includes(pending)) return;
 		interactions = interactions.filter((item) => item !== pending);
 		pending.callback(value);
 	};
+
 	const cancelInteractions = () => {
-		for (const pending of interactions)
+		for (const pending of interactions) {
 			resolveInteraction(pending, { status: 'cancelled', answers: {} });
+		}
 	};
-	$: askUser = {
+
+	const normalizeSideInputOptions = (
+		rawOptions: unknown
+	): Array<{ label: string; value: string }> | undefined => {
+		if (!Array.isArray(rawOptions) || rawOptions.length === 0) return undefined;
+		const normalized = rawOptions
+			.map((opt) => {
+				if (typeof opt === 'string') return { label: opt, value: opt };
+				if (opt && typeof opt === 'object' && 'value' in opt) {
+					const val = String((opt as any).value ?? '');
+					return { label: String((opt as any).label ?? val), value: val };
+				}
+				return null;
+			})
+			.filter((opt): opt is { label: string; value: string } => opt !== null);
+		return normalized.length > 0 ? normalized : undefined;
+	};
+
+	const approveAlwaysInSideChat = (pending: (typeof interactions)[number]) => {
+		session.params = { ...session.params, tool_approval_mode: 'full' };
+		resolveInteraction(pending, true);
+		for (const item of [...interactions]) {
+			const tc = item.data?.tool_call;
+			if (tc && !isMandatoryConfirmToolCall(tc)) {
+				resolveInteraction(item, true);
+			}
+		}
+	};
+
+	const askUser = $derived({
 		id: interaction?.id,
 		show: interaction?.type === 'request:user_input',
 		questions: interaction?.data?.questions ?? [],
@@ -83,27 +169,154 @@
 		timeoutMs: interaction?.data?.timeout_ms ?? null,
 		onConfirm: (value: any) => resolveInteraction(interaction, value),
 		onCancel: () => resolveInteraction(interaction, { status: 'cancelled', answers: {} })
+	});
+
+	const sideHitlConfirmation = $derived.by((): HITLConfirmationItem | null => {
+		const pending = interaction;
+		if (!pending || (pending.type !== 'confirmation' && pending.type !== 'input')) {
+			return null;
+		}
+		const queueTotal = Math.max(
+			1,
+			interactions.filter((item) => item.type === 'confirmation' || item.type === 'input').length
+		);
+		if (pending.data?.tool_call) {
+			const tc = pending.data.tool_call;
+			const toolName = String(tc?.name ?? 'tool');
+			const isMandatory = isMandatoryConfirmToolCall(tc);
+			return {
+				id: `side:${pending.id}`,
+				kind: 'tool_approval',
+				source: 'socket',
+				callId: String(tc?.call_id ?? tc?.id ?? pending.id),
+				toolName,
+				displayName: formatHitlToolName(toolName),
+				rawArguments: tc?.arguments,
+				argSummaryRows: summarizeToolArguments(toolName, tc?.arguments),
+				workspaceBatchPreview: tc?.workspace_batch_preview ?? null,
+				allowChatWideApproval:
+					!isMandatory && Boolean($config?.features?.enable_tool_permissions),
+				queueIndex: 0,
+				queueTotal,
+				onAllowOnce: () => resolveInteraction(pending, true),
+				onAllowAlwaysInChat: () => approveAlwaysInSideChat(pending),
+				onDeny: (reason?: string) =>
+					resolveInteraction(pending, reason ? { approved: false, reason } : false)
+			};
+		}
+		if (pending.type === 'confirmation') {
+			return {
+				id: `side:${pending.id}`,
+				kind: 'confirmation',
+				title: pending.data?.title ?? $i18n.t('Confirm'),
+				message: pending.data?.message ?? '',
+				queueIndex: 0,
+				queueTotal,
+				onConfirm: () => resolveInteraction(pending, true),
+				onCancel: () => resolveInteraction(pending, false)
+			};
+		}
+		return {
+			id: `side:${pending.id}`,
+			kind: 'input',
+			title: pending.data?.title ?? $i18n.t('Input'),
+			message: pending.data?.message ?? '',
+			placeholder: pending.data?.placeholder ?? '',
+			value: pending.data?.value ?? '',
+			inputType: pending.data?.input?.type ?? pending.data?.type ?? '',
+			options: normalizeSideInputOptions(pending.data?.input?.options ?? pending.data?.options),
+			queueIndex: 0,
+			queueTotal,
+			onConfirm: (value: string) => resolveInteraction(pending, value),
+			onCancel: () => resolveInteraction(pending, false)
+		};
+	});
+
+	const extractSideA2UIPayloads = (
+		list: any[]
+	): Array<{ surfaceId?: string; messages: unknown[] }> => {
+		const payloads: Array<{ surfaceId?: string; messages: unknown[] }> = [];
+		for (const msg of list) {
+			const output = Array.isArray(msg?.output) ? msg.output : [];
+			for (const item of output) {
+				const rawEmbeds = item?.embeds;
+				if (!rawEmbeds) continue;
+				const embedList = Array.isArray(rawEmbeds) ? rawEmbeds : [rawEmbeds];
+				for (const embed of embedList) {
+					if (embed && typeof embed === 'object' && embed.type === 'a2ui') {
+						const embedMessages = Array.isArray(embed.messages)
+							? embed.messages
+							: embed.messages
+								? [embed.messages]
+								: [];
+						if (embedMessages.length > 0) {
+							payloads.push({
+								surfaceId:
+									typeof embed.surfaceId === 'string'
+										? embed.surfaceId
+										: typeof embed.surface_id === 'string'
+											? embed.surface_id
+											: undefined,
+								messages: embedMessages
+							});
+						}
+					}
+				}
+			}
+		}
+		return payloads;
 	};
-	const system = systemPrompt;
-	let id = '';
-	let messages: any[] = [];
-	let draft = '';
-	let error = '';
-	let busy = false;
-	let disposed = false;
-	let request: Promise<any> | null = null;
-	let scroller: HTMLDivElement;
-	let autoScroll = true;
-	let input: MessageInput;
-	const inputId = `side-chat-input-${uuidv4()}`;
-	const messagesContainerId = `${inputId}-messages`;
-	$: sideHistory = {
-		currentId: messages.at(-1)?.id ?? null,
-		messages: Object.fromEntries(messages.map((message) => [message.id, message]))
-	};
+
+	$effect(() => {
+		const payloads = extractSideA2UIPayloads([...context, ...messages]);
+		let signature = '';
+		if (payloads.length > 0) {
+			try {
+				signature = JSON.stringify(payloads);
+			} catch {
+				signature = String(payloads.length);
+			}
+		}
+		if (signature !== lastSideA2UISignature) {
+			lastSideA2UISignature = signature;
+			a2uiRegistry.reconcileFromMessagePayloads(payloads);
+		}
+	});
+
+	$effect(() => {
+		session.history = {
+			currentId: messages.at(-1)?.id ?? null,
+			messages: Object.fromEntries(messages.map((message) => [message.id, message]))
+		};
+	});
+
+	setContext<A2UIContextValue>(A2UI_CONTEXT_KEY, {
+		get chatId() {
+			return id;
+		},
+		registry: a2uiRegistry,
+		get readOnly() {
+			return !sideChatAllowed;
+		},
+		get disabled() {
+			return busy;
+		},
+		onAction: (event: A2UIUserActionEvent) => {
+			if (!sideChatAllowed || busy) return;
+			if (isForbiddenA2UIAction(event.name)) return;
+			const formatted = formatA2UIActionMessage(event).trim();
+			if (!formatted) return;
+			void send(formatted);
+		},
+		expandSurface: (surfaceId: string, title?: string) => {
+			expandedA2UI = { surfaceId, title };
+			showA2UIModal = true;
+		}
+	});
+
 	const scroll = async () => {
 		await tick();
-		if (autoScroll) scroller?.scrollTo({ top: scroller.scrollHeight });
+		if (session.autoScroll) scroller?.scrollTo({ top: scroller.scrollHeight });
 	};
 
 	const receive = (event: any, callback?: (value: any) => void) => {
@@ -116,6 +329,23 @@
 			if (checkpoint && data.context_summary) checkpoint.contextSummary = data.context_summary;
 			return;
 		}
+		if (type === 'ui/a2ui_surface') {
+			const payload = data ?? event?.data;
+			if (payload) {
+				const parsed = parseA2UIPayload(
+					payload.surfaceId || payload.surface_id
+						? {
+								surfaceId: payload.surfaceId ?? payload.surface_id,
+								messages: Array.isArray(payload.messages) ? payload.messages : [payload]
+							}
+						: (payload.messages ?? payload)
+				);
+				if (parsed.messages.length > 0) {
+					a2uiRegistry.ingestMessages(parsed.messages);
+				}
+			}
+			return;
+		}
 		if (type === 'request:interaction:done') {
 			interactions = interactions.filter((item) => item.id !== data.interaction_id);
 			return;
@@ -125,7 +355,12 @@
 			['request:user_input', 'request:elicitation', 'confirmation', 'input'].includes(type)
 		) {
 			if (!sideChatAllowed) callback({ status: 'cancelled', answers: {} });
-			else if (data?.tool_call && toolApprovalMode === 'full') callback(true);
+			else if (
+				data?.tool_call &&
+				toolApprovalMode === 'full' &&
+				!isMandatoryConfirmToolCall(data.tool_call)
+			)
+				callback(true);
 			else
 				interactions = [
 					...interactions,
@@ -135,9 +370,9 @@
 		}
 		const message = messages.find((m) => m.id === event.message_id);
 		if (!message) return;
-		if (type === 'response:completion')
+		if (type === 'response:completion') {
 			message.output = applyResponseStreamEvent(message.output, data);
-		else if (type === 'chat:completion') {
+		} else if (type === 'chat:completion') {
 			if (data.output) message.output = data.output;
 			else if (data.content !== undefined) message.content = data.content;
 			if (data.done) {
@@ -164,7 +399,7 @@
 			message.done = true;
 			busy = false;
 		}
-		messages = messages;
+		messages = [...messages];
 		void scroll();
 	};
 
@@ -185,7 +420,7 @@
 					m.done = true;
 				});
 			}
-			messages = messages;
+			messages = [...messages];
 		} catch (err) {
 			error = getErrorMessage(err);
 			busy = false;
@@ -193,15 +428,20 @@
 		}
 	};
 
-	const send = async () => {
+	const send = async (overridePrompt?: string) => {
 		if (!sideChatAllowed) return;
-		const question = draft.trim();
-		if ((!question && !files.length) || busy) return;
-		if (!atSelectedModel && selectedModels.length !== 1) {
+		const isActionSubmission = overridePrompt !== undefined;
+		const question = (isActionSubmission ? overridePrompt : session.prompt).trim();
+		const submittedFiles = isActionSubmission ? [] : [...session.files];
+		if ((!question && !submittedFiles.length) || busy) return;
+		if (!session.atSelectedModel && session.selectedModels.length !== 1) {
 			error = $i18n.t('Select only one model');
 			return;
 		}
-		if (files.some((file) => file.status === 'uploading' || file.status === 'error')) {
+		if (
+			!isActionSubmission &&
+			session.files.some((file) => file.status === 'uploading' || file.status === 'error')
+		) {
 			error = $i18n.t('Please wait for files to finish uploading.');
 			return;
 		}
@@ -216,14 +456,21 @@
 		}
 		await tick();
 		if (!sideChatAllowed) return;
-		if (!(await input?.uploadPendingFiles(id)) || busy || !sideChatAllowed) return;
+		if (
+			(!isActionSubmission && !(await session.composer.uploadPendingFiles(id))) ||
+			busy ||
+			!sideChatAllowed
+		) {
+			return;
+		}
+
 		const userMessage = {
 			id: uuidv4(),
 			parentId: messages.at(-1)?.id ?? null,
 			childrenIds: [] as string[],
 			role: 'user',
 			content: question,
-			files: [...files],
+			files: isActionSubmission ? [] : [...session.files],
 			done: true,
 			timestamp: Math.floor(Date.now() / 1000),
 			models: [sideModelId]
@@ -241,14 +488,16 @@
 		};
 		userMessage.childrenIds.push(answer.id);
 		if (messages.length) messages.at(-1).childrenIds.push(userMessage.id);
+
 		const conversation = [...context, ...messages, userMessage].map((message) => {
-			if (message.role === 'assistant' && message.output?.length)
+			if (message.role === 'assistant' && message.output?.length) {
 				return {
 					id: message.id,
 					role: message.role,
 					output: message.output,
 					contextSummary: message.contextSummary
 				};
+			}
 			const images = (message.files ?? []).filter(
 				(file: any) => file.type === 'image' || isRasterImageContentType(file.content_type)
 			);
@@ -267,16 +516,20 @@
 		const requestFiles = [...context, ...messages, userMessage].flatMap(
 			(message) => message.files ?? []
 		);
-		const directServers = selectedToolIds
-			.filter((id) => id.startsWith('direct_server:'))
-			.map((id) => id.slice('direct_server:'.length));
+		const directServers = session.selectedToolIds
+			.filter((toolId) => toolId.startsWith('direct_server:'))
+			.map((toolId) => toolId.slice('direct_server:'.length));
+
 		messages = [...messages, userMessage, answer];
-		draft = '';
-		files = [];
-		autoScroll = true;
-		input?.setText('');
+		if (!isActionSubmission) {
+			session.prompt = '';
+			session.files = [];
+			session.composer.setText('');
+		}
+		session.autoScroll = true;
 		busy = true;
 		void scroll();
+
 		request = generateOpenAIChatCompletion(localStorage.token, {
 			model: sideModelId,
 			model_item: $models.find((model) => model.id === sideModelId),
@@ -285,10 +538,10 @@
 			session_id: $socket.id,
 			id: answer.id,
 			user_message: userMessage,
-			params: { ...params, tool_approval_mode: toolApprovalMode },
+			params: { ...session.params, tool_approval_mode: toolApprovalMode },
 			files: requestFiles,
-			tool_ids: selectedToolIds.filter((id) => !id.startsWith('direct_server:')),
-			skill_ids: selectedSkillIds,
+			tool_ids: session.selectedToolIds.filter((toolId) => !toolId.startsWith('direct_server:')),
+			skill_ids: session.selectedSkillIds,
 			tool_servers: $config?.features?.enable_tool_servers
 				? [
 						...($toolServers ?? []).filter(
@@ -298,8 +551,8 @@
 					]
 				: [],
 			features: {
-				web_search: webSearchEnabled,
-				code_interpreter: codeInterpreterEnabled,
+				web_search: session.webSearchEnabled,
+				code_interpreter: session.codeInterpreterEnabled,
 				memory: $settings.memory ?? $config?.features?.enable_memories ?? false
 			},
 			messages: [
@@ -319,7 +572,7 @@
 			error = getErrorMessage(err);
 			answer.done = true;
 			busy = false;
-			messages = messages;
+			messages = [...messages];
 		} finally {
 			request = null;
 		}
@@ -335,16 +588,18 @@
 			messages.forEach((m) => {
 				m.done = true;
 			});
-			messages = messages;
+			messages = [...messages];
 		} catch (err) {
 			if (!disposed) error = getErrorMessage(err);
 		}
 	};
 
-	$: if (!sideChatAllowed) {
-		cancelInteractions();
-		if (busy) void stop();
-	}
+	$effect(() => {
+		if (!sideChatAllowed) {
+			cancelInteractions();
+			if (busy) void stop();
+		}
+	});
 
 	onMount(() => {
 		const connection = $socket;
@@ -354,11 +609,11 @@
 		void tick().then(() => {
 			if (disposed) return;
 			if (sideChatAllowed && initialPrompt) {
-				draft = initialPrompt;
-				input?.setText(draft);
+				session.prompt = initialPrompt;
+				session.composer.setText(initialPrompt);
 				void send();
 			}
-			input?.focus();
+			session.composer.focus();
 		});
 		return () => {
 			disposed = true;
@@ -386,17 +641,18 @@
 		id={messagesContainerId}
 		bind:this={scroller}
 		class="flex-1 min-h-0 overflow-y-auto pb-2.5 scrollbar-hidden"
-		on:scroll={() => {
-			autoScroll = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 50;
+		onscroll={() => {
+			if (!scroller) return;
+			session.autoScroll = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 50;
 		}}
 	>
 		{#if messages.length}
 			<Messages
 				className="flex pt-4"
 				chatId={id}
-				history={sideHistory}
+				history={session.history}
 				selectedModels={[sideModelId]}
-				prompt={draft}
+				prompt={session.prompt}
 				atSelectedModel={undefined}
 				readOnly
 				forkHandler={null}
@@ -407,7 +663,7 @@
 				mergeResponses={() => {}}
 				allowDelete={false}
 				editCodeBlock={false}
-				{autoScroll}
+				autoScroll={session.autoScroll}
 				{messagesContainerId}
 			/>
 		{:else}
@@ -429,25 +685,14 @@
 			</p>{/if}
 		{#if sideChatAllowed}
 			<MessageInput
-				bind:this={input}
-				bind:prompt={draft}
-				bind:autoScroll
 				chatId={id}
-				history={sideHistory}
-				bind:selectedModels
 				multipleModels={false}
-				bind:atSelectedModel
-				bind:files
-				bind:params
-				bind:selectedToolIds
-				bind:selectedSkillIds
-				bind:webSearchEnabled
-				bind:codeInterpreterEnabled
 				{toolApprovalMode}
 				onToolApprovalModeChange={(mode: string) => {
-					params = { ...params, tool_approval_mode: mode };
+					session.params = { ...session.params, tool_approval_mode: mode };
 				}}
 				{askUser}
+				hitlConfirmation={sideHitlConfirmation}
 				dropzoneId={`${inputId}-pane`}
 				{inputId}
 				{messagesContainerId}
@@ -456,7 +701,7 @@
 				generating={busy}
 				stopResponse={stop}
 				createMessagePair={() => {}}
-				on:submit={() => void send()}
+				onSubmit={() => void send()}
 			/>
 		{:else}
 			<p role="status" class="px-4 py-2 text-xs text-gray-500">
@@ -466,39 +711,48 @@
 	</div>
 </div>
 
-{#if interaction}
+{#if interaction?.type === 'request:elicitation'}
 	{#key interaction.id}
 		{@const pending = interaction}
-		{#if pending.type === 'request:elicitation'}
-			<ElicitationDialog
-				data={pending.data}
-				onResponse={(value) => resolveInteraction(pending, value)}
-			/>
-		{:else if pending.type === 'confirmation' || pending.type === 'input'}
-			<ConfirmDialog
-				show={true}
-				title={pending.data.title ?? $i18n.t('Tool Permissions')}
-				message={pending.data.message ?? ''}
-				input={pending.type === 'input'}
-				inputPlaceholder={pending.data.placeholder ?? ''}
-				inputValue={pending.data.value ?? ''}
-				inputType={pending.data.input?.type ?? ''}
-				inputOptions={pending.data.input?.options ?? []}
-				on:confirm={(event) =>
-					resolveInteraction(pending, pending.type === 'input' ? event.detail : true)}
-				on:cancel={() => resolveInteraction(pending, false)}
-			>
-				{#if pending.data.tool_call}
-					<div class="text-sm text-gray-500">
-						<div class="font-medium break-all">{pending.data.tool_call.name}</div>
-						<pre class="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(
-								pending.data.tool_call.arguments,
-								null,
-								2
-							)}</pre>
-					</div>
-				{/if}
-			</ConfirmDialog>
-		{/if}
+		<ElicitationDialog
+			data={pending.data}
+			onResponse={(value) => resolveInteraction(pending, value)}
+		/>
 	{/key}
 {/if}
+
+<Modal
+	bind:show={showA2UIModal}
+	size="2xl"
+	ariaLabel={expandedA2UI?.title || $i18n.t('Interactive View')}
+	className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden"
+>
+	<div class="flex max-h-[85dvh] flex-col">
+		<div
+			class="flex items-center justify-between border-b border-gray-200/80 px-4 py-3 shrink-0 dark:border-white/[0.08]"
+		>
+			<h2 class="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+				{expandedA2UI?.title || $i18n.t('Interactive View')}
+			</h2>
+			<button
+				type="button"
+				class="rounded-lg p-1 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+				aria-label={$i18n.t('Close')}
+				onclick={() => {
+					showA2UIModal = false;
+				}}
+			>
+				<XMark className="size-4" />
+			</button>
+		</div>
+		{#if expandedA2UI}
+			<div class="flex-1 min-h-0 overflow-y-auto p-4">
+				<A2UISurface
+					surfaceId={expandedA2UI.surfaceId}
+					title={expandedA2UI.title}
+					expanded={true}
+				/>
+			</div>
+		{/if}
+	</div>
+</Modal>

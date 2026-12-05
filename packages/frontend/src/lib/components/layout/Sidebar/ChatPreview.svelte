@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { getContext, onDestroy, tick } from 'svelte';
-	import { getChatById, getChatByShareId } from '$lib/apis/chats';
-	import { convertMessagesToHistory, createMessagesList, getDeepestChildId } from '$lib/utils';
+	import { getChatById } from '$lib/apis/chats/crud';
+	import { getChatByShareId } from '$lib/apis/chats/sharing';
+	import { convertMessagesToHistory, createMessagesList, getDeepestChildId } from '$lib/utils/history';
 	import Messages from '$lib/components/chat/Messages.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import { user } from '$lib/stores';

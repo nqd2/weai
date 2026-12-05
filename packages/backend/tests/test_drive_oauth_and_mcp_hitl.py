@@ -196,7 +196,7 @@ async def test_mcp_hitl_confirmation_gate_blocks_mutating_tools_and_allows_reads
 
 
 def test_build_drive_file_context_prompt_formats_and_deduplicates_picker_references():
-    from weai.utils.middleware import build_drive_file_context_prompt
+    from weai.utils.chat_runtime.payload_pipeline import build_drive_file_context_prompt
 
     assert build_drive_file_context_prompt([]) is None
     assert build_drive_file_context_prompt([{'type': 'file', 'id': 'local-1', 'name': 'a.docx'}]) is None

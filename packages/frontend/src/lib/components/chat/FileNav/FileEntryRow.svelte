@@ -2,7 +2,8 @@
 	import { toast } from 'svelte-sonner';
 	import { mobile, settings } from '$lib/stores';
 	import { getContext, tick, onDestroy } from 'svelte';
-	import { copyToClipboard, formatFileSize } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { formatFileSize } from '$lib/utils/string';
 	type FileEntry = {
 		name: string;
 		type: 'file' | 'directory';

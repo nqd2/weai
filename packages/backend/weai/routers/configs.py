@@ -6,31 +6,31 @@ from typing import Any, Optional
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Request
 from mcp.shared.auth import OAuthMetadata
-from weai.config import BannerModel
+from weai.config.webui_chat import BannerModel
 from weai.env import AIOHTTP_CLIENT_SESSION_SSL, AIOHTTP_CLIENT_TIMEOUT, ENABLE_TOOL_SERVERS
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.models.config import Config
 from weai.models.oauth_sessions import OAuthSessions
 from weai.utils.auth import get_admin_user, get_verified_user
 from weai.utils.headers import bearer_auth_header, get_custom_headers
 from weai.utils.mcp.client import MCPClient
-from weai.utils.oauth import (
+from weai.utils.oauth.crypto import decrypt_data, encrypt_data
+from weai.utils.oauth.discovery import (
     OAuthClientInformationFull,
     apply_connection_oauth_options,
-    decrypt_data,
-    encrypt_data,
     get_discovery_urls,
     get_oauth_client_info_with_dynamic_client_registration,
     get_oauth_client_info_with_static_credentials,
     recover_oauth_client_metadata,
     resolve_oauth_client_info,
 )
-from weai.utils.tools import (
+from weai.utils.tools.openapi_servers import (
     get_tool_server_data,
     get_tool_server_url,
-    set_terminal_servers,
     set_tool_servers,
 )
+from weai.utils.tools.terminal_servers import set_terminal_servers
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 router = APIRouter()
@@ -231,13 +231,13 @@ async def register_oauth_client(
 
 class ToolServerConnection(BaseModel):
     url: str
-    path: str
+    path: str | None = ''
     type: str | None = 'openapi'  # openapi, mcp
-    auth_type: str | None
+    auth_type: str | None = None
     forward_cookies: bool = False
     headers: dict | str | None = None
-    key: str | None
-    config: dict | None
+    key: str | None = None
+    config: dict | None = None
     info: dict | None = None
 
     model_config = ConfigDict(extra='allow')
@@ -249,7 +249,7 @@ class ToolServersConfigForm(BaseModel):
 
 @router.get('/tool_servers', response_model=ToolServersConfigForm)
 async def get_tool_servers_config(request: Request, user=Depends(get_admin_user)):
-    return {'TOOL_SERVER_CONNECTIONS': await Config.get('tool_server.connections')}
+    return {'TOOL_SERVER_CONNECTIONS': await Config.get('tool_server.connections', []) or []}
 
 
 @router.post('/tool_servers', response_model=ToolServersConfigForm)
@@ -777,7 +777,7 @@ async def verify_tool_servers_config(request: Request, form_data: ToolServerConn
                 custom_headers = await get_custom_headers(form_data.headers, user)
                 headers.update(custom_headers)
 
-            url = get_tool_server_url(form_data.url, form_data.path)
+            url = get_tool_server_url(form_data.url, form_data.path or '')
             return await get_tool_server_data(url, headers=headers)
     except HTTPException as e:
         raise e

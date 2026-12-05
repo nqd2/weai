@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 GOOGLE_WORKSPACE_TOOL_IDS = {
@@ -40,7 +41,7 @@ GOOGLE_WORKSPACE_CLI_SERVICES: dict[str, dict[str, Any]] = {
         'client_id': 'gworkspace:gdrive',
         'target_url': 'cli://google-workspace/gdrive',
         'name': 'Google Drive',
-        'description': 'Browse, search, upload, download, export, comment on, and manage Google Drive files and folders.',
+        'description': 'Browse, search, upload, download, export, comment on, and manage Drive files and folders.',
         'required_scopes': ('https://www.googleapis.com/auth/drive',),
         'drive_file_compatible': True,
         'mime_types': (),
@@ -249,3 +250,79 @@ async def configured_official_connection(client_id: str, *, db=None):
     if len(matches) == 1 and official_google_service(matches[0]):
         return matches[0]
     return None
+
+
+_MIME_TO_CLIS: dict[str, tuple[str, ...]] = {
+    'application/vnd.google-apps.spreadsheet': ('gsheets', 'gdrive'),
+    'application/vnd.google-apps.document': ('gdocs', 'gdrive'),
+    'application/vnd.google-apps.presentation': ('gslides', 'gdrive'),
+}
+_URL_PATTERNS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (re.compile(r'https?://docs\.google\.com/spreadsheets/', re.IGNORECASE), ('gsheets', 'gdrive')),
+    (re.compile(r'https?://docs\.google\.com/document/', re.IGNORECASE), ('gdocs', 'gdrive')),
+    (re.compile(r'https?://docs\.google\.com/presentation/', re.IGNORECASE), ('gslides', 'gdrive')),
+    (re.compile(r'https?://drive\.google\.com/', re.IGNORECASE), ('gdrive',)),
+    (re.compile(r'https?://mail\.google\.com/', re.IGNORECASE), ('gmail',)),
+)
+
+
+def _message_text(message: Any) -> str:
+    if not isinstance(message, dict):
+        return ''
+    content = message.get('content')
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [
+            str(part.get('text', ''))
+            for part in content
+            if isinstance(part, dict) and part.get('type') in {'text', 'input_text'}
+        ]
+        return ' '.join(parts)
+    return ''
+
+
+def _clis_from_urls(text: str) -> list[str]:
+    matched: list[str] = []
+    if not text:
+        return matched
+    for pattern, clis in _URL_PATTERNS:
+        if pattern.search(text):
+            matched.extend(clis)
+    return matched
+
+
+def _clis_from_file(item: Any) -> list[str]:
+    if not isinstance(item, dict):
+        return []
+    mime = str(item.get('mime_type') or item.get('mimeType') or item.get('content_type') or '').strip()
+    if mime in _MIME_TO_CLIS:
+        return list(_MIME_TO_CLIS[mime])
+    found = _clis_from_urls(str(item.get('url') or ''))
+    if not found and (item.get('type') == 'drive_file' or item.get('drive_file_id')):
+        found.append('gdrive')
+    return found
+
+
+def detect_google_workspace_cli_ids(
+    files: list[dict[str, Any]] | None = None,
+    messages: list[dict[str, Any]] | None = None,
+) -> list[str]:
+    """Infer required `server:gworkspace:*` tool IDs from Drive attachments and Workspace URLs."""
+    ordered: list[str] = []
+
+    def _extend_clis(clis: list[str]) -> None:
+        for cli in clis:
+            tool_id = f'server:gworkspace:{cli}'
+            if tool_id not in ordered:
+                ordered.append(tool_id)
+
+    for item in files or []:
+        _extend_clis(_clis_from_file(item))
+
+    latest_user_text = next(
+        (_message_text(m) for m in reversed(messages or []) if isinstance(m, dict) and m.get('role') == 'user'),
+        '',
+    )
+    _extend_clis(_clis_from_urls(latest_user_text))
+    return ordered

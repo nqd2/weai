@@ -1,7 +1,12 @@
 <script lang="ts">
+	import type { NamedSlotComponent } from '$lib/components/common/namedSlotComponent';
 	import { createEventDispatcher, onDestroy, onMount } from 'svelte';
 
-	import Collapsible from '$lib/components/common/Collapsible.svelte';
+	import CollapsibleWithSlots from '$lib/components/common/Collapsible.svelte';
+	const Collapsible = CollapsibleWithSlots as unknown as NamedSlotComponent<
+		typeof CollapsibleWithSlots,
+		'content'
+	>;
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import ChevronRight from './icons/ChevronRight.svelte';
 	import Plus from './icons/Plus.svelte';
@@ -9,24 +14,49 @@
 	const dispatch = createEventDispatcher();
 	type AddHandler = () => void | Promise<void>;
 
-	export let open = true;
-	export let id = '';
-	export let name = '';
-	export let collapsible = true;
-	export let className = '';
-	export let buttonClassName = '';
-	export let contentClassName = 'px-1.5';
-	export let onAddLabel = '';
-	export let onAdd: null | AddHandler = null;
-	export let dragAndDrop = true;
+	interface Props {
+		onItemDrop?: ((event: CustomEvent<any>) => void) | undefined;
+		onChange?: ((event: CustomEvent<any>) => void) | undefined;
+		onImport?: ((event: CustomEvent<any>) => void) | undefined;
+		open?: boolean;
+		id?: string;
+		name?: string;
+		collapsible?: boolean;
+		className?: string;
+		buttonClassName?: string;
+		contentClassName?: string;
+		onAddLabel?: string;
+		onAdd?: null | AddHandler;
+		dragAndDrop?: boolean;
+		action?: import('svelte').Snippet;
+		children?: import('svelte').Snippet;
+	}
 
-	let sectionElement: HTMLDivElement;
-	let loaded = false;
-	let draggedOver = false;
+	let {
+		onItemDrop = undefined,
+		onChange = undefined,
+		onImport = undefined,
+		open = $bindable(true),
+		id = '',
+		name = '',
+		collapsible = true,
+		className = '',
+		buttonClassName = '',
+		contentClassName = 'px-1.5',
+		onAddLabel = '',
+		onAdd = null,
+		dragAndDrop = true,
+		action,
+		children
+	}: Props = $props();
+
+	let sectionElement: HTMLDivElement = $state();
+	let loaded = $state(false);
+	let draggedOver = $state(false);
 
 	const setOpen = (state: boolean) => {
 		open = state;
-		dispatch('change', state);
+		notifyChange(state);
 		localStorage.setItem(`${id}-folder-state`, `${state}`);
 	};
 
@@ -54,7 +84,7 @@
 							try {
 								const fileContent = JSON.parse(event.target?.result as string);
 								open = true;
-								dispatch('import', fileContent);
+								notifyImport(fileContent);
 							} catch (error) {
 								console.error('Error parsing JSON file:', error);
 							}
@@ -66,7 +96,7 @@
 					try {
 						const dataTransfer = e.dataTransfer.getData('text/plain');
 						if (dataTransfer) {
-							dispatch('drop', JSON.parse(dataTransfer));
+							notifyItemDrop(JSON.parse(dataTransfer));
 						}
 					} catch {
 						// Ignore drops that are not sidebar JSON payloads.
@@ -113,6 +143,18 @@
 		sectionElement.removeEventListener('drop', onDrop);
 		sectionElement.removeEventListener('dragleave', onDragLeave);
 	});
+	const notifyItemDrop = (detail?: any) => {
+		if (onItemDrop) onItemDrop(new CustomEvent('drop', { detail }));
+		else dispatch('drop', detail);
+	};
+	const notifyChange = (detail?: any) => {
+		if (onChange) onChange(new CustomEvent('change', { detail }));
+		else dispatch('change', detail);
+	};
+	const notifyImport = (detail?: any) => {
+		if (onImport) onImport(new CustomEvent('import', { detail }));
+		else dispatch('import', detail);
+	};
 </script>
 
 <div bind:this={sectionElement} class="relative {className}">
@@ -143,9 +185,9 @@
 						</button>
 					</h2>
 
-					<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
-					<div class="contents" on:click={(e) => e.stopPropagation()}>
-						<slot name="action" />
+					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+					<div class="contents" onclick={(e) => e.stopPropagation()}>
+						{@render action?.()}
 					</div>
 
 					{#if onAdd}
@@ -153,7 +195,7 @@
 							type="button"
 							class="flex items-center justify-center w-7 h-7 rounded-lg text-gray-300 hover:text-gray-500 dark:text-gray-600 dark:hover:text-gray-400 transition-colors duration-100"
 							aria-label={onAddLabel}
-							on:click={(e) => {
+							onclick={(e) => {
 								e.stopPropagation();
 								onAdd();
 							}}
@@ -165,12 +207,14 @@
 					{/if}
 				</div>
 
-				<div id="{id}-content" slot="content" class="w-full {contentClassName}">
-					<slot></slot>
-				</div>
+				{#snippet content()}
+					<div id="{id}-content" class="w-full {contentClassName}">
+						{@render children?.()}
+					</div>
+				{/snippet}
 			</Collapsible>
 		{:else}
-			<slot></slot>
+			{@render children?.()}
 		{/if}
 	{/if}
 </div>

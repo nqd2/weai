@@ -3,8 +3,8 @@
 	import { toast } from 'svelte-sonner';
 	import { getContext, onMount, onDestroy, tick } from 'svelte';
 
-	import { exportChatStats, exportSingleChatStats, downloadChatStats } from '$lib/apis/chats';
-	import { getVersion } from '$lib/apis';
+	import { exportChatStats, exportSingleChatStats, downloadChatStats } from '$lib/apis/chats/stats';
+	import { getVersion } from '$lib/apis/system';
 	import { settings } from '$lib/stores';
 	import { COMMUNITY_ORIGINS } from '$lib/constants';
 

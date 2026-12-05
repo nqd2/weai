@@ -150,7 +150,6 @@
 		document.body.style.overflow = 'hidden';
 	} else if (modalElement) {
 		release();
-		modalElement.remove();
 	}
 
 	onDestroy(() => {
@@ -174,14 +173,16 @@
 		tabindex="-1"
 		class="modal fixed top-0 right-0 left-0 bottom-0 bg-black/45 dark:bg-black/60 w-full h-screen max-h-[100dvh] {containerClassName} flex {sidePanel ? 'justify-end p-0' : 'justify-center'} z-9999 overflow-y-auto overscroll-contain"
 		style="scrollbar-gutter: stable;"
-		in:fade={{ duration: 10 }}
+		in:fade={{ duration: 150 }}
+		out:fade={{ duration: 120 }}
 		on:mousedown={requestClose}
 	>
 		<div
 			class="{sidePanel
 				? 'ml-auto h-full max-h-[100dvh] w-full md:w-[min(56rem,88vw)] max-w-full overflow-y-auto'
 				: `m-auto max-w-full ${sizeToWidth(size)} ${size !== 'full' ? 'mx-2' : ''} min-h-fit`} shadow-3xl scrollbar-hidden {className} {sidePanel ? '!rounded-none md:!rounded-l-2xl' : ''} border border-white dark:border-gray-850"
-			in:flyAndScale
+			in:flyAndScale={{ x: sidePanel ? 24 : 0, y: sidePanel ? 0 : 8, start: sidePanel ? 1 : 0.97, duration: 160 }}
+			out:flyAndScale={{ x: sidePanel ? 24 : 0, y: sidePanel ? 0 : 6, start: sidePanel ? 1 : 0.97, duration: 130 }}
 			on:mousedown={(e) => {
 				e.stopPropagation();
 			}}

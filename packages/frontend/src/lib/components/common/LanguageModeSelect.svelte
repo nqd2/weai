@@ -2,6 +2,7 @@
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import GlobeAlt from '$lib/components/icons/GlobeAlt.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import { getContext } from 'svelte';
 	import availableLanguages from '$lib/i18n/locales/languages.json';
 
@@ -16,6 +17,14 @@
 	$: options = languages;
 
 	const statusFor = (code: string) => (translatedLocales.includes(code) ? ' *' : '');
+
+	$: items = [
+		...(includeDefault ? [{ value: '', label: $i18n.t('Default') }] : []),
+		...options.map((language) => ({
+			value: language.code,
+			label: `${language.title}${statusFor(language.code)}`
+		}))
+	];
 </script>
 
 <Tooltip
@@ -23,19 +32,16 @@
 	className="relative inline-flex max-w-full shrink-0 rounded-lg bg-gray-50 text-gray-900 transition ring-1 ring-inset ring-gray-200 hover:bg-gray-100 dark:bg-gray-850 dark:text-gray-100 dark:ring-gray-800 dark:hover:bg-gray-800 {className ||
 		'w-fit'}"
 >
-	<GlobeAlt className="pointer-events-none absolute start-2 top-1/2 size-3 -translate-y-1/2" />
-	<select
+	<Select
 		bind:value
-		class="focus-ring min-w-0 max-w-full cursor-pointer appearance-none truncate rounded-lg bg-transparent py-1 ps-6 pe-6 text-xs font-normal outline-hidden ![background-image:none] [field-sizing:content]"
-		aria-label={$i18n.t('Editing language')}
+		{items}
+		ariaLabel={$i18n.t('Editing language')}
+		triggerClass="focus-ring flex w-full min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-lg bg-transparent px-2 py-1 text-xs font-normal outline-hidden"
 	>
-		{#if includeDefault}<option value="">{$i18n.t('Default')}</option>{/if}
-		{#each options as language}
-			<option value={language.code}>{language.title}{statusFor(language.code)}</option>
-		{/each}
-	</select>
-	<ChevronDown
-		className="pointer-events-none absolute end-2 top-1/2 size-3 -translate-y-1/2"
-		strokeWidth="2"
-	/>
+		<svelte:fragment slot="trigger" let:selectedLabel>
+			<GlobeAlt className="size-3 shrink-0" />
+			<span class="min-w-0 flex-1 truncate text-left">{selectedLabel}</span>
+			<ChevronDown className="size-3 shrink-0" strokeWidth="2" />
+		</svelte:fragment>
+	</Select>
 </Tooltip>

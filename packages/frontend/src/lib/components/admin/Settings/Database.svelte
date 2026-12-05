@@ -6,7 +6,7 @@
 	import { getContext } from 'svelte';
 	import { config } from '$lib/stores';
 	import { toast } from 'svelte-sonner';
-	import { getAllUserChats } from '$lib/apis/chats';
+	import { getAllUserChats } from '$lib/apis/chats/queries';
 	import { getAllUsers } from '$lib/apis/users';
 	import { exportConfig, importConfig } from '$lib/apis/configs';
 	import AdminSettingRow from './AdminSettingRow.svelte';

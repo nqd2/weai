@@ -16,8 +16,8 @@
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Switch from '$lib/components/common/Switch.svelte';
 	import Tags from './common/Tags.svelte';
-	import { getToolServerData } from '$lib/apis';
-	import { slugify } from '$lib/utils';
+	import { getToolServerData } from '$lib/apis/toolServers';
+	import { slugify } from '$lib/utils/string';
 	import { WEAI_BASE_URL } from '$lib/constants';
 	import {
 		verifyToolServerConnection,
@@ -30,6 +30,7 @@
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import Textarea from './common/Textarea.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 
 	export let onSubmit: Function = () => {};
 	export let onDelete: Function = () => {};
@@ -791,24 +792,28 @@
 
 								<div class="flex gap-2">
 									<div class="flex-shrink-0 self-start">
-										<select
+										<Select
 											id="select-bearer-or-session"
-											class={`w-full text-sm ${selectClass}`}
+											ariaLabel={$i18n.t('Auth')}
 											bind:value={auth_type}
-										>
-											<option value="none">{$i18n.t('None')}</option>
-
-											<option value="bearer">{$i18n.t('Bearer')}</option>
-											<option value="session">{$i18n.t('Session')}</option>
-
-											{#if !direct}
-												<option value="system_oauth">{$i18n.t('OAuth')}</option>
-												{#if type === 'mcp'}
-													<option value="oauth_2.1">{$i18n.t('OAuth 2.1')}</option>
-													<option value="oauth_2.1_static">{$i18n.t('OAuth 2.1 (Static)')}</option>
-												{/if}
-											{/if}
-										</select>
+											items={[
+												{ value: 'none', label: $i18n.t('None') },
+												{ value: 'bearer', label: $i18n.t('Bearer') },
+												{ value: 'session', label: $i18n.t('Session') },
+												...(!direct
+													? [
+															{ value: 'system_oauth', label: $i18n.t('OAuth') },
+															...(type === 'mcp'
+																? [
+																		{ value: 'oauth_2.1', label: $i18n.t('OAuth 2.1') },
+																		{ value: 'oauth_2.1_static', label: $i18n.t('OAuth 2.1 (Static)') }
+																	]
+																: [])
+														]
+													: [])
+											]}
+											triggerClass="flex w-full min-w-28 items-center justify-between gap-2 rounded-lg bg-transparent py-1 px-1.5 text-sm text-gray-700 outline-hidden transition hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.04]"
+										/>
 									</div>
 
 									<div class="flex flex-1 items-center">
@@ -933,14 +938,16 @@
 
 										<div class="flex gap-2">
 											<div class="flex-shrink-0 self-start">
-												<select
+												<Select
 													id="select-openapi-spec-type"
-													class={`w-full text-sm ${selectClass}`}
+													ariaLabel={$i18n.t('OpenAPI Spec')}
 													bind:value={spec_type}
-												>
-													<option value="url">{$i18n.t('URL')}</option>
-													<option value="json">{$i18n.t('JSON')}</option>
-												</select>
+													items={[
+														{ value: 'url', label: $i18n.t('URL') },
+														{ value: 'json', label: $i18n.t('JSON') }
+													]}
+													triggerClass="flex w-full min-w-20 items-center justify-between gap-2 rounded-lg bg-transparent py-1 px-1.5 text-sm text-gray-700 outline-hidden transition hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.04]"
+												/>
 											</div>
 
 											<div class="flex flex-1 items-center">
@@ -1016,15 +1023,17 @@
 										>
 
 										<div class="flex flex-1 items-center">
-											<select
+											<Select
 												id="oauth-resource-parameter"
-												class={`w-full text-sm ${selectClass}`}
+												ariaLabel={$i18n.t('OAuth Resource Parameter')}
 												bind:value={oauthResourceParameter}
-											>
-												<option value="auto">{$i18n.t('Automatic')}</option>
-												<option value="include">{$i18n.t('Include')}</option>
-												<option value="omit">{$i18n.t('Omit')}</option>
-											</select>
+												items={[
+													{ value: 'auto', label: $i18n.t('Automatic') },
+													{ value: 'include', label: $i18n.t('Include') },
+													{ value: 'omit', label: $i18n.t('Omit') }
+												]}
+												triggerClass="flex w-full items-center justify-between gap-2 rounded-lg bg-transparent py-1 px-1.5 text-sm text-gray-700 outline-hidden transition hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.04]"
+											/>
 										</div>
 									</div>
 								</div>

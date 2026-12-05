@@ -8,7 +8,7 @@ from weai.models.access_grants import AccessGrant, AccessGrantModel, AccessGrant
 from weai.models.groups import Groups
 from weai.models.skill_history import SkillHistories, SkillHistory
 from weai.models.users import User, UserModel, UserResponse, Users
-from weai.utils.misc import json_text_variants
+from weai.utils.text_utils import json_text_variants
 from weai.utils.skill_files import SkillFile, SkillFileOperation, apply_operations, validate_files
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import JSON, BigInteger, Boolean, Column, String, Text, cast, delete, func, or_, select, update

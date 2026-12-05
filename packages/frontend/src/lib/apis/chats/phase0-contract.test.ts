@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createNewChat, getChatById, getChatList } from './index';
+import { createNewChat, getChatById } from './crud';
+import { getChatList } from './queries';
 
 function reply(body: unknown, ok = true) {
 	return { ok, json: async () => body };

@@ -6,7 +6,7 @@
 
 	import { onMount, tick, getContext } from 'svelte';
 	import { createNewModel, getModelById } from '$lib/apis/models';
-	import { getModels } from '$lib/apis';
+	import { getModels } from '$lib/apis/models';
 
 	import ModelEditor from '$lib/components/workspace/Models/ModelEditor.svelte';
 

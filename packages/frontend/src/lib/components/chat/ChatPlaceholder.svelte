@@ -9,7 +9,7 @@
 	import { blur, fade } from 'svelte/transition';
 
 	import Suggestions from './Suggestions.svelte';
-	import { sanitizeResponseContent } from '$lib/utils';
+	import { sanitizeResponseContent } from '$lib/utils/markdown';
 	import {
 		resolveLocalizedModelDescription,
 		resolveLocalizedModelName,

@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import logging
 import os
 import re
 import secrets
@@ -28,6 +29,7 @@ from .registry import (
     CLI_SERVICE_NAMES,
     GOOGLE_WORKSPACE_TOOL_IDS,
     PROVIDER,
+    SCOPE_PROFILE_DRIVE_FILE,
     active_scope_profile,
     cli_name_from_client_id,
     configured_cli_service,
@@ -35,6 +37,8 @@ from .registry import (
     granted_scopes_cover_cli,
     requested_scope_string,
 )
+
+log = logging.getLogger(__name__)
 
 
 def _hash(value):
@@ -52,7 +56,7 @@ def _origin(url):
 
 
 def _return_url(request, settings, return_to):
-    from weai.config import CORS_ALLOW_ORIGIN
+    from weai.config.webui_chat import CORS_ALLOW_ORIGIN
 
     base = _origin(settings.get('weai.url')) or _origin(settings.get('oauth.google.redirect_uri'))
     allowed = {origin for url in [base, *CORS_ALLOW_ORIGIN] if (origin := _origin(url))}
@@ -257,6 +261,15 @@ class GoogleWorkspaceConnectionService:
                 cli: connected and granted_scopes_cover_cli(scopes, cli, profile=profile)
                 for cli in CLI_SERVICE_NAMES
             }
+            drive_cid = (os.getenv('GOOGLE_DRIVE_CLIENT_ID') or '').strip()
+            workspace_cid = (os.getenv('GOOGLE_WORKSPACE_CLIENT_ID') or '').strip()
+            config_warning = None
+            if profile == SCOPE_PROFILE_DRIVE_FILE and drive_cid and workspace_cid and drive_cid != workspace_cid:
+                config_warning = (
+                    'GOOGLE_DRIVE_CLIENT_ID differs from GOOGLE_WORKSPACE_CLIENT_ID under drive_file scope; '
+                    'Picker grants may fail with permission denied until unified or switched to full scope.'
+                )
+                log.warning(config_warning)
             return {
                 'connected': connected,
                 'state': state,
@@ -265,6 +278,7 @@ class GoogleWorkspaceConnectionService:
                 'scope_profile': profile,
                 'services': list(GOOGLE_WORKSPACE_TOOL_IDS),
                 'cli_services': cli_services,
+                'config_warning': config_warning,
                 'reason': None if connected else state,
             }
 

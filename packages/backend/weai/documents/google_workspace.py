@@ -407,7 +407,7 @@ async def preview_mcp_edit(user, service, tool_name, arguments):
 
 async def attach_mcp_preview_to_chat(user, preview_id, chat_id):
     """Publish a preview reference only into a currently owned conversation."""
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
     from .models import Preview, ChatResource
     from .library import accessible_document, set_chat_document_access
     from sqlalchemy.exc import IntegrityError

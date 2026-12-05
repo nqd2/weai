@@ -145,7 +145,7 @@ async def get_terminal_json(
     from weai.models.groups import Groups
     from weai.models.users import UserModel
     from weai.utils.access_control import has_connection_access
-    from weai.utils.tools import build_tool_server_headers
+    from weai.utils.tools.mcp_loader import build_tool_server_headers
 
     user_model = user if isinstance(user, UserModel) else UserModel(**user)
     connections = await Config.get('terminal_server.connections', []) or []

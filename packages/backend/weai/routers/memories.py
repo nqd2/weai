@@ -5,7 +5,8 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from weai.constants import ERROR_MESSAGES
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.config import Config
 from weai.models.memories import Memories, MemoryModel

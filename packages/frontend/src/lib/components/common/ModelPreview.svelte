@@ -420,6 +420,7 @@
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
 	import Spinner from './Spinner.svelte';
+	import Select from './Select.svelte';
 
 	const i18n: any = getContext('i18n');
 	export let data: ArrayBuffer;
@@ -498,14 +499,17 @@
 				on:click={() => preview?.zoom(0.8)}>+</button
 			>
 			{#if preview?.animations.length}
-				<select
-					class="min-w-0 max-w-36 rounded bg-transparent p-1"
-					aria-label={$i18n.t('Animation')}
+				<Select
+					className="min-w-0 max-w-36"
+					triggerClass="flex w-full min-w-0 max-w-36 items-center justify-between gap-1 rounded bg-transparent p-1 text-xs text-gray-700 transition hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
+					ariaLabel={$i18n.t('Animation')}
 					bind:value={animation}
-					on:change={() => preview?.selectAnimation(animation)}
-				>
-					{#each preview.animations as name, index}<option value={index}>{name}</option>{/each}
-				</select>
+					onChange={() => preview?.selectAnimation(animation)}
+					items={preview.animations.map((name, index) => ({
+						value: index,
+						label: name
+					}))}
+				/>
 				<button
 					type="button"
 					class="rounded px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-800"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from weai.utils.misc import convert_output_to_messages, get_paired_tool_call_ids, merge_system_messages, strip_empty_content_blocks
+from weai.utils.message_tree import convert_output_to_messages, get_paired_tool_call_ids, merge_system_messages, strip_empty_content_blocks
 
 
 def normalize_messages_for_model(form_data: dict) -> dict:

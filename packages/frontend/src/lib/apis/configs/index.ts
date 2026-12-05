@@ -603,6 +603,69 @@ export const initiateOAuthRedirect = async (tool: {
 	window.open(authUrl, '_self', 'noopener');
 };
 
+export type GoogleWorkspaceCliServiceEntry = {
+	enable: boolean;
+	access_grants: Record<string, unknown>[];
+};
+
+export type GoogleWorkspaceCliConfigForm = {
+	ENABLE_GOOGLE_WORKSPACE_CLI: boolean;
+	GOOGLE_WORKSPACE_SCOPE_PROFILE: 'full' | 'drive_file' | string;
+	SERVICES: Record<string, GoogleWorkspaceCliServiceEntry>;
+};
+
+export const getGoogleWorkspaceCliConfig = async (
+	token: string
+): Promise<GoogleWorkspaceCliConfigForm> => {
+	let error = null;
+	const res = await fetch(`${WEAI_API_BASE_URL}/configs/google_workspace_cli`, {
+		method: 'GET',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		}
+	})
+		.then(async (r) => {
+			if (!r.ok) throw await r.json();
+			return r.json();
+		})
+		.catch((err) => {
+			console.error(err);
+			error = err.detail ?? err;
+			return null;
+		});
+
+	if (error) throw error;
+	return res;
+};
+
+export const setGoogleWorkspaceCliConfig = async (
+	token: string,
+	body: GoogleWorkspaceCliConfigForm
+): Promise<GoogleWorkspaceCliConfigForm> => {
+	let error = null;
+	const res = await fetch(`${WEAI_API_BASE_URL}/configs/google_workspace_cli`, {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+			Authorization: `Bearer ${token}`
+		},
+		body: JSON.stringify(body)
+	})
+		.then(async (r) => {
+			if (!r.ok) throw await r.json();
+			return r.json();
+		})
+		.catch((err) => {
+			console.error(err);
+			error = err.detail ?? err;
+			return null;
+		});
+
+	if (error) throw error;
+	return res;
+};
+
 export const getCodeExecutionConfig = async (token: string) => {
 	let error = null;
 

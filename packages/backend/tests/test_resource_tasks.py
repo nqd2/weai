@@ -333,7 +333,7 @@ async def test_summary_task_reloads_checkpoint_after_session_restart(monkeypatch
 
 @pytest.mark.asyncio
 async def test_resume_task_rechecks_chat_resource_access_after_revocation(monkeypatch):
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import document_tasks
     from weai.documents.library import set_chat_document_access
 
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
@@ -358,7 +358,7 @@ async def test_resume_task_rechecks_chat_resource_access_after_revocation(monkey
         async with sessions() as db:
             yield db
 
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
+    monkeypatch.setattr(document_tasks, 'get_async_db', open_db)
 
     async with sessions() as db:
         doc = Document(
@@ -388,7 +388,7 @@ async def test_resume_task_rechecks_chat_resource_access_after_revocation(monkey
         await set_chat_document_access(db, 'chat-1', 'alice', 'doc-1', False)
 
     with pytest.raises(HTTPException) as error:
-        await tools.resume_document_task(
+        await document_tasks.resume_document_task(
             task.id,
             __user__={'id': 'alice', 'role': 'user'},
             __files__=[],

@@ -6,7 +6,7 @@
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import { settings, config } from '$lib/stores';
 	import { injectCsp } from '$lib/utils/csp';
-	import { isValidHttpUrl } from '$lib/utils';
+	import { isValidHttpUrl } from '$lib/utils/url';
 
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import Textarea from '$lib/components/common/Textarea.svelte';

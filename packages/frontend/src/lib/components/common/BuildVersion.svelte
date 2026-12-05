@@ -9,7 +9,7 @@
 	import Tooltip from './Tooltip.svelte';
 
 	const i18n: any = getContext('i18n');
-	$: versionLabel = STATIC_VERSION || $runtimeVersion || '0.4.1';
+	$: versionLabel = STATIC_VERSION || $runtimeVersion || '0.5.0';
 </script>
 
 <Tooltip content={WEAI_BUILD_HASH}>

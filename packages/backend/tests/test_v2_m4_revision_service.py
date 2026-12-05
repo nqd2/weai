@@ -55,34 +55,38 @@ from weai.persistence.v2.models import (
     PublicationState,
     V2Base,
 )
-from weai.persistence.v2.revision import (
+from weai.persistence.v2.revision.approval import (
     ApprovalExpiredError,
     ApprovalInvalidError,
-    IdempotencyConflictError,
-    InvalidPatchPayloadError,
-    InvalidStateTransitionError,
     PermissionDeniedError,
     RevisionConflictError,
-    RevisionError,
-    RevisionIntegrityFailureError,
-    RevisionService,
+)
+from weai.persistence.v2.revision.errors import IdempotencyConflictError
+from weai.persistence.v2.revision.preview import (
+    InvalidPatchPayloadError,
     UnsupportedEditOperationError,
     apply_operations_in_memory,
-    cleanup_abandoned_staged_objects,
     compute_canonical_patch_hash,
     compute_request_fingerprint,
-    get_committed_revisions,
     parse_json_rejecting_duplicate_keys,
     serialize_canonical_json,
+)
+from weai.persistence.v2.revision.service import RevisionService
+from weai.persistence.v2.revision.state_machine import (
+    InvalidStateTransitionError,
+    RevisionError,
+    RevisionIntegrityFailureError,
+    cleanup_abandoned_staged_objects,
+    get_committed_revisions,
     stage_and_verify_artifact,
     transition_revision_state,
     validate_publication_transition,
     verify_committed_revision_bytes,
 )
-from weai.persistence.v2.routes import (
+from weai.persistence.v2.routers import router as v2_router
+from weai.persistence.v2.routers.deps import (
     get_v2_db,
     get_v2_store,
-    router as v2_router,
 )
 from weai.persistence.v2.storage import V2ObjectStore
 

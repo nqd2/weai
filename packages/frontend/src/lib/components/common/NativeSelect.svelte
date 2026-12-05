@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createEventDispatcher } from 'svelte';
+	import Select from '$lib/components/common/Select.svelte';
 
 	const dispatch = createEventDispatcher();
 
@@ -8,24 +9,22 @@
 	export let placeholder = '';
 	export let className = '';
 	export let required = false;
+
+	$: items = options.map((option) =>
+		typeof option === 'object' && option !== null
+			? { value: option.value, label: option.label ?? option.value }
+			: { value: option, label: option }
+	);
 </script>
 
-<select
-	class={className}
+<Select
 	bind:value
+	{items}
+	{placeholder}
 	{required}
-	on:change={() => {
+	triggerClass={className ||
+		'flex w-full items-center justify-between gap-2 rounded-lg py-2 px-3 text-sm dark:text-gray-300 dark:bg-gray-900 outline-hidden'}
+	onChange={() => {
 		dispatch('change', value);
 	}}
->
-	{#if placeholder}
-		<option value="" disabled>{placeholder}</option>
-	{/if}
-
-	{#each options as option}
-		{@const optionValue = typeof option === 'object' && option !== null ? option.value : option}
-		{@const optionLabel =
-			typeof option === 'object' && option !== null ? (option.label ?? option.value) : option}
-		<option value={optionValue} selected={optionValue === value}>{optionLabel}</option>
-	{/each}
-</select>
+/>

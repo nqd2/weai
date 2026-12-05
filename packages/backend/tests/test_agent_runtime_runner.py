@@ -17,7 +17,8 @@ from weai.agent_runtime.models import (
     Base,
 )
 from weai.agent_runtime.repository import AgentRepository
-from weai.agent_runtime.runtime import AgentRuntime, _is_retry_safe_builtin
+from weai.agent_runtime.runtime import AgentRuntime
+from weai.agent_runtime.tool_lifecycle import _is_retry_safe_builtin
 from weai.agent_runtime.artifacts import AgentArtifactStore
 from weai.agent_runtime.outputs import ToolOutputManager
 from weai.agent_runtime.context_budget import estimate_tokens

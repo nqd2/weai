@@ -8,7 +8,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from weai.agent_runtime import sandbox_service as sandbox
+from weai.agent_runtime.sandbox_server import app as sandbox_app, config as sandbox_config, fs as sandbox_fs
 from weai.agent_runtime.agent_execution import can_answer_task, initialize_task_state, record_tool_result
 from weai.utils.chat_runtime.resource_context import resolve_chat_resource_context
 
@@ -36,10 +36,10 @@ def test_translated_file_requires_publication():
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX shell fixture')
 @pytest.mark.asyncio
 async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypatch):
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import publish, sandbox_sync, workspace_exec
     from weai.documents.models import ChatResource, Document
     from weai.internal import db as database
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
     from weai.models.files import File, FileForm, Files
     from weai.models.folders import Folders
     from weai.storage import provider
@@ -68,12 +68,14 @@ async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypa
 
     class Client:
         async def run(self, payload):
-            return await sandbox.run_workspace(sandbox.RunRequest(**payload))
+            return await sandbox_app.run_workspace(sandbox_config.RunRequest(**payload))
         async def read(self, workspace_id, path):
-            return await sandbox.read_output(sandbox.ReadRequest(workspace_id=workspace_id, path=path))
+            return await sandbox_app.read_output(sandbox_config.ReadRequest(workspace_id=workspace_id, path=path))
 
-    monkeypatch.setattr(tools, 'SandboxClient', Client)
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
+    monkeypatch.setattr(sandbox_sync, 'SandboxClient', Client)
+    monkeypatch.setattr(sandbox_sync, 'get_async_db', open_db)
+    monkeypatch.setattr(publish, 'SandboxClient', Client)
+    monkeypatch.setattr(publish, 'get_async_db', open_db)
     monkeypatch.setattr(Chats, 'get_chat_by_id_and_user_id', owned_chat)
     monkeypatch.setattr(Folders, 'get_folder_by_id', get_folder)
     monkeypatch.setattr(file_access, 'get_owner_accessible_folder_files', entries)
@@ -85,17 +87,17 @@ async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypa
             src.write_text(text)
             await Files.insert_new_file('alice', FileForm(id=name, filename=name, path=str(src)), db=db)
             folder.data['files'].append({'id': name, 'type': 'file'})
-    result = await tools.run_workspace_command('cd work && python main.py', **context)
+    result = await workspace_exec.run_workspace_command('cd work && python main.py', **context)
     assert result['exit_code'] and 'ImportError' in result['stderr']
-    result = await tools.run_workspace_command(
+    result = await workspace_exec.run_workspace_command(
         "cd work && sed -i 's/import missing/import answer/' main.py && python main.py > result.txt "
         "&& python -m zipfile -c ../outputs/result.zip result.txt",
         **context,
     )
     assert result['exit_code'] == 0, result
     assert result['outputs'] == ['outputs/result.zip']
-    receipt = await tools.publish_document_output('outputs/result.zip', **context)
-    assert receipt == await tools.publish_document_output('outputs/result.zip', **context)
+    receipt = await publish.publish_document_output('outputs/result.zip', **context)
+    assert receipt == await publish.publish_document_output('outputs/result.zip', **context)
     assert receipt['download_url'] == f'/api/v1/files/{receipt["file_id"]}/content?attachment=true'
     # This module also defines a route for /content/{file_name}; use the registered /content handler.
     from weai.routers.files import router
@@ -106,9 +108,9 @@ async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypa
             assert archive.read('result.txt') == b'42\n'
     folder.data['files'] = []
     with pytest.raises(HTTPException) as revoked:
-        await tools.publish_document_output('outputs/result.zip', **context)
+        await publish.publish_document_output('outputs/result.zip', **context)
     assert revoked.value.status_code == 409
-    result = await tools.run_workspace_command('ls -A work', **context)
+    result = await workspace_exec.run_workspace_command('ls -A work', **context)
     assert result['exit_code'] == 0 and not result['stdout']
     await engine.dispose()
 
@@ -118,7 +120,7 @@ async def test_project_terminal_repairs_and_delivers_download(tmp_path, monkeypa
 async def test_concurrent_commands_and_stderr_are_bounded(tmp_path, monkeypatch):
     monkeypatch.setenv('AGENT_RUNTIME_SANDBOX_WORK_ROOT', str(tmp_path))
     async def run(code):
-        return await sandbox.run_workspace(sandbox.RunRequest(workspace_id='c' * 64, language='shell', code=code))
+        return await sandbox_app.run_workspace(sandbox_config.RunRequest(workspace_id='c' * 64, language='shell', code=code))
     first, second = await asyncio.gather(
         run("sleep 0.1 && echo first > work/state"),
         run("cat work/state && python -c 'import sys; sys.stderr.write(\"x\" * 1000000)'"),
@@ -146,7 +148,7 @@ async def test_large_docx_edit_keeps_original_and_formatting(tmp_path, monkeypat
     doc.save(source)
     original = source.getvalue()
     # Exercise a format-preserving script on a fixture larger than a provider request.
-    result = await sandbox.run_workspace(sandbox.RunRequest(
+    result = await sandbox_app.run_workspace(sandbox_config.RunRequest(
         workspace_id='d' * 64, language='python',
         inputs={'inputs/book/thesis.docx': base64.b64encode(original).decode()},
         input_revisions={'inputs/book/thesis.docx': 1},
@@ -159,7 +161,7 @@ doc.save('outputs/edited.docx')
 """,
     ))
     assert result['exit_code'] == 0, result
-    output = await sandbox.read_output(sandbox.ReadRequest(workspace_id='d' * 64, path='outputs/edited.docx'))
+    output = await sandbox_app.read_output(sandbox_config.ReadRequest(workspace_id='d' * 64, path='outputs/edited.docx'))
     edited = Document(BytesIO(base64.b64decode(output['content_b64'])))
     assert edited.paragraphs[0].style.name == 'Heading 1'
     assert edited.paragraphs[-1].runs[0].italic
@@ -174,11 +176,11 @@ doc.save('outputs/edited.docx')
 async def test_failed_command_cannot_publish_partial_file(tmp_path, monkeypatch):
     monkeypatch.setenv('AGENT_RUNTIME_SANDBOX_WORK_ROOT', str(tmp_path))
     ws = 'e' * 64
-    result = await sandbox.run_workspace(sandbox.RunRequest(
+    result = await sandbox_app.run_workspace(sandbox_config.RunRequest(
         workspace_id=ws, language='shell', code='echo partial > outputs/file.txt && exit 1'))
     assert result['exit_code'] == 1
     with pytest.raises(HTTPException) as partial:
-        await sandbox.read_output(sandbox.ReadRequest(workspace_id=ws, path='outputs/file.txt'))
+        await sandbox_app.read_output(sandbox_config.ReadRequest(workspace_id=ws, path='outputs/file.txt'))
     assert partial.value.status_code == 409
 
 
@@ -188,10 +190,10 @@ async def test_command_deadline_releases_workspace(tmp_path, monkeypatch):
     monkeypatch.setenv('AGENT_RUNTIME_SANDBOX_WORK_ROOT', str(tmp_path))
     ws = 'f' * 64
     with pytest.raises(HTTPException) as expired:
-        await sandbox.run_workspace(sandbox.RunRequest(workspace_id=ws, language='shell',
+        await sandbox_app.run_workspace(sandbox_config.RunRequest(workspace_id=ws, language='shell',
                                                       code='sleep 10', timeout_seconds=1))
     assert expired.value.status_code == 408
-    recovered = await sandbox.run_workspace(sandbox.RunRequest(workspace_id=ws, language='shell', code='echo ready'))
+    recovered = await sandbox_app.run_workspace(sandbox_config.RunRequest(workspace_id=ws, language='shell', code='echo ready'))
     assert recovered['stdout'].strip() == 'ready'
 
 
@@ -202,7 +204,7 @@ async def test_command_deadline_releases_workspace(tmp_path, monkeypatch):
 ])
 async def test_project_scope_alongside_attachment(prompt, expected):
     from weai.utils.chat_runtime.tool_execution import _invoke_tool
-    from weai.utils.tools import get_async_tool_function_and_apply_extra_params
+    from weai.utils.tools.aggregator import get_async_tool_function_and_apply_extra_params
 
     async def bound_scope(__resource_scope_ids__=None):
         return __resource_scope_ids__
@@ -226,12 +228,12 @@ async def test_hash_based_sync_skips_unchanged_inputs_and_resets_on_scope_narrow
     rev_a = {'inputs/doc1/a.txt': 1, 'inputs/doc2/b.txt': 1}
 
     # Initial manifest probe requests both files.
-    probe = await sandbox.sync_workspace(sandbox.SyncRequest(workspace_id=ws, input_revisions=rev_a))
+    probe = await sandbox_app.sync_workspace(sandbox_config.SyncRequest(workspace_id=ws, input_revisions=rev_a))
     assert probe == {'synced': False, 'missing_paths': ['inputs/doc1/a.txt', 'inputs/doc2/b.txt'], 'input_paths': []}
 
     # Upload both files.
-    uploaded = await sandbox.sync_workspace(
-        sandbox.SyncRequest(
+    uploaded = await sandbox_app.sync_workspace(
+        sandbox_config.SyncRequest(
             workspace_id=ws,
             input_revisions=rev_a,
             inputs={
@@ -244,21 +246,21 @@ async def test_hash_based_sync_skips_unchanged_inputs_and_resets_on_scope_narrow
     assert uploaded['missing_paths'] == []
 
     # Write scratch file in work/ to verify persistence across synced calls.
-    await sandbox.fs_write(sandbox.FsWriteRequest(workspace_id=ws, path='work/notes.txt', content='keep-me'))
+    await sandbox_fs.fs_write(sandbox_config.FsWriteRequest(workspace_id=ws, path='work/notes.txt', content='keep-me'))
 
     # Second probe with identical revisions transfers zero bytes and keeps work/.
-    second_probe = await sandbox.sync_workspace(sandbox.SyncRequest(workspace_id=ws, input_revisions=rev_a))
+    second_probe = await sandbox_app.sync_workspace(sandbox_config.SyncRequest(workspace_id=ws, input_revisions=rev_a))
     assert second_probe == {
         'synced': True,
         'missing_paths': [],
         'input_paths': ['inputs/doc1/a.txt', 'inputs/doc2/b.txt'],
     }
-    read_note = await sandbox.fs_read(sandbox.FsReadRequest(workspace_id=ws, path='work/notes.txt'))
+    read_note = await sandbox_fs.fs_read(sandbox_config.FsReadRequest(workspace_id=ws, path='work/notes.txt'))
     assert 'keep-me' in read_note['content']
 
     # Run Python without resending base64 inputs works seamlessly after sync.
-    ran = await sandbox.run_workspace(
-        sandbox.RunRequest(
+    ran = await sandbox_app.run_workspace(
+        sandbox_config.RunRequest(
             workspace_id=ws,
             language='python',
             code="print(open('inputs/doc1/a.txt').read(), open('work/notes.txt').read())",
@@ -270,8 +272,8 @@ async def test_hash_based_sync_skips_unchanged_inputs_and_resets_on_scope_narrow
     assert ran['stdout'].strip() == 'alpha keep-me'
 
     # Narrowing scope (dropping doc2) resets the workspace and drops scratch files.
-    narrow_probe = await sandbox.sync_workspace(
-        sandbox.SyncRequest(workspace_id=ws, input_revisions={'inputs/doc1/a.txt': 1})
+    narrow_probe = await sandbox_app.sync_workspace(
+        sandbox_config.SyncRequest(workspace_id=ws, input_revisions={'inputs/doc1/a.txt': 1})
     )
     assert narrow_probe['synced'] is False
     assert narrow_probe['missing_paths'] == ['inputs/doc1/a.txt']
@@ -285,8 +287,8 @@ async def test_workspace_fs_tools_read_write_edit_search_and_security(tmp_path, 
     monkeypatch.setenv('AGENT_RUNTIME_SANDBOX_WORK_ROOT', str(tmp_path))
     ws = '2' * 64
     revs = {'inputs/doc1/spec.txt': 1}
-    await sandbox.sync_workspace(
-        sandbox.SyncRequest(
+    await sandbox_app.sync_workspace(
+        sandbox_config.SyncRequest(
             workspace_id=ws,
             input_revisions=revs,
             inputs={'inputs/doc1/spec.txt': base64.b64encode(b'line1\nhello world\nline3\n').decode()},
@@ -294,30 +296,30 @@ async def test_workspace_fs_tools_read_write_edit_search_and_security(tmp_path, 
     )
 
     # Write and edit under work/
-    written = await sandbox.fs_write(
-        sandbox.FsWriteRequest(workspace_id=ws, path='work/app.py', content='x = 1\ny = 2\nprint(x + y)\n')
+    written = await sandbox_fs.fs_write(
+        sandbox_config.FsWriteRequest(workspace_id=ws, path='work/app.py', content='x = 1\ny = 2\nprint(x + y)\n')
     )
     assert written['path'] == 'work/app.py'
     assert written['size'] > 0
 
-    edited = await sandbox.fs_edit(
-        sandbox.FsEditRequest(workspace_id=ws, path='work/app.py', target='y = 2', replacement='y = 41')
+    edited = await sandbox_fs.fs_edit(
+        sandbox_config.FsEditRequest(workspace_id=ws, path='work/app.py', target='y = 2', replacement='y = 41')
     )
     assert edited['replacements'] == 1
 
     # Read line range
-    sliced = await sandbox.fs_read(sandbox.FsReadRequest(workspace_id=ws, path='work/app.py', start_line=1, end_line=2))
+    sliced = await sandbox_fs.fs_read(sandbox_config.FsReadRequest(workspace_id=ws, path='work/app.py', start_line=1, end_line=2))
     assert sliced['total_lines'] == 3
     assert '2: y = 41' in sliced['content']
     assert sliced['truncated'] is True
 
     # List and search
-    listed = await sandbox.fs_list(sandbox.FsListRequest(workspace_id=ws, path='.'))
+    listed = await sandbox_fs.fs_list(sandbox_config.FsListRequest(workspace_id=ws, path='.'))
     paths = {entry['path'] for entry in listed['entries']}
     assert 'inputs/doc1/spec.txt' in paths
     assert 'work/app.py' in paths
 
-    found = await sandbox.fs_search(sandbox.FsSearchRequest(workspace_id=ws, pattern='y = 41', path='work'))
+    found = await sandbox_fs.fs_search(sandbox_config.FsSearchRequest(workspace_id=ws, pattern='y = 41', path='work'))
     assert len(found['matches']) == 1
     assert found['matches'][0]['path'] == 'work/app.py'
     assert found['matches'][0]['line'] == 2
@@ -326,31 +328,31 @@ async def test_workspace_fs_tools_read_write_edit_search_and_security(tmp_path, 
     png_bytes = base64.b64decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
     )
-    await sandbox.fs_write(
-        sandbox.FsWriteRequest(
+    await sandbox_fs.fs_write(
+        sandbox_config.FsWriteRequest(
             workspace_id=ws,
             path='work/page-01.png',
             content=base64.b64encode(png_bytes).decode(),
             encoding='base64',
         )
     )
-    img = await sandbox.fs_read(sandbox.FsReadRequest(workspace_id=ws, path='work/page-01.png', as_image=True))
+    img = await sandbox_fs.fs_read(sandbox_config.FsReadRequest(workspace_id=ws, path='work/page-01.png', as_image=True))
     assert img['mime_type'] == 'image/png'
     assert base64.b64decode(img['content_b64']) == png_bytes
 
     # Writing directly to outputs/ records valid provenance for /read
-    await sandbox.fs_write(sandbox.FsWriteRequest(workspace_id=ws, path='outputs/final.txt', content='done'))
-    out = await sandbox.read_output(sandbox.ReadRequest(workspace_id=ws, path='outputs/final.txt'))
+    await sandbox_fs.fs_write(sandbox_config.FsWriteRequest(workspace_id=ws, path='outputs/final.txt', content='done'))
+    out = await sandbox_app.read_output(sandbox_config.ReadRequest(workspace_id=ws, path='outputs/final.txt'))
     assert base64.b64decode(out['content_b64']) == b'done'
     assert out['input_revisions'] == revs
 
     # Security boundaries: cannot write/edit inputs/ or traverse with ..
     with pytest.raises(HTTPException) as ro_err:
-        await sandbox.fs_write(sandbox.FsWriteRequest(workspace_id=ws, path='inputs/doc1/spec.txt', content='hacked'))
+        await sandbox_fs.fs_write(sandbox_config.FsWriteRequest(workspace_id=ws, path='inputs/doc1/spec.txt', content='hacked'))
     assert ro_err.value.status_code == 400
 
     with pytest.raises(HTTPException) as trav_err:
-        await sandbox.fs_read(sandbox.FsReadRequest(workspace_id=ws, path='work/../../etc/passwd'))
+        await sandbox_fs.fs_read(sandbox_config.FsReadRequest(workspace_id=ws, path='work/../../etc/passwd'))
     assert trav_err.value.status_code == 400
 
 
@@ -363,8 +365,8 @@ def test_sandbox_resource_defaults_and_translation_intent(monkeypatch):
     monkeypatch.delenv('AGENT_RUNTIME_MAX_MODEL_CALLS', raising=False)
     monkeypatch.delenv('AGENT_RUNTIME_MAX_READS', raising=False)
 
-    assert sandbox._max_open_files() >= 512
-    assert sandbox._workspace_ttl_seconds() == 86_400
+    assert sandbox_config._max_open_files() >= 512
+    assert sandbox_config._workspace_ttl_seconds() == 86_400
     budget = ExecutionBudget()
     assert budget.max_model_calls == 40
     assert budget.max_reads == 80

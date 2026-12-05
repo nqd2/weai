@@ -1,11 +1,7 @@
 """Persistence adapter for reconstructing model-ready chat history."""
 
-from weai.models.chats import Chats
-from weai.utils.misc import (
-    get_content_from_message,
-    get_message_list,
-    set_last_user_message_content,
-)
+from weai.models.chats.repository import Chats
+from weai.utils.message_tree import get_content_from_message, get_message_list, set_last_user_message_content
 
 MESSAGE_REPLAY_KEYS = ('id', 'role', 'content', 'output', 'files', 'contextSummary', 'usage', 'model', 'meta')
 

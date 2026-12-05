@@ -17,19 +17,16 @@ import aiofiles
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
-from weai.config import (
-    CACHE_DIR,
-    ENABLE_OPENAI_IMAGE_EDIT_NORMALIZATION,
-    IMAGE_AUTO_SIZE_MODELS_REGEX_PATTERN,
-    IMAGE_URL_RESPONSE_MODELS_REGEX_PATTERN,
-)
+from weai.config.paths_storage import CACHE_DIR
+from weai.config.media import ENABLE_OPENAI_IMAGE_EDIT_NORMALIZATION, IMAGE_AUTO_SIZE_MODELS_REGEX_PATTERN, IMAGE_URL_RESPONSE_MODELS_REGEX_PATTERN
 from weai.constants import ERROR_MESSAGES
 from weai.env import AIOHTTP_CLIENT_ALLOW_REDIRECTS, AIOHTTP_CLIENT_SESSION_SSL, ENABLE_FORWARD_USER_INFO_HEADERS
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.config import Config
-from weai.retrieval.web.utils import assert_identity_encoding, get_ssrf_safe_session, validate_url
+from weai.utils.ssrf_http import assert_identity_encoding, get_ssrf_safe_session, validate_url
 from weai.routers.files import get_file_content_by_id, upload_file_handler
 from weai.utils.access_control import has_permission
 from weai.utils.auth import get_admin_user, get_verified_user

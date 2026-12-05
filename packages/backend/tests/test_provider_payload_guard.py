@@ -156,7 +156,7 @@ def test_global_request_byte_budget_is_independent_of_character_budget(monkeypat
 async def test_anthropic_passthrough_validates_the_serialized_body_before_send(monkeypatch):
     from importlib import import_module
 
-    main = import_module('weai.main')
+    anthropic_messages = import_module('weai.routers.anthropic_messages')
 
     payload = {
         'model': 'claude-test',
@@ -194,15 +194,15 @@ async def test_anthropic_passthrough_validates_the_serialized_body_before_send(m
     async def cleanup_response(_response):
         return None
 
-    monkeypatch.setattr(main.openai, 'get_anthropic_request_target', request_target)
-    monkeypatch.setattr(main, 'get_session', get_session)
-    monkeypatch.setattr(main, 'cleanup_response', cleanup_response)
+    monkeypatch.setattr(anthropic_messages, 'get_anthropic_request_target', request_target)
+    monkeypatch.setattr(anthropic_messages, 'get_session', get_session)
+    monkeypatch.setattr(anthropic_messages, 'cleanup_response', cleanup_response)
     monkeypatch.setattr(
         'weai.model_routing.provider_guard.validate_provider_payload',
         validate,
     )
 
-    response = await main.passthrough_anthropic_messages(
+    response = await anthropic_messages.passthrough_anthropic_messages(
         SimpleNamespace(state=SimpleNamespace()),
         {},
         SimpleNamespace(),

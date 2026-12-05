@@ -4,10 +4,12 @@ from pathlib import Path
 from typing import Optional, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
-from weai.config import CACHE_DIR, DEFAULT_USER_PERMISSIONS
+from weai.config.paths_storage import CACHE_DIR
+from weai.config.webui_chat import DEFAULT_USER_PERMISSIONS
 from weai.models.config import Config
 from weai.constants import ERROR_MESSAGES
-from weai.events import EVENTS, publish_event
+from weai.events.catalog import EVENTS
+from weai.events.bus import publish_event
 from weai.internal.db import get_async_session
 from weai.models.access_grants import AccessGrants
 from weai.models.groups import (

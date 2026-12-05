@@ -4,13 +4,7 @@ NOTE: This vector database integration is community-supported and maintained on 
 
 from typing import Any, Optional
 
-from weai.config import (
-    OPENSEARCH_CERT_VERIFY,
-    OPENSEARCH_PASSWORD,
-    OPENSEARCH_SSL,
-    OPENSEARCH_URI,
-    OPENSEARCH_USERNAME,
-)
+from weai.config.vector_dbs import OPENSEARCH_CERT_VERIFY, OPENSEARCH_PASSWORD, OPENSEARCH_SSL, OPENSEARCH_URI, OPENSEARCH_USERNAME
 from weai.retrieval.vector.main import (
     GetResult,
     SearchResult,

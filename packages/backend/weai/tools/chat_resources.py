@@ -8,7 +8,8 @@ from typing import Optional
 
 from fastapi import Request
 
-from weai.models.chats import Chats, chat_search_content_query, chat_search_terms
+from weai.models.chats.repository import Chats
+from weai.models.chats.search import chat_search_content_query, chat_search_terms
 from weai.utils.json_codec import JSONCodec
 
 log = logging.getLogger(__name__)

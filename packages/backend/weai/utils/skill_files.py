@@ -478,7 +478,7 @@ def skill_import_source(url: str) -> tuple[str, str | None]:
 
 
 async def load_skill_from_url(url: str) -> list[dict]:
-    from weai.retrieval.web.utils import get_ssrf_safe_session, validate_url
+    from weai.utils.ssrf_http import get_ssrf_safe_session, validate_url
 
     url, directory = skill_import_source(url)
     try:

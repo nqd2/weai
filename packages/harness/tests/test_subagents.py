@@ -10,14 +10,16 @@ from typing import Any
 import pytest
 
 from harness.kernel import Context
-from harness.plugins.agent_loop import AgentLoopPlugin
+from harness.plugins.agent_loop.plugin import AgentLoopPlugin
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.memory import MemoryPlugin
 from harness.plugins.models import count_content_tokens, deterministic_dumps
-from harness.plugins.storage_sqlite import SqliteStoragePlugin
-from harness.plugins.subagents import SubagentDepthError, SubagentsConfig, SubagentsPlugin
-from harness.plugins.tool_guard_ledger import ToolGuardConfig, ToolGuardLedgerPlugin
-from harness.seams.agent_loop import AGENT_LOOP_SERVICE, StartRunRequest
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
+from harness.plugins.subagents.config import SubagentDepthError, SubagentsConfig
+from harness.plugins.subagents.plugin import SubagentsPlugin
+from harness.plugins.tool_guard.config import ToolGuardConfig
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
+from harness.seams.agent_loop import AGENT_LOOP_SERVICE, AgentLoopService, ChildLoopOptions, StartRunRequest
 from harness.seams.model import (
     MODEL_SERVICE,
     ModelRequest,
@@ -378,3 +380,89 @@ async def test_subagent_cascading_cancel_kill_and_token_budget(app_ctx: Context,
     assert kill_out['cancelled'] is True
     res_killed = await subagents.await_result(h_kill.subagent_run_id, owner_id='user-1')
     assert res_killed.status == 'cancelled'
+
+
+@pytest.mark.parametrize('cleanup', ['cancel', 'dispose'])
+async def test_alternate_loop_creates_and_releases_child_scope(app_ctx: Context, cleanup: str) -> None:
+    await app_ctx.plugin(SqliteStoragePlugin(), {'db_path': ':memory:'})
+    model_entered = asyncio.Event()
+    child_released = asyncio.Event()
+
+    async def hold_run(_req: ModelRequest) -> list[ModelStreamChunk]:
+        model_entered.set()
+        await asyncio.Event().wait()
+        return []
+
+    app_ctx.provide(MODEL_SERVICE, _DynamicModelService(hold_run))
+    await app_ctx.plugin(AgentLoopPlugin())
+    runtime = app_ctx.get(AGENT_LOOP_SERVICE)
+    children: list[tuple[Context, ChildLoopOptions]] = []
+
+    class AlternateLoop:
+        def create_child_loop(self, ctx: Context, options: ChildLoopOptions) -> AgentLoopService:
+            children.append((ctx, options))
+            ctx.scope.effect(child_released.set)
+            return runtime.create_child_loop(ctx, options)
+
+    app_ctx.provide(AGENT_LOOP_SERVICE, AlternateLoop())
+    plugin_scope = await app_ctx.plugin(SubagentsPlugin())
+    service = app_ctx.get(SUBAGENT_SERVICE)
+    handle = await service.spawn(
+        SubagentSpec(task='wait', model='child-model', metadata={'max_steps': 7}),
+        parent_run_id='parent',
+        parent_session_id='session',
+        owner_id='alice',
+    )
+
+    assert len(children) == 1
+    ctx, options = children[0]
+    assert ctx.session_id == handle.session_id
+    assert ctx.principal.user_id == 'alice'
+    assert options.max_steps == 7
+    assert options.model == 'child-model'
+    await asyncio.wait_for(model_entered.wait(), timeout=2)
+    if cleanup == 'cancel':
+        assert await service.cancel(handle.subagent_run_id, owner_id='alice')
+    else:
+        await plugin_scope.dispose()
+    assert child_released.is_set()
+    assert ctx.scope.disposed
+
+
+async def test_failed_child_factory_releases_partial_scope(app_ctx: Context) -> None:
+    released = asyncio.Event()
+
+    class UnavailableLoop:
+        def create_child_loop(self, ctx: Context, options: ChildLoopOptions) -> AgentLoopService:
+            ctx.scope.effect(released.set)
+            raise RuntimeError('provider unavailable')
+
+    app_ctx.provide(AGENT_LOOP_SERVICE, UnavailableLoop())
+    await app_ctx.plugin(SubagentsPlugin())
+    service = app_ctx.get(SUBAGENT_SERVICE)
+    with pytest.raises(RuntimeError, match='provider unavailable'):
+        await service.spawn(
+            SubagentSpec(task='run'),
+            parent_run_id='parent',
+            parent_session_id='session',
+            owner_id='alice',
+        )
+    assert released.is_set()
+
+
+async def test_subagents_without_mounted_parent_loop_use_scoped_default(app_ctx: Context) -> None:
+    await app_ctx.plugin(SqliteStoragePlugin(), {'db_path': ':memory:'})
+    model = _DynamicModelService(lambda _: [ModelStreamChunk(delta_text='done', finish_reason='stop')])
+    app_ctx.provide(MODEL_SERVICE, model)
+    await app_ctx.plugin(SubagentsPlugin())
+    service = app_ctx.get(SUBAGENT_SERVICE)
+    handle = await service.spawn(
+        SubagentSpec(task='run'),
+        parent_run_id='parent',
+        parent_session_id='session',
+        owner_id='alice',
+    )
+    result = await service.await_result(handle.subagent_run_id, owner_id='alice')
+    assert result.status == 'completed'
+    assert result.output_text == 'done'
+    assert app_ctx.try_get(AGENT_LOOP_SERVICE) is None

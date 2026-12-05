@@ -2,7 +2,7 @@
 
 import re
 
-from weai.utils.misc import get_content_from_message, set_last_user_message_content
+from weai.utils.message_tree import get_content_from_message, set_last_user_message_content
 
 
 # Match DB skill IDs and terminal skill IDs created by the $ picker.

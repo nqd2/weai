@@ -5,9 +5,9 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from weai.config import WEAI_SYSTEM_PROMPT_APPEND
+from weai.config.prompts import WEAI_SYSTEM_PROMPT_APPEND
 from weai.models.config import Config
-from weai.utils.misc import get_content_from_message
+from weai.utils.message_tree import get_content_from_message
 
 PLATFORM_SYSTEM_PROMPT = """You are WeAI, an AI assistant developed by Weamis.
 

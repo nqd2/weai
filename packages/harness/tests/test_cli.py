@@ -11,7 +11,9 @@ from typing import Any
 
 from harness.bootstrap import HarnessApp, build_default_registry
 from harness.cli.main import cli_entry
-from harness.cli.repl import ReplSession, build_edit_file_diff_preview, format_colored_diff
+from harness.cli.repl.ansi import format_colored_diff
+from harness.cli.repl.approvals import build_edit_file_diff_preview
+from harness.cli.repl.session import ReplSession
 from harness.config.loader import resolve_4_layers, resolve_config
 from harness.config.schema import PatchLayer, PluginEntry, ProfileSpec
 from harness.kernel.context import Context
@@ -341,8 +343,11 @@ async def test_repl_diff_preview_approvals_always_deny_and_ask_user(tmp_path: Pa
             use_color=False,
         )
         approval_svc = app2.ctx.get(APPROVAL_SERVICE)
-        approval_svc._config = approval_svc._config.__class__(  # type: ignore[attr-defined]
+        approval_svc.update_policy(
             mode='ask',
+            allow_patterns=(),
+            ask_patterns=(),
+            deny_patterns=(),
             approval_handler=repl2.approval.make_approval_handler(),
         )
         res = await approval_svc.request_approval(

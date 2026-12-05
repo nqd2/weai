@@ -2,8 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from weai.utils import middleware
-from weai.utils.chat_runtime import image_inputs
+from weai.utils.chat_runtime import image_inputs, payload_pipeline
 
 
 def test_get_images_from_messages_groups_latest_message_first():
@@ -19,7 +18,7 @@ def test_get_images_from_messages_groups_latest_message_first():
         {'role': 'user', 'files': [{'type': 'file', 'content_type': 'text/plain', 'url': 'notes.txt'}]},
     ]
 
-    assert middleware.get_images_from_messages(messages) == [['newest.png'], ['older.png', 'older-photo.jpg']]
+    assert image_inputs.get_images_from_messages(messages) == [['newest.png'], ['older.png', 'older-photo.jpg']]
 
 
 @pytest.mark.asyncio
@@ -30,7 +29,7 @@ async def test_get_image_urls_converts_data_uri_and_ignores_non_image_deltas(mon
     user = object()
     monkeypatch.setattr(image_inputs, 'get_image_url_from_base64', store_image)
 
-    urls = await middleware.get_image_urls(
+    urls = await image_inputs.get_image_urls(
         [
             {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,abc'}},
             {'type': 'image_url', 'image_url': {'url': 'https://example.test/photo.jpg'}},
@@ -91,7 +90,7 @@ async def test_convert_url_images_preserves_shape_detail_and_failed_items(monkey
         ]
     }
 
-    result = await middleware.convert_url_images_to_base64(form_data, user=user)
+    result = await payload_pipeline.convert_url_images_to_base64(form_data, user=user)
 
     assert result is form_data
     assert result['messages'][0]['content'] == [

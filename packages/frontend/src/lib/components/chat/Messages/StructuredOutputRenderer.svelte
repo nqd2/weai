@@ -4,13 +4,14 @@
 	import Image from '$lib/components/common/Image.svelte';
 	import ToolCallDisplay from '$lib/components/common/ToolCallDisplay.svelte';
 	import ToolOutputFile from './ToolOutputFile.svelte';
-	import { resolveChatMessageToolCall } from '$lib/apis/chats';
+	import { resolveChatMessageToolCall } from '$lib/apis/chats/crud';
 	import { settings } from '$lib/stores';
 	import { toast } from 'svelte-sonner';
 
 	import Markdown from './Markdown.svelte';
 	import ConsecutiveDetailsGroup from './Markdown/ConsecutiveDetailsGroup.svelte';
 	import ContextCompactionLabel from './ContextCompactionLabel.svelte';
+	import A2UISurface from '../A2UI/A2UISurface.svelte';
 	import {
 		buildOutputDisplayItems,
 		type OutputDetailToken,
@@ -178,6 +179,15 @@
 		{#if displayItem.item?.displayed || $settings?.terminalFileDisplay === 'inline'}
 			<ToolOutputFile item={displayItem.item} {chatId} />
 		{/if}
+	{:else if displayItem.type === 'a2ui'}
+		<div class="my-2">
+			<A2UISurface
+				surfaceId={displayItem.surfaceId}
+				messages={displayItem.messages}
+				title={displayItem.title}
+				streaming={!done}
+			/>
+		</div>
 	{:else if displayItem.type === 'context_compaction'}
 		<ContextCompactionLabel summary={displayItem.summary} {compactPreview} />
 	{:else}

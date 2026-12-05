@@ -7,6 +7,7 @@
 
 	import Modal from '$lib/components/common/Modal.svelte';
 	import AccessControl from '$lib/components/workspace/common/AccessControl.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import XMark from '../icons/XMark.svelte';
 	import { getFolderById, updateFolderAccessById } from '$lib/apis/folders';
 	import { user } from '$lib/stores';
@@ -108,18 +109,21 @@
 						{$i18n.t('Access granted to parent folders also applies here.')}
 					</p>
 				{/if}
-				<label class="flex w-full items-center justify-between mt-3 mb-1 text-xs">
+				<div class="flex w-full items-center justify-between mt-3 mb-1 text-xs">
 					<span>{$i18n.t('Sharing mode')}</span>
-					<select
-						class="bg-transparent text-xs outline-none"
+					<Select
+						ariaLabel={$i18n.t('Sharing mode')}
+						align="end"
 						bind:value={shareMode}
 						disabled={loading}
-						on:change={handleAccessChange}
-					>
-						<option value={null}>{$i18n.t('Clone only')}</option>
-						<option value="continue">{$i18n.t('Allow replies')}</option>
-					</select>
-				</label>
+						items={[
+							{ value: null, label: $i18n.t('Clone only') },
+							{ value: 'continue', label: $i18n.t('Allow replies') }
+						]}
+						onChange={handleAccessChange}
+						triggerClass="flex h-7 items-center gap-1 rounded-lg bg-transparent px-2 text-xs text-gray-700 outline-none transition hover:bg-gray-100/70 disabled:opacity-50 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+					/>
+				</div>
 			</AccessControl>
 		</div>
 	</div>

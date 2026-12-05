@@ -51,7 +51,7 @@ async def queue_chat_analysis(metadata, user, prompt: str, request=None, model=N
         return None
 
     from weai.internal.db import get_async_db
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
 
     async with get_async_db() as db:
         chat = await Chats.get_accessible_chat_by_id(chat_id, user, permission='write', db=db)
@@ -120,7 +120,7 @@ async def _provider_target(request, model):
     """Pin an ordinary configured OpenAI connection, never client-provided credentials."""
     if request is None or not model or model.get('direct') or model.get('pipe'):
         return None
-    from weai.routers.openai import get_openai_connection
+    from weai.providers.openai_connections import get_openai_connection
 
     model_id = (model.get('info') or {}).get('base_model_id') or model.get('id')
     provider = (getattr(request.app.state, 'OPENAI_MODELS', None) or {}).get(model_id) or {}
@@ -231,7 +231,7 @@ def _result_text(profile, notes, gaps, prompt):
 
 async def verify_analysis_scope(db, task, *, publication=False):
     """Check current user, chat, attachment, and revision before reading or publishing."""
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
     from weai.internal.db import lock_document_authorization
     from weai.models.users import User
 
@@ -257,7 +257,7 @@ async def verify_analysis_scope(db, task, *, publication=False):
 
 
 async def _publish(db, task, analysis, *, expose_result=True):
-    from weai.models.chats import Chats
+    from weai.models.chats.repository import Chats
 
     async with Chats.edit_message_output(task.chat_id, analysis.message_id, db=db) as message:
         if message is None or ((message.get('meta') or {}).get('document_analysis') or {}).get('task_id') != task.id:

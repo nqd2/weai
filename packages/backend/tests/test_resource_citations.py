@@ -107,7 +107,7 @@ async def test_knowledge_file_reader_emits_provenance_used_by_citations(monkeypa
     from weai.models.files import Files
     from weai.models.groups import Groups
     from weai.models.knowledge import Knowledges
-    from weai.tools import builtin
+    from weai.tools.file_view_tools import view_knowledge_file
 
     content = 'first page\nsecond section'
     file = SimpleNamespace(
@@ -134,7 +134,7 @@ async def test_knowledge_file_reader_emits_provenance_used_by_citations(monkeypa
     monkeypatch.setattr(Knowledges, 'get_knowledges_by_file_id', get_knowledges)
 
     result = JSONCodec.loads(
-        await builtin.view_knowledge_file(
+        await view_knowledge_file(
             'knowledge-file-1',
             offset=6,
             max_chars=7,
@@ -154,7 +154,7 @@ async def test_knowledge_file_reader_emits_provenance_used_by_citations(monkeypa
 @pytest.mark.asyncio
 async def test_line_number_rendering_does_not_change_the_underlying_evidence_span(monkeypatch):
     from weai.models.files import Files
-    from weai.tools import builtin
+    from weai.tools.file_view_tools import view_file
 
     content = 'first line\nsecond line\nthird line'
     file = SimpleNamespace(
@@ -172,7 +172,7 @@ async def test_line_number_rendering_does_not_change_the_underlying_evidence_spa
     monkeypatch.setattr(Files, 'get_file_by_id', get_file)
     monkeypatch.setattr(Files, 'get_file_by_id_without_content', get_file)
     result = JSONCodec.loads(
-        await builtin.view_file(
+        await view_file(
             'file-1',
             offset=11,
             max_chars=11,

@@ -394,7 +394,8 @@ async def dispatch_pending_outbox(
     limit: int = 100,
 ) -> int:
     """Publish committed revision events at least once with a stable event ID."""
-    from weai.events import EVENTS, build_event, publish_event
+    from weai.events.catalog import EVENTS
+    from weai.events.bus import build_event, publish_event
 
     current_time = now()
     async with db.begin():

@@ -1,5 +1,5 @@
 import { get, readonly, writable } from 'svelte/store';
-import { getChatList, getPinnedChatList } from '$lib/apis/chats';
+import { getChatList, getPinnedChatList } from '$lib/apis/chats/queries';
 
 type ChatListItem = {
 	id: string;

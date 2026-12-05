@@ -4,12 +4,13 @@ import logging
 
 import black
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from weai.config import DATA_DIR, ENABLE_ADMIN_EXPORT
+from weai.env import DATA_DIR
+from weai.config.webui_chat import ENABLE_ADMIN_EXPORT
 from weai.constants import ERROR_MESSAGES
 from weai.models.config import Config
 from weai.utils.auth import get_admin_user, get_verified_user
 from weai.utils.code_interpreter import execute_code_jupyter
-from weai.utils.misc import get_gravatar_url
+from weai.utils.text_utils import get_gravatar_url
 from pydantic import BaseModel
 from starlette.responses import FileResponse
 

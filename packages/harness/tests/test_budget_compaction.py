@@ -16,7 +16,7 @@ from harness.plugins.budget_compaction import (
     RequestBudgetExceeded,
 )
 from harness.plugins.models import ModelProviderError, OpenAIModelConfig, OpenAIModelService
-from harness.plugins.storage_sqlite import SqliteStoragePlugin
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
 from harness.seams.model import MODEL_SERVICE, ModelRequest
 from harness.seams.storage import STORAGE_SERVICE
 from harness.seams.types import ChatMessage, ConversationEngineBinding, RunBinding, ToolCallBlock, ToolResultBlock

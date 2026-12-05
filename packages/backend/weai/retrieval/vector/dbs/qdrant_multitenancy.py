@@ -7,16 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import grpc
-from weai.config import (
-    QDRANT_API_KEY,
-    QDRANT_COLLECTION_PREFIX,
-    QDRANT_GRPC_PORT,
-    QDRANT_HNSW_M,
-    QDRANT_ON_DISK,
-    QDRANT_PREFER_GRPC,
-    QDRANT_TIMEOUT,
-    QDRANT_URI,
-)
+from weai.config.vector_dbs import QDRANT_API_KEY, QDRANT_COLLECTION_PREFIX, QDRANT_GRPC_PORT, QDRANT_HNSW_M, QDRANT_ON_DISK, QDRANT_PREFER_GRPC, QDRANT_TIMEOUT, QDRANT_URI
 from weai.retrieval.vector.main import (
     GetResult,
     SearchResult,

@@ -54,14 +54,7 @@ class OpenGaussDialect(PGDialect_psycopg2):
 # Register dialect
 registry.register('opengauss', __name__, 'OpenGaussDialect')
 
-from weai.config import (
-    OPENGAUSS_DB_URL,
-    OPENGAUSS_INITIALIZE_MAX_VECTOR_LENGTH,
-    OPENGAUSS_POOL_MAX_OVERFLOW,
-    OPENGAUSS_POOL_RECYCLE,
-    OPENGAUSS_POOL_SIZE,
-    OPENGAUSS_POOL_TIMEOUT,
-)
+from weai.config.vector_dbs import OPENGAUSS_DB_URL, OPENGAUSS_INITIALIZE_MAX_VECTOR_LENGTH, OPENGAUSS_POOL_MAX_OVERFLOW, OPENGAUSS_POOL_RECYCLE, OPENGAUSS_POOL_SIZE, OPENGAUSS_POOL_TIMEOUT
 from weai.retrieval.vector.main import (
     GetResult,
     SearchResult,

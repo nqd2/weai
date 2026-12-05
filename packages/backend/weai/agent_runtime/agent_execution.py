@@ -8,6 +8,7 @@ _TOOL_ACTIONS = {
     'list_editable_documents': 'discover',
     'list_workspace_files': 'discover',
     'display_file': 'display',
+    'render_a2ui': 'other',
     'view_file': 'read',
     'read_editable_document': 'read',
     'read_workspace_file': 'read',

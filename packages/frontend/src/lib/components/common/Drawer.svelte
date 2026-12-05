@@ -99,11 +99,7 @@
 		onClose();
 		release();
 		window.removeEventListener('keydown', handleKeyDown);
-
-		if (document.body.contains(modalElement)) {
-			document.body.removeChild(modalElement);
-			document.body.style.overflow = 'unset';
-		}
+		document.body.style.overflow = 'unset';
 	}
 
 	onDestroy(() => {
@@ -132,7 +128,8 @@
 		class="modal fixed right-0 bottom-0 left-0 {zIndexClass} flex h-screen max-h-[100dvh] w-full justify-center overflow-hidden overscroll-contain {swipeSide
 			? ''
 			: 'bg-black/60'}"
-		in:fly={{ y: swipeSide ? 0 : 100, duration: swipeSide ? 0 : 100 }}
+		in:fade={{ duration: swipeSide ? 0 : 160 }}
+		out:fade={{ duration: swipeSide ? 0 : 130 }}
 		on:mousedown={requestClose}
 	>
 		{#if swipeSide}
@@ -143,6 +140,8 @@
 				? 'relative'
 				: ''} mt-auto w-full bg-gray-50 dark:bg-gray-900 dark:text-gray-100 {className} scrollbar-hidden max-h-[100dvh] overflow-y-auto"
 			style={panelStyle}
+			in:fly={{ y: swipeSide ? 0 : 48, duration: swipeSide ? 0 : 200 }}
+			out:fly={{ y: swipeSide ? 0 : 48, duration: swipeSide ? 0 : 150 }}
 			on:mousedown={(e) => {
 				e.stopPropagation();
 			}}

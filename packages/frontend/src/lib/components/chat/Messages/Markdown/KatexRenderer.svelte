@@ -17,7 +17,7 @@
 
 <script lang="ts">
 	import { onMount, getContext } from 'svelte';
-	import { copyToClipboard } from '$lib/utils';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { toast } from 'svelte-sonner';
 
 	const i18n = getContext('i18n');

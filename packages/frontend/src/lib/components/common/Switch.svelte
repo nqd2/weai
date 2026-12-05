@@ -5,23 +5,42 @@
 	import { settings } from '$lib/stores';
 
 	import Tooltip from './Tooltip.svelte';
-	export let state = true;
-	export let disabled = false;
-	export let id = '';
-	export let ariaLabelledbyId = '';
-	export let ariaLabel = '';
-	export let tooltip = false;
-	export let inherited = false;
+	interface Props {
+		onChange?: ((event: CustomEvent<any>) => void) | undefined;
+		state?: boolean;
+		disabled?: boolean;
+		id?: string;
+		ariaLabelledbyId?: string;
+		ariaLabel?: string;
+		tooltip?: boolean;
+		inherited?: boolean;
+	}
+
+	let {
+		onChange = undefined,
+		state = $bindable(),
+		disabled = false,
+		id = '',
+		ariaLabelledbyId = '',
+		ariaLabel = '',
+		tooltip = false,
+		inherited = false
+	}: Props = $props();
+	let checked = $derived(state ?? true);
 
 	const i18n: any = getContext('i18n');
 	const dispatch = createEventDispatcher();
+	const notifyChange = (detail?: any) => {
+		if (onChange) onChange(new CustomEvent('change', { detail }));
+		else dispatch('change', detail);
+	};
 </script>
 
 <Tooltip
 	content={typeof tooltip === 'string'
 		? tooltip
 		: typeof tooltip === 'boolean' && tooltip
-			? state
+			? checked
 				? $i18n.t('Enabled')
 				: $i18n.t('Disabled')
 			: ''}
@@ -33,7 +52,7 @@
 		{/if}
 
 		<Switch.Root
-			bind:checked={state}
+			{checked}
 			{disabled}
 			id={id || (ariaLabelledbyId ? `${ariaLabelledbyId}-control` : '')}
 			aria-labelledby={ariaLabelledbyId || undefined}
@@ -41,10 +60,11 @@
 			class="focus-ring relative h-4 min-h-4 w-7 shrink-0 cursor-pointer rounded-full mx-[0.0625rem] transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 {($settings?.highContrastMode ??
 			false)
 				? 'focus:outline focus:outline-2 focus:outline-gray-800! focus:dark:outline-gray-200!'
-				: ''} {state ? 'bg-gray-900 dark:bg-white' : 'bg-gray-300 dark:bg-gray-700'}"
-			onCheckedChange={async () => {
+				: ''} {checked ? 'bg-gray-900 dark:bg-white' : 'bg-gray-300 dark:bg-gray-700'}"
+			onCheckedChange={async (value) => {
+				state = value;
 				await tick();
-				dispatch('change', state);
+				notifyChange(value);
 			}}
 		>
 			<Switch.Thumb

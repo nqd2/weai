@@ -21,7 +21,7 @@ FIXTURES = Path(__file__).parent / 'fixtures' / 'v2'
 @pytest_asyncio.fixture(params=['xlsx-f05-synthetic.xlsx', 'xlsx-f05-exact-57765.xlsx'], ids=['large', 'exact-57765'])
 async def indexed_workbook(monkeypatch, request):
     from weai.documents import resource_service
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import document_read
 
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
     async with engine.begin() as connection:
@@ -46,20 +46,20 @@ async def indexed_workbook(monkeypatch, request):
         async with sessions() as db:
             yield db
 
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
-    monkeypatch.setattr(tools, '_scoped_document', AsyncMock(return_value=document))
-    monkeypatch.setattr(tools, 'ObjectStore', lambda: object())
+    monkeypatch.setattr(document_read, 'get_async_db', open_db)
+    monkeypatch.setattr(document_read, '_scoped_document', AsyncMock(return_value=document))
+    monkeypatch.setattr(document_read, 'ObjectStore', lambda: object())
     monkeypatch.setattr(resource_service, 'ensure_revision_index', AsyncMock(return_value=(1, None, None)))
     try:
-        yield tools, document, content
+        yield document_read, document, content
     finally:
         await engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_excel_v1_6000_character_page_exceeds_5952_serialized_budget(indexed_workbook):
-    tools, document, _ = indexed_workbook
-    result = await tools.read_editable_document(document.id, limit=6000, __user__={'id': 'owner'})
+    document_read, document, _ = indexed_workbook
+    result = await document_read.read_editable_document(document.id, limit=6000, __user__={'id': 'owner'})
     content, supplied = prepare_resource_tool_result(
         {'resource_aware_files': True, 'resource_file_context_char_budget': 5952},
         'read_editable_document', result,
@@ -74,7 +74,7 @@ async def test_excel_v1_6000_character_page_exceeds_5952_serialized_budget(index
 
 @pytest.mark.asyncio
 async def test_excel_v1_4000_character_pages_reconstruct_rendered_fixture(indexed_workbook):
-    tools, document, content = indexed_workbook
+    document_read, document, content = indexed_workbook
     expected = extract_structured_text(content, document.filename)
     state = initialize_task_state('Summarize the entire document')
     state.update(requires_complete_coverage=True, resource_scope_ids=[document.id],
@@ -84,7 +84,7 @@ async def test_excel_v1_4000_character_pages_reconstruct_rendered_fixture(indexe
     offset = 0
     pages = []
     while True:
-        result = await tools.read_editable_document(document.id, offset=offset, limit=4000, __user__={'id': 'owner'})
+        result = await document_read.read_editable_document(document.id, offset=offset, limit=4000, __user__={'id': 'owner'})
         serialized, supplied = prepare_resource_tool_result(
             metadata, 'read_editable_document', result,
         )
@@ -112,8 +112,8 @@ async def test_excel_v1_4000_character_pages_reconstruct_rendered_fixture(indexe
 async def test_excel_v1_citation_matches_the_page_supplied_to_model(indexed_workbook):
     from weai.utils.chat_runtime.citations import get_citation_source_from_tool_result
 
-    tools, document, _ = indexed_workbook
-    result = await tools.read_editable_document(document.id, offset=4100, limit=4000, __user__={'id': 'owner'})
+    document_read, document, _ = indexed_workbook
+    result = await document_read.read_editable_document(document.id, offset=4100, limit=4000, __user__={'id': 'owner'})
     serialized, supplied = prepare_resource_tool_result(
         {'resource_aware_files': True, 'resource_file_context_char_budget': 5952},
         'read_editable_document', result,

@@ -32,6 +32,9 @@ from pathlib import Path
 
 import defusedxml.minidom
 
+# Direct CLI execution also needs the bundled Office package on its import path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_office_common"))
+
 from office.helpers import XML_SPACE, rendered_text, rezip, safe_extract
 
 WORDML_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"

@@ -1,12 +1,50 @@
 """Build request-scoped context shared by chat response handlers."""
 
+from __future__ import annotations
+
 import copy
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from weai.models.chats.repository import Chats
+from weai.socket.emitter import get_event_call, get_event_emitter
 from weai.utils.chat_id import is_saved_chat_id
 from weai.utils.chat_runtime.resource_execution import ResourceAnswerGate
+
+
+def _response_context_adapters() -> ResponseContextAdapters:
+    return ResponseContextAdapters(
+        get_event_emitter=get_event_emitter,
+        get_event_call=get_event_call,
+        get_saved_message=Chats.get_message_by_id_and_message_id,
+        is_saved_chat_id=is_saved_chat_id,
+    )
+
+
+async def get_event_emitter_and_caller(metadata: dict) -> tuple[Any, Any]:
+    return await resolve_response_event_handlers(metadata, _response_context_adapters())
+
+
+async def build_chat_response_context(
+    request: Any,
+    form_data: dict,
+    user: Any,
+    model: dict,
+    metadata: dict,
+    tasks: Any,
+    events: list,
+) -> dict:
+    return await build_response_context(
+        request,
+        form_data,
+        user,
+        model,
+        metadata,
+        tasks,
+        events,
+        _response_context_adapters(),
+    )
 
 
 @dataclass(frozen=True)

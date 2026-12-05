@@ -5,18 +5,32 @@
 
 	import RecursiveFolder from './RecursiveFolder.svelte';
 
-	export let folderRegistry = {};
+	interface Props {
+		onUpdate?: ((event: CustomEvent<any>) => void) | undefined;
+		onImport?: ((event: CustomEvent<any>) => void) | undefined;
+		onChange?: ((event: CustomEvent<any>) => void) | undefined;
+		folderRegistry?: any;
+		folders?: any;
+		shiftKey?: boolean;
+		onDelete?: (folderId?: string) => void;
+		onFolderUnreadCounts?: (counts?: Record<string, number>) => void;
+	}
 
-	export let folders = {};
-	export let shiftKey = false;
+	let {
+		onUpdate = undefined,
+		onImport = undefined,
+		onChange = undefined,
+		folderRegistry = $bindable({}),
+		folders = {},
+		shiftKey = false,
+		onDelete = () => {},
+		onFolderUnreadCounts = () => {}
+	}: Props = $props();
 
-	export let onDelete = () => {};
-	export let onFolderUnreadCounts = () => {};
+	let ownedList = $state([]);
+	let sharedList = $state([]);
 
-	let ownedList = [];
-	let sharedList = [];
-
-	$: {
+	$effect(() => {
 		const rootKeys = Object.keys(folders)
 			.filter((key) => {
 				const f = folders[key];
@@ -35,12 +49,24 @@
 			);
 		ownedList = rootKeys.filter((key) => !folders[key].shared);
 		sharedList = rootKeys.filter((key) => folders[key].shared);
-	}
+	});
 
-	const onItemMove = (e) => {
+	const onItemMove = (e?) => {
 		if (e.originFolderId) {
 			folderRegistry[e.originFolderId]?.setFolderItems();
 		}
+	};
+	const notifyUpdate = (detail?: any) => {
+		if (onUpdate) onUpdate(new CustomEvent('update', { detail }));
+		else dispatch('update', detail);
+	};
+	const notifyImport = (detail?: any) => {
+		if (onImport) onImport(new CustomEvent('import', { detail }));
+		else dispatch('import', detail);
+	};
+	const notifyChange = (detail?: any) => {
+		if (onChange) onChange(new CustomEvent('change', { detail }));
+		else dispatch('change', detail);
 	};
 </script>
 
@@ -56,14 +82,14 @@
 				{onDelete}
 				{onItemMove}
 				{onFolderUnreadCounts}
-				on:import={(e) => {
-					dispatch('import', e.detail);
+				onImport={(e) => {
+					notifyImport(e.detail);
 				}}
-				on:update={(e) => {
-					dispatch('update', e.detail);
+				onUpdate={(e) => {
+					notifyUpdate(e.detail);
 				}}
-				on:change={(e) => {
-					dispatch('change', e.detail);
+				onChange={(e) => {
+					notifyChange(e.detail);
 				}}
 			/>
 		{/each}
@@ -85,14 +111,14 @@
 				{onDelete}
 				{onItemMove}
 				{onFolderUnreadCounts}
-				on:import={(e) => {
-					dispatch('import', e.detail);
+				onImport={(e) => {
+					notifyImport(e.detail);
 				}}
-				on:update={(e) => {
-					dispatch('update', e.detail);
+				onUpdate={(e) => {
+					notifyUpdate(e.detail);
 				}}
-				on:change={(e) => {
-					dispatch('change', e.detail);
+				onChange={(e) => {
+					notifyChange(e.detail);
 				}}
 			/>
 		{/each}

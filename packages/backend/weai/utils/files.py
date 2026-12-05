@@ -19,9 +19,9 @@ from weai.env import (
     AIOHTTP_CLIENT_SESSION_SSL,
     ENABLE_IMAGE_CONTENT_TYPE_EXTENSION_FALLBACK,
 )
-from weai.models.chats import Chats
+from weai.models.chats.repository import Chats
 from weai.models.files import Files
-from weai.retrieval.web.utils import get_ssrf_safe_session, validate_url
+from weai.utils.ssrf_http import get_ssrf_safe_session, validate_url
 from weai.routers.files import upload_file_handler
 from weai.utils.access_control.files import has_access_to_file
 from weai.routers.images import (

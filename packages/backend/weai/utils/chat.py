@@ -11,14 +11,11 @@ from aiocache import cached
 from fastapi import HTTPException, Request, status
 from weai.env import BYPASS_MODEL_ACCESS_CONTROL, GLOBAL_LOG_LEVEL, REDIS_KEY_PREFIX
 from weai.models.users import UserModel
-from weai.routers.openai import (
+from weai.routers.openai.completions import (
     generate_chat_completion as generate_openai_chat_completion,
 )
-from weai.socket.main import (
-    EVENT_QUEUES,
-    get_event_call,
-    get_event_emitter,
-)
+import weai.socket.server as _socket_server
+from weai.socket.emitter import get_event_call, get_event_emitter
 from weai.utils.chat_id import get_temporary_chat_session_id
 from weai.utils.json_codec import JSONCodec
 from weai.utils.models import check_model_access, get_all_models
@@ -114,7 +111,7 @@ async def generate_direct_chat_completion(
 
     if form_data.get('stream'):
         queue = asyncio.Queue()
-        EVENT_QUEUES[channel] = queue
+        _socket_server.EVENT_QUEUES[channel] = queue
 
         # Start processing chat completion in background
         try:
@@ -134,7 +131,7 @@ async def generate_direct_chat_completion(
 
             status = res.get('status', False)
         except BaseException:
-            EVENT_QUEUES.pop(channel, None)
+            _socket_server.EVENT_QUEUES.pop(channel, None)
             raise
 
         if status:
@@ -157,16 +154,16 @@ async def generate_direct_chat_completion(
                     log.debug('Error in event generator: %s', e)
                     pass
                 finally:
-                    EVENT_QUEUES.pop(channel, None)
+                    _socket_server.EVENT_QUEUES.pop(channel, None)
 
             # Define a background task to run the event generator
             async def background():
-                EVENT_QUEUES.pop(channel, None)
+                _socket_server.EVENT_QUEUES.pop(channel, None)
 
             # Return the streaming response
             return StreamingResponse(event_generator(), media_type='text/event-stream', background=background)
         else:
-            EVENT_QUEUES.pop(channel, None)
+            _socket_server.EVENT_QUEUES.pop(channel, None)
             raise Exception(str(res))
     else:
         res = await event_caller(

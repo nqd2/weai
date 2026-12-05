@@ -211,7 +211,7 @@ async def test_chat_document_access_is_scoped_and_revocable():
 
 @pytest.mark.asyncio
 async def test_agent_list_adopts_chat_attachment_once_and_returns_it(monkeypatch, tmp_path):
-    from weai.agent_runtime import tools
+    from weai.agent_runtime.tools import document_read
     from weai.models.files import Files
     from weai.storage.provider import Storage
 
@@ -245,17 +245,17 @@ async def test_agent_list_adopts_chat_attachment_once_and_returns_it(monkeypatch
 
     monkeypatch.setattr(Files, 'get_file_by_id_and_user_id', lookup)
     monkeypatch.setattr(Storage, 'get_file', lambda path: str(source))
-    monkeypatch.setattr(tools, 'ObjectStore', lambda: store)
-    monkeypatch.setattr(tools, 'get_async_db', open_db)
+    monkeypatch.setattr(document_read, 'ObjectStore', lambda: store)
+    monkeypatch.setattr(document_read, 'get_async_db', open_db)
 
     attached = [{'id': 'upload-1', 'type': 'file', 'name': 'report.docx'}]
-    listed = await tools.list_editable_documents(
+    listed = await document_read.list_editable_documents(
         __user__={'id': 'alice', 'role': 'user'}, __files__=attached, __chat_id__='chat-1'
     )
-    listed_again = await tools.list_editable_documents(
+    listed_again = await document_read.list_editable_documents(
         __user__={'id': 'alice', 'role': 'user'}, __files__=attached, __chat_id__='chat-1'
     )
-    excluded_by_scope = await tools.list_editable_documents(
+    excluded_by_scope = await document_read.list_editable_documents(
         __user__={'id': 'alice', 'role': 'user'}, __files__=attached, __chat_id__='chat-1',
         __resource_scope_ids__=['another-upload'],
     )

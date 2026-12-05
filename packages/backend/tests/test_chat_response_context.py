@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from weai.utils import middleware
+from weai.utils.chat_runtime import response_context
 
 
 @pytest.mark.asyncio
@@ -19,11 +19,11 @@ async def test_saved_chat_response_context_restores_deepcopied_assistant_message
     get_event_emitter = AsyncMock(return_value=event_emitter)
     get_event_call = AsyncMock(return_value=event_caller)
     get_message = AsyncMock(return_value=assistant_message)
-    monkeypatch.setattr(middleware, 'get_event_emitter', get_event_emitter)
-    monkeypatch.setattr(middleware, 'get_event_call', get_event_call)
-    monkeypatch.setattr(middleware.Chats, 'get_message_by_id_and_message_id', get_message)
+    monkeypatch.setattr(response_context, 'get_event_emitter', get_event_emitter)
+    monkeypatch.setattr(response_context, 'get_event_call', get_event_call)
+    monkeypatch.setattr(response_context.Chats, 'get_message_by_id_and_message_id', get_message)
 
-    ctx = await middleware.build_chat_response_context(
+    ctx = await response_context.build_chat_response_context(
         request=object(),
         form_data={'messages': [{'role': 'user', 'content': 'Continue'}]},
         user=object(),
@@ -60,11 +60,11 @@ async def test_temporary_chat_response_context_uses_last_assistant_request_messa
     get_event_emitter = AsyncMock(return_value=event_emitter)
     get_event_call = AsyncMock()
     get_message = AsyncMock()
-    monkeypatch.setattr(middleware, 'get_event_emitter', get_event_emitter)
-    monkeypatch.setattr(middleware, 'get_event_call', get_event_call)
-    monkeypatch.setattr(middleware.Chats, 'get_message_by_id_and_message_id', get_message)
+    monkeypatch.setattr(response_context, 'get_event_emitter', get_event_emitter)
+    monkeypatch.setattr(response_context, 'get_event_call', get_event_call)
+    monkeypatch.setattr(response_context.Chats, 'get_message_by_id_and_message_id', get_message)
 
-    ctx = await middleware.build_chat_response_context(
+    ctx = await response_context.build_chat_response_context(
         request=object(),
         form_data=form_data,
         user=object(),
@@ -85,10 +85,10 @@ async def test_temporary_chat_response_context_uses_last_assistant_request_messa
 async def test_event_handlers_require_chat_and_message_ids(monkeypatch):
     get_event_emitter = AsyncMock()
     get_event_call = AsyncMock()
-    monkeypatch.setattr(middleware, 'get_event_emitter', get_event_emitter)
-    monkeypatch.setattr(middleware, 'get_event_call', get_event_call)
+    monkeypatch.setattr(response_context, 'get_event_emitter', get_event_emitter)
+    monkeypatch.setattr(response_context, 'get_event_call', get_event_call)
 
-    emitter, caller = await middleware.get_event_emitter_and_caller({'session_id': 'socket-1'})
+    emitter, caller = await response_context.get_event_emitter_and_caller({'session_id': 'socket-1'})
 
     assert emitter is None
     assert caller is None

@@ -5,13 +5,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from uuid import uuid4
 
-from weai.config import DEFAULT_TOOLS_FUNCTION_CALLING_PROMPT_TEMPLATE
+from weai.config.prompts import DEFAULT_TOOLS_FUNCTION_CALLING_PROMPT_TEMPLATE
 from weai.constants import TASKS
 from weai.models.config import Config
 from weai.utils.chat import generate_chat_completion
 from weai.utils.chat_runtime.tool_results import process_tool_result
 from weai.utils.json_codec import JSONCodec
-from weai.utils.misc import get_content_from_message, get_last_user_message
+from weai.utils.message_tree import get_content_from_message, get_last_user_message
 from weai.utils.task import get_task_model_id, tools_function_calling_generation_template
 
 log = logging.getLogger(__name__)

@@ -12,7 +12,8 @@
 	import { config, mobile, models, settings, user, visibleControls } from '$lib/stores';
 	import type { SettingsModalRequest } from '$lib/stores';
 	import { getUserSettings, updateUserSettings } from '$lib/apis/users';
-	import { getBackendConfig, getModels as _getModels } from '$lib/apis';
+	import { getBackendConfig } from '$lib/apis/system';
+	import { getModels as _getModels } from '$lib/apis/models';
 
 	import Modal from '../common/Modal.svelte';
 	import Account from './Settings/Account.svelte';
@@ -93,7 +94,6 @@
 	};
 
 	$: if (show !== lastShow) {
-		lastShow = show;
 		search = '';
 		showSearch = false;
 		if (show && typeof show === 'object') {
@@ -110,25 +110,29 @@
 			modalShow = true;
 			loadPersonalUiSettings();
 		} else {
+			lastShow = show;
 			modalShow = show;
 			if (show) {
 				loadPersonalUiSettings();
-			}
-			if (!show) {
+			} else {
 				selectedTab = 'general';
 				tabState = null;
 			}
 		}
 	}
 
-	$: if (!modalShow && show !== false) {
-		show = false;
-		search = '';
-		showSearch = false;
-		lastShow = false;
-		selectedTab = 'general';
-		tabState = null;
-	}
+	const handleModalClose = (_open: boolean) => {
+		if (!_open && show !== false) {
+			show = false;
+			search = '';
+			showSearch = false;
+			lastShow = false;
+			selectedTab = 'general';
+			tabState = null;
+		}
+	};
+
+	$: handleModalClose(modalShow);
 
 	const isAdminTab = (tabId: string) => tabId.startsWith('admin:');
 	const adminTabSegment = (tabId: string) => tabId.replace('admin:', '');
@@ -559,7 +563,7 @@
 		</div>
 
 		<div
-			class="tabs scrollbar-none max-h-32 md:max-h-none flex min-w-0 flex-1 min-h-0 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto md:flex-col p-1 pl-0 md:pl-1 gap-px"
+			class="tabs scrollbar-none max-h-32 md:max-h-none flex min-w-0 flex-1 min-h-0 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto md:flex-col py-1 pl-1 pr-4 md:p-1 gap-px [mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] md:[mask-image:none]"
 		>
 			<span
 				class="hidden md:block text-[0.625rem] text-gray-600 dark:text-gray-500 px-2 mt-1.5 mb-0.5"

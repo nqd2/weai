@@ -4,7 +4,7 @@
 	import { v4 as uuidv4 } from 'uuid';
 	// @ts-expect-error The existing SortableJS dependency does not ship declarations.
 	import Sortable from 'sortablejs';
-	import type { ModelControl } from '$lib/apis';
+	import type { ModelControl } from '$lib/apis/models';
 	import CustomParams from '$lib/components/chat/Settings/Advanced/CustomParams.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import NativeSelect from '$lib/components/common/NativeSelect.svelte';

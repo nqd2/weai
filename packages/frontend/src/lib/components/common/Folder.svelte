@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { NamedSlotComponent } from '$lib/components/common/namedSlotComponent';
 	import { getContext, createEventDispatcher, onMount, onDestroy } from 'svelte';
 
 	const i18n = getContext('i18n');
@@ -6,29 +7,50 @@
 
 	import ChevronDown from '../icons/ChevronDown.svelte';
 	import ChevronRight from '../icons/ChevronRight.svelte';
-	import Collapsible from './Collapsible.svelte';
+	import CollapsibleWithSlots from './Collapsible.svelte';
+	const Collapsible = CollapsibleWithSlots as unknown as NamedSlotComponent<
+		typeof CollapsibleWithSlots,
+		'content'
+	>;
 	import Tooltip from './Tooltip.svelte';
 	import Plus from '../icons/Plus.svelte';
 
-	export let open = true;
+	interface Props {
+		onImport?: ((event: CustomEvent<any>) => void) | undefined;
+		onItemDrop?: ((event: CustomEvent<any>) => void) | undefined;
+		open?: boolean;
+		id?: string;
+		name?: string;
+		collapsible?: boolean;
+		className?: string;
+		buttonClassName?: string;
+		chevron?: boolean;
+		onAddLabel?: string;
+		onAdd?: null | Function;
+		dragAndDrop?: boolean;
+		children?: import('svelte').Snippet;
+	}
 
-	export let id = '';
-	export let name = '';
-	export let collapsible = true;
+	let {
+		onImport = undefined,
+		onItemDrop = undefined,
+		open = $bindable(true),
+		id = '',
+		name = '',
+		collapsible = true,
+		className = '',
+		buttonClassName = 'text-gray-600 dark:text-gray-400',
+		chevron = true,
+		onAddLabel = '',
+		onAdd = null,
+		dragAndDrop = true,
+		children
+	}: Props = $props();
 
-	export let className = '';
-	export let buttonClassName = 'text-gray-600 dark:text-gray-400';
+	let folderElement = $state<HTMLDivElement>();
+	let loaded = $state(false);
 
-	export let chevron = true;
-	export let onAddLabel: string = '';
-	export let onAdd: null | Function = null;
-
-	export let dragAndDrop = true;
-
-	let folderElement;
-	let loaded = false;
-
-	let draggedOver = false;
+	let draggedOver = $state(false);
 
 	const onDragOver = (e) => {
 		e.preventDefault();
@@ -36,11 +58,11 @@
 		draggedOver = true;
 	};
 
-	const onDrop = (e) => {
+	const onDrop = (e: DragEvent) => {
 		e.preventDefault();
 		e.stopPropagation();
 
-		if (folderElement.contains(e.target)) {
+		if (folderElement.contains(e.target as Node)) {
 			console.log('Dropped on the Button');
 
 			if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
@@ -56,10 +78,10 @@
 							const reader = new FileReader();
 							reader.onload = async function (event) {
 								try {
-									const fileContent = JSON.parse(event.target.result);
+									const fileContent = JSON.parse(String(event.target.result));
 									console.log('Parsed JSON Content: ', fileContent);
 									open = true;
-									dispatch('import', fileContent);
+									notifyImport(fileContent);
 								} catch (error) {
 									console.error('Error parsing JSON file:', error);
 								}
@@ -77,7 +99,7 @@
 							if (dataTransfer) {
 								const data = JSON.parse(dataTransfer);
 								console.log(data);
-								dispatch('drop', data);
+								notifyItemDrop(data);
 							} else {
 								console.log('Dropped text data is empty or not text/plain.');
 							}
@@ -131,6 +153,14 @@
 		folderElement.removeEventListener('drop', onDrop);
 		folderElement.removeEventListener('dragleave', onDragLeave);
 	});
+	const notifyImport = (detail?: any) => {
+		if (onImport) onImport(new CustomEvent('import', { detail }));
+		else dispatch('import', detail);
+	};
+	const notifyItemDrop = (detail?: any) => {
+		if (onItemDrop) onItemDrop(new CustomEvent('drop', { detail }));
+		else dispatch('drop', detail);
+	};
 </script>
 
 <div bind:this={folderElement} class="relative {className}">
@@ -151,7 +181,7 @@
 					localStorage.setItem(`${id}-folder-state`, `${state}`);
 				}}
 			>
-				<!-- svelte-ignore a11y-no-static-element-interactions -->
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div
 					id="sidebar-folder-button"
 					class=" w-full group rounded-xl relative flex items-center justify-between hover:bg-gray-100 dark:hover:bg-gray-900 transition {buttonClassName}"
@@ -177,10 +207,10 @@
 					{#if onAdd}
 						<button
 							class="absolute z-10 right-2 hover-reveal self-center flex items-center dark:text-gray-300"
-							on:pointerup={(e) => {
+							onpointerup={(e) => {
 								e.stopPropagation();
 							}}
-							on:click={(e) => {
+							onclick={(e) => {
 								e.stopPropagation();
 								onAdd();
 							}}
@@ -188,7 +218,7 @@
 							<Tooltip content={onAddLabel}>
 								<button
 									class="p-0.5 dark:hover:bg-gray-850 rounded-lg touch-auto"
-									on:click={(e) => {}}
+									onclick={(e) => {}}
 								>
 									<Plus className=" size-3" strokeWidth="2.5" />
 								</button>
@@ -197,12 +227,14 @@
 					{/if}
 				</div>
 
-				<div slot="content" class="w-full">
-					<slot></slot>
-				</div>
+				{#snippet content()}
+					<div class="w-full">
+						{@render children?.()}
+					</div>
+				{/snippet}
 			</Collapsible>
 		{:else}
-			<slot></slot>
+			{@render children?.()}
 		{/if}
 	{/if}
 </div>

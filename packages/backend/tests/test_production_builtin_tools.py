@@ -3,15 +3,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from weai.tools import builtin
+from weai.tools import image_tools
 from weai.utils.json_codec import JSONCodec
-from weai.utils import tools
+from weai.utils.tools import builtin_registry
 
 
 @pytest.mark.asyncio
 async def test_retired_builtin_categories_stay_unavailable_with_stale_flags(monkeypatch):
     """Old saved model flags cannot re-enable retired agent capabilities."""
-    monkeypatch.setattr(tools.Config, "get_many", AsyncMock(return_value={
+    monkeypatch.setattr(builtin_registry.Config, "get_many", AsyncMock(return_value={
         "notes.enable": True,
         "channels.enable": True,
         "automations.enable": True,
@@ -23,6 +23,7 @@ async def test_retired_builtin_categories_stay_unavailable_with_stale_flags(monk
     model = {"id": "test-model", "info": {"meta": {"builtinTools": {
         "time": False,
         "user_input": False,
+        "a2ui": False,
         "files": False,
         "knowledge": False,
         "chats": False,
@@ -42,7 +43,7 @@ async def test_retired_builtin_categories_stay_unavailable_with_stale_flags(monk
         "notifications": True,
     }}}}
 
-    available = await tools.get_builtin_tools(
+    available = await builtin_registry.get_builtin_tools(
         request, {"__user__": {"id": "owner", "role": "admin"}}, model=model,
     )
 
@@ -52,7 +53,7 @@ async def test_retired_builtin_categories_stay_unavailable_with_stale_flags(monk
 @pytest.mark.asyncio
 async def test_agent_image_generation_requires_a_resource_aware_office_document(monkeypatch):
     """The agent may only offer image creation while handling an Office document."""
-    monkeypatch.setattr(tools.Config, 'get_many', AsyncMock(return_value={
+    monkeypatch.setattr(builtin_registry.Config, 'get_many', AsyncMock(return_value={
         'image_generation.enable': True,
         'images.edit.enable': True,
     }))
@@ -67,11 +68,11 @@ async def test_agent_image_generation_requires_a_resource_aware_office_document(
         },
     }
 
-    without_document = await tools.get_builtin_tools(request, params, features={'image_generation': True}, model=model)
+    without_document = await builtin_registry.get_builtin_tools(request, params, features={'image_generation': True}, model=model)
     assert 'generate_image' not in without_document
     assert 'edit_image' not in without_document
 
-    with_pdf = await tools.get_builtin_tools(
+    with_pdf = await builtin_registry.get_builtin_tools(
         request,
         {
             **params,
@@ -85,7 +86,7 @@ async def test_agent_image_generation_requires_a_resource_aware_office_document(
     )
     assert 'generate_image' not in with_pdf
 
-    with_office_document = await tools.get_builtin_tools(
+    with_office_document = await builtin_registry.get_builtin_tools(
         request,
         {
             **params,
@@ -106,14 +107,14 @@ async def test_agent_image_generation_requires_a_resource_aware_office_document(
 async def test_generate_image_requires_saved_ask_user_acceptance(monkeypatch):
     """A provider call cannot bypass the durable document-image choice."""
     image_generations = AsyncMock(return_value=[{'id': 'image-1', 'url': '/files/image-1.png'}])
-    monkeypatch.setattr(builtin, 'image_generations', image_generations)
-    monkeypatch.setattr(builtin, 'upload_files_to_terminal', AsyncMock())
-    monkeypatch.setattr(builtin.Chats, 'add_message_files_by_id_and_message_id', AsyncMock(return_value=[]))
-    monkeypatch.setattr(builtin.Chats, 'get_accessible_chat_by_id', AsyncMock(return_value=SimpleNamespace(user_id='owner')))
-    monkeypatch.setattr(builtin.Chats, 'get_message_by_id_and_message_id', AsyncMock(return_value={'output': []}))
+    monkeypatch.setattr(image_tools, 'image_generations', image_generations)
+    monkeypatch.setattr(image_tools, 'upload_files_to_terminal', AsyncMock())
+    monkeypatch.setattr(image_tools.Chats, 'add_message_files_by_id_and_message_id', AsyncMock(return_value=[]))
+    monkeypatch.setattr(image_tools.Chats, 'get_accessible_chat_by_id', AsyncMock(return_value=SimpleNamespace(user_id='owner')))
+    monkeypatch.setattr(image_tools.Chats, 'get_message_by_id_and_message_id', AsyncMock(return_value={'output': []}))
 
     result = JSONCodec.loads(
-        await builtin.generate_image(
+        await image_tools.generate_image(
             'A chart for the report',
             __request__=SimpleNamespace(),
             __user__={

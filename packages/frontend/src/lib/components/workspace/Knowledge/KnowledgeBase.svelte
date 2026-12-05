@@ -1,46 +1,50 @@
 <script lang="ts">
+	import { copyEditorDraft } from '../copyEditorDraft.svelte';
+	import {
+		hasHiddenFolder,
+		buildDirectoryManifest,
+		createMissingDirectories,
+		type DirectoryFileEntry,
+		type DirectoryManifestEntry
+	} from './directorySyncController';
+	import ExternalKnowledgePanel from './KnowledgeBase/ExternalKnowledgePanel.svelte';
 	import { toast } from 'svelte-sonner';
 	import { v4 as uuidv4 } from 'uuid';
-
 	import { onMount, getContext, onDestroy } from 'svelte';
 	import KnowledgeEditor from './KnowledgeEditor.svelte';
 	import KnowledgeBrowser from './KnowledgeBase/Browser.svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
-
 	const i18n = getContext<Writable<i18nType>>('i18n');
-
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { config, user, settings } from '$lib/stores';
-
 	import { uploadFile } from '$lib/apis/files';
 	import {
 		addFileToKnowledgeById,
 		validateKnowledgeUpload,
+		createKnowledgeDirectory,
+		syncKnowledgeDiff,
+		syncKnowledgeCleanup
+	} from '$lib/apis/knowledge/files';
+	import {
 		getKnowledgeById,
 		resetKnowledgeById,
 		updateKnowledgeById,
-		updateKnowledgeAccessGrants,
-		createKnowledgeDirectory,
-		syncKnowledgeDiff,
-		syncKnowledgeCleanup,
-		testExternalKnowledgeRetrieval
-	} from '$lib/apis/knowledge';
+		updateKnowledgeAccessGrants
+	} from '$lib/apis/knowledge/base';
+	import { testExternalKnowledgeRetrieval } from '$lib/apis/knowledge/externalKnowledge';
 	import { processUrl } from '$lib/apis/retrieval';
-
-	import { blobToFile, copyToClipboard } from '$lib/utils';
-	import { computeFileHash } from '$lib/utils/hash';
+	import { blobToFile } from '$lib/utils/fileExtraction';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
-	import Dropdown from '$lib/components/common/Dropdown.svelte';
+	import DropdownWithSlots from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
 	import Cog6 from '$lib/components/icons/Cog6.svelte';
-
 	import AddTextContentModal from './KnowledgeBase/AddTextContentModal.svelte';
-
 	import SyncConfirmDialog from '../../common/ConfirmDialog.svelte';
 	import ConfirmDialog from '../../common/ConfirmDialog.svelte';
 	import ChevronLeft from '$lib/components/icons/ChevronLeft.svelte';
@@ -48,21 +52,15 @@
 	import AccessControlModal from '../common/AccessControlModal.svelte';
 	import FilesOverlay from '$lib/components/chat/MessageInput/FilesOverlay.svelte';
 	import AttachWebpageModal from '$lib/components/chat/MessageInput/AttachWebpageModal.svelte';
-
-	let showAddWebpageModal = false;
-	let showAddTextContentModal = false;
-
-	let showSyncConfirmModal = false;
-	let pendingSyncFiles: Array<{ path: string; filename: string; file: File }> | null = null;
-	let syncing: string | null = null;
-	let showAccessControlModal = false;
-	let savedAccessGrants = [];
-	let showResetConfirm = false;
-	let showSettings = false;
-
-	type DirectoryFileEntry = { path: string; filename: string; file: File };
-	type DirectoryManifestEntry = DirectoryFileEntry & { checksum: string; size: number };
-
+	let showAddWebpageModal = $state(false);
+	let showAddTextContentModal = $state(false);
+	let showSyncConfirmModal = $state(false);
+	let pendingSyncFiles: Array<{ path: string; filename: string; file: File }> | null = $state(null);
+	let syncing: string | null = $state(null);
+	let showAccessControlModal = $state(false);
+	let savedAccessGrants = $state([]);
+	let showResetConfirm = $state(false);
+	let showSettings = $state(false);
 	type Knowledge = {
 		id: string;
 		user_id: string;
@@ -76,26 +74,20 @@
 		write_access?: boolean;
 		meta?: any;
 	};
-
-	let id = null;
-	let knowledge: Knowledge | null = null;
-	let isExternalKnowledge = false;
-
-	let inputFiles = null;
-	let fileItems: any[] = [];
+	let id = $state(null);
+	let knowledge: Knowledge | null = $state(null);
+	let inputFiles = $state(null);
+	let fileItems: any[] = $state([]);
 	let currentDirectoryId: string | null = null;
 	let breadcrumbs: any[] = [];
-
-	let externalTestQuery = '';
+	let externalTestQuery = $state('');
 	let externalTestResult: {
 		documents?: string[];
 		metadatas?: Record<string, any>[];
 		distances?: number[];
-	} | null = null;
-
-	$: isExternalKnowledge = knowledge?.meta?.source === 'external';
-
-	let browser: KnowledgeBrowser;
+	} | null = $state(null);
+	let isExternalKnowledge = $derived(knowledge?.meta?.source === 'external');
+	let browser: KnowledgeBrowser = $state.raw();
 	const init = async () => {
 		await browser?.refresh();
 	};
@@ -107,10 +99,8 @@
 		else if (type === 'text') showAddTextContentModal = true;
 		else document.getElementById('files-input')?.click();
 	};
-
 	const externalTestHandler = async () => {
 		if (!isExternalKnowledge || !externalTestQuery.trim()) return;
-
 		const external = knowledge?.meta?.external ?? {};
 		const res = await testExternalKnowledgeRetrieval(localStorage.token, external.connection_id, {
 			query: externalTestQuery,
@@ -120,20 +110,16 @@
 			toast.error(`${e}`);
 			return null;
 		});
-
 		if (res) {
 			externalTestResult = res;
 		}
 	};
-
 	const createFileFromText = (name, content) => {
 		const blob = new Blob([content], { type: 'text/plain' });
 		const file = blobToFile(blob, `${name}.txt`);
-
 		console.log(file);
 		return file;
 	};
-
 	const validateUpload = async (
 		count: number,
 		removedFileIds: string[] = [],
@@ -157,19 +143,16 @@
 			return false;
 		}
 	};
-
 	const uploadWeb = async (urls) => {
 		const targetDirectoryId = currentDirectoryId;
 		if (!knowledge) {
 			toast.error($i18n.t('Knowledge base not found.'));
 			return;
 		}
-
 		if (!Array.isArray(urls)) {
 			urls = [urls];
 		}
 		if (!(await validateUpload(urls.length))) return;
-
 		const newFileItems = urls.map((url) => ({
 			type: 'file',
 			file: '',
@@ -182,19 +165,15 @@
 			directory_id: targetDirectoryId,
 			itemId: uuidv4()
 		}));
-
 		// Display all items at once
 		fileItems = [...newFileItems, ...(fileItems ?? [])];
-
 		for (const fileItem of newFileItems) {
 			try {
 				console.log(fileItem);
 				const res = await processUrl(localStorage.token, fileItem.url);
-
 				if (res) {
 					console.log(res);
 					let uploadedFile = res.file;
-
 					if (res.type === 'web' || res.type === 'youtube') {
 						const file = createFileFromText(
 							// Use URL as filename, sanitized
@@ -204,7 +183,6 @@
 								.slice(0, 50),
 							res.content ?? ''
 						);
-
 						uploadedFile = await uploadFile(localStorage.token, file, {
 							knowledge_id: knowledge.id,
 							directory_id: targetDirectoryId,
@@ -225,7 +203,6 @@
 							uploadedFile = null;
 						}
 					}
-
 					if (uploadedFile) {
 						console.log(uploadedFile);
 						fileItems = fileItems.map((item) => {
@@ -234,7 +211,6 @@
 							}
 							return item;
 						});
-
 						if (uploadedFile.error) {
 							console.warn('File upload warning:', uploadedFile.error);
 							toast.warning(uploadedFile.error);
@@ -261,11 +237,9 @@
 			}
 		}
 	};
-
 	const createFileItem = (file: File) => {
 		const targetDirectoryId = currentDirectoryId;
 		console.log(file);
-
 		const fileItem = {
 			type: 'file',
 			file: '',
@@ -278,12 +252,10 @@
 			directory_id: targetDirectoryId,
 			itemId: uuidv4()
 		};
-
 		if (fileItem.size == 0) {
 			toast.error($i18n.t('You cannot upload an empty file.'));
 			return null;
 		}
-
 		if (
 			($config?.file?.max_size ?? null) !== null &&
 			file.size > ($config?.file?.max_size ?? 0) * 1024 * 1024
@@ -299,10 +271,8 @@
 			);
 			return;
 		}
-
 		return fileItem;
 	};
-
 	const uploadFileHandler = async (
 		file,
 		fileItem: { itemId: string; directory_id: string | null }
@@ -319,7 +289,6 @@
 						}
 					: {})
 			};
-
 			const uploadedFile = await uploadFile(
 				localStorage.token,
 				file,
@@ -340,10 +309,8 @@
 				toast.error(`${e}`);
 				return null;
 			});
-
 			if (uploadedFile) {
 				console.log(uploadedFile);
-
 				if (uploadedFile.error) {
 					console.warn('File upload warning:', uploadedFile.error);
 					toast.warning(uploadedFile.error);
@@ -362,7 +329,6 @@
 			await init();
 		}
 	};
-
 	// Rows go up front because each upload waits until its file is processed.
 	const uploadFiles = async (files: File[]) => {
 		if (
@@ -380,26 +346,17 @@
 				uploads.push({ file, fileItem });
 			}
 		}
-
 		fileItems = [...uploads.map(({ fileItem }) => fileItem), ...(fileItems ?? [])];
-
 		for (const { file, fileItem } of uploads) {
 			await uploadFileHandler(file, fileItem);
 		}
 	};
-
 	const uploadDirectoryHandler = async () => {
 		const entries = await collectDirectoryFiles();
 		if (entries?.length) {
 			await uploadDirectoryEntries(entries);
 		}
 	};
-
-	// Helper function to check if a path contains hidden folders
-	const hasHiddenFolder = (path) => {
-		return path.split('/').some((part) => part.startsWith('.'));
-	};
-
 	// Error handler
 	const handleUploadError = (error) => {
 		if (error.name === 'AbortError') {
@@ -409,22 +366,21 @@
 			console.error('Directory access error:', error);
 		}
 	};
-
 	// Collect files from a directory without uploading.
 	const collectDirectoryFiles = async (): Promise<DirectoryFileEntry[] | null> => {
 		const isFileSystemAccessSupported = 'showDirectoryPicker' in window;
-
 		try {
 			if (isFileSystemAccessSupported) {
 				const dirHandle = await window.showDirectoryPicker();
 				const collected: DirectoryFileEntry[] = [];
-
-				async function traverse(handle: FileSystemDirectoryHandle, dirPath = '') {
+				async function traverse(
+					handle: FileSystemDirectoryHandle & { values(): AsyncIterable<any> },
+					dirPath = ''
+				) {
 					for await (const entry of handle.values()) {
 						if (entry.name.startsWith('.')) continue;
 						const entryPath = dirPath ? `${dirPath}/${entry.name}` : entry.name;
 						if (hasHiddenFolder(entryPath)) continue;
-
 						if (entry.kind === 'file') {
 							let file: File;
 							try {
@@ -438,8 +394,7 @@
 						}
 					}
 				}
-
-				await traverse(dirHandle, dirHandle.name);
+				await traverse(dirHandle as Parameters<typeof traverse>[0], dirHandle.name);
 				return collected;
 			} else {
 				// Firefox fallback
@@ -447,24 +402,21 @@
 					const input = document.createElement('input');
 					input.type = 'file';
 					input.webkitdirectory = true;
-					input.directory = true;
+					input.setAttribute('directory', '');
 					input.multiple = true;
 					input.style.display = 'none';
 					document.body.appendChild(input);
-
 					input.onchange = () => {
 						try {
 							const files = Array.from(input.files || []).filter(
 								(file) => !hasHiddenFolder(file.webkitRelativePath) && !file.name.startsWith('.')
 							);
-
 							const collected = files.map((file) => {
 								const parts = file.webkitRelativePath.split('/');
 								const filename = parts.pop() || file.name;
 								const path = parts.join('/');
 								return { path, filename, file };
 							});
-
 							document.body.removeChild(input);
 							resolve(collected);
 						} catch (error) {
@@ -472,12 +424,10 @@
 							reject(error);
 						}
 					};
-
 					input.onerror = (error) => {
 						document.body.removeChild(input);
 						reject(error);
 					};
-
 					input.click();
 				});
 			}
@@ -486,50 +436,11 @@
 			return null;
 		}
 	};
-
-	const buildDirectoryManifest = async (
-		entries: DirectoryFileEntry[]
-	): Promise<DirectoryManifestEntry[]> => {
-		return Promise.all(
-			entries.map(async (entry) => ({
-				...entry,
-				checksum: await computeFileHash(entry.file),
-				size: entry.file.size
-			}))
-		);
-	};
-
-	const createMissingDirectories = async (diff: any) => {
-		if (!knowledge) return {};
-
-		const directoryIdByPath: Record<string, string> = { ...(diff.directory_map || {}) };
-
-		for (const dirPath of diff.mkdir) {
-			const segments = dirPath.split('/');
-			const name = segments.at(-1)!;
-			const parentPath = segments.slice(0, -1).join('/');
-			const parentId = parentPath ? directoryIdByPath[parentPath] : null;
-
-			const directory = await createKnowledgeDirectory(
-				localStorage.token,
-				knowledge.id,
-				name,
-				parentId
-			);
-			if (directory) {
-				directoryIdByPath[dirPath] = directory.id;
-			}
-		}
-
-		return directoryIdByPath;
-	};
-
 	const uploadManifestEntries = async (
 		entries: DirectoryManifestEntry[],
 		resolveDirectoryId: (entry: DirectoryManifestEntry) => string | null | undefined
 	) => {
 		let failedCount = 0;
-
 		for (const [index, entry] of entries.entries()) {
 			const displayPath = entry.path ? `${entry.path}/${entry.filename}` : entry.filename;
 			syncing = $i18n.t('Uploading {{current}}/{{total}}: {{file}}', {
@@ -537,26 +448,22 @@
 				total: entries.length,
 				file: displayPath
 			});
-
 			const fileObject = new File([entry.file], entry.filename, { type: entry.file.type });
 			const uploadedFile = await uploadFile(localStorage.token, fileObject, {
 				knowledge_id: knowledge.id,
 				file_hash: entry.checksum,
 				directory_id: resolveDirectoryId(entry)
 			}).catch((error) => ({ error }));
-
 			if (!uploadedFile || uploadedFile.error) {
 				const error = uploadedFile?.error;
 				const reason =
 					typeof error === 'string'
 						? error
 						: (error?.detail ?? error?.message ?? $i18n.t('Failed to upload file.'));
-
 				failedCount++;
 				console.error('Upload failed:', displayPath, reason);
 			}
 		}
-
 		if (failedCount > 0) {
 			toast.error(
 				$i18n.t('Upload failed for {{failed}} of {{total}} files.', {
@@ -565,10 +472,8 @@
 				})
 			);
 		}
-
 		return failedCount;
 	};
-
 	const uploadDirectoryEntries = async (entries: DirectoryFileEntry[]) => {
 		if (!knowledge) return;
 		if (
@@ -583,11 +488,9 @@
 		const targetPath = breadcrumbs.map((crumb) => crumb.name).join('/');
 		const getDirectoryUploadPath = (path: string) =>
 			targetPath && path ? `${targetPath}/${path}` : targetPath || path;
-
 		try {
 			syncing = $i18n.t('Computing checksums ({{count}} files)', { count: entries.length });
 			const manifest = await buildDirectoryManifest(entries);
-
 			syncing = $i18n.t('Comparing with knowledge base...');
 			const diff = await syncKnowledgeDiff(
 				localStorage.token,
@@ -599,22 +502,19 @@
 					size
 				}))
 			);
-
 			if (!diff) {
 				toast.error($i18n.t('Failed to compare files.'));
 				return;
 			}
-
-			const directoryIdByPath = await createMissingDirectories(diff);
-
+			const directoryIdByPath = await createMissingDirectories(diff, (name, parentId) =>
+				createKnowledgeDirectory(localStorage.token, knowledge.id, name, parentId)
+			);
 			const failedCount = await uploadManifestEntries(manifest, (entry) =>
 				entry.path ? directoryIdByPath[getDirectoryUploadPath(entry.path)] : targetDirectoryId
 			);
-
 			if (failedCount === 0) {
 				toast.success($i18n.t('File uploaded successfully'));
 			}
-
 			init();
 		} catch (e) {
 			toast.error(`${e}`);
@@ -622,11 +522,9 @@
 			syncing = null;
 		}
 	};
-
 	// Incremental sync: hash locally → diff on server → upload only what changed
 	const syncDirectoryHandler = async () => {
 		if (!pendingSyncFiles?.length) return;
-
 		try {
 			// 2. Compute checksums
 			syncing = $i18n.t('Computing checksums ({{count}} files)', {
@@ -634,7 +532,6 @@
 			});
 			const manifest = await buildDirectoryManifest(pendingSyncFiles);
 			pendingSyncFiles = null;
-
 			// 3. Diff against knowledge base
 			syncing = $i18n.t('Comparing with knowledge base...');
 			const diff = await syncKnowledgeDiff(
@@ -642,39 +539,34 @@
 				id,
 				manifest.map(({ filename, path, checksum, size }) => ({ filename, path, checksum, size }))
 			);
-
 			if (!diff) {
 				toast.error($i18n.t('Failed to compare files.'));
 				return;
 			}
-
 			// 4. Cleanup — remove deleted + stale modified files first
 			const staleFileIds = [
 				...diff.deleted.map((d: any) => d.file_id),
 				...diff.modified.map((m: any) => m.stale_file_id)
 			];
 			if (!(await validateUpload(diff.added.length + diff.modified.length, staleFileIds))) return;
-
 			if (staleFileIds.length > 0 || diff.rmdir.length > 0) {
 				syncing = $i18n.t('Removing {{count}} stale files...', { count: staleFileIds.length });
 				await syncKnowledgeCleanup(localStorage.token, id, staleFileIds, diff.rmdir);
 				browser?.clearRemovedSelection(staleFileIds);
 			}
-
 			// 5. Mkdir — create missing directories (parents first)
-			const directoryIdByPath = await createMissingDirectories(diff);
-
+			const directoryIdByPath = await createMissingDirectories(diff, (name, parentId) =>
+				createKnowledgeDirectory(localStorage.token, knowledge.id, name, parentId)
+			);
 			// 6. Upload added + modified files
 			const filesToUpload = manifest.filter(
 				(entry) =>
 					diff.added.some((a: any) => a.filename === entry.filename && a.path === entry.path) ||
 					diff.modified.some((m: any) => m.filename === entry.filename && m.path === entry.path)
 			);
-
 			const failedCount = await uploadManifestEntries(filesToUpload, (entry) =>
 				entry.path ? directoryIdByPath[entry.path] : null
 			);
-
 			// 7. Report
 			if (failedCount === 0) {
 				toast.success(
@@ -696,54 +588,42 @@
 			syncing = null;
 		}
 	};
-
 	let debounceTimeout = null;
-
-	let dragged = false;
-
+	let dragged = $state(false);
 	const changeDebounceHandler = () => {
 		console.log('debounce');
 		if (debounceTimeout) {
 			clearTimeout(debounceTimeout);
 		}
-
 		debounceTimeout = setTimeout(async () => {
 			if (knowledge.name.trim() === '' || knowledge.description.trim() === '') {
 				toast.error($i18n.t('Please fill in all fields.'));
 				return;
 			}
-
 			const res = await updateKnowledgeById(localStorage.token, id, {
 				name: knowledge.name,
 				description: knowledge.description
 			}).catch((e) => {
 				toast.error(`${e}`);
 			});
-
 			if (res) {
 				toast.success($i18n.t('Knowledge updated successfully'));
 			}
 		}, 1000);
 	};
-
 	const readDirectoryEntries = async (reader: any) => {
 		const entries: any[] = [];
-
 		while (true) {
 			const batch = await new Promise<any[]>((resolve, reject) => {
 				reader.readEntries(resolve, reject);
 			});
-
 			if (batch.length === 0) {
 				break;
 			}
-
 			entries.push(...batch);
 		}
-
 		return entries;
 	};
-
 	const collectDroppedEntryFiles = async (
 		entry: any,
 		entryPath = entry.name
@@ -751,7 +631,6 @@
 		if (entry.name.startsWith('.') || hasHiddenFolder(entryPath)) {
 			return [];
 		}
-
 		if (entry.isFile) {
 			let file: File;
 			try {
@@ -765,7 +644,6 @@
 			const filename = parts.pop() || file.name;
 			return [{ path: parts.join('/'), filename, file }];
 		}
-
 		if (entry.isDirectory) {
 			const reader = entry.createReader();
 			const entries = await readDirectoryEntries(reader);
@@ -774,13 +652,10 @@
 			);
 			return nested.flat();
 		}
-
 		return [];
 	};
-
 	const onDragOver = (e) => {
 		e.preventDefault();
-
 		// Check if a file is being draggedOver.
 		if (e.dataTransfer?.types?.includes('Files')) {
 			dragged = true;
@@ -788,35 +663,28 @@
 			dragged = false;
 		}
 	};
-
 	const onDragLeave = () => {
 		dragged = false;
 	};
-
 	const onDrop = async (e) => {
 		e.preventDefault();
 		dragged = false;
-
 		if (isExternalKnowledge || !knowledge?.write_access) {
 			toast.error($i18n.t('You do not have permission to upload files to this knowledge base.'));
 			return;
 		}
-
 		if (e.dataTransfer?.types?.includes('Files')) {
 			currentDirectoryId = null;
 			breadcrumbs = [];
 			if (e.dataTransfer?.files) {
 				const inputItems = e.dataTransfer?.items;
-
 				if (inputItems && inputItems.length > 0) {
 					const directoryEntries: DirectoryFileEntry[] = [];
 					const looseFiles: File[] = [];
-
 					const droppedItems = Array.from(inputItems).map((rawItem) => {
 						const item = rawItem as DataTransferItem & { webkitGetAsEntry?: () => any };
 						return { entry: item.webkitGetAsEntry?.(), file: item.getAsFile() };
 					});
-
 					for (const { entry, file } of droppedItems) {
 						if (entry?.isDirectory) {
 							try {
@@ -829,7 +697,6 @@
 							looseFiles.push(file);
 						}
 					}
-
 					// A mixed drop is one batch, even though its upload paths differ.
 					if (
 						!(await validateUpload(
@@ -843,7 +710,6 @@
 					)
 						return;
 					await uploadFiles(looseFiles);
-
 					if (directoryEntries.length > 0) {
 						await uploadDirectoryEntries(directoryEntries);
 					}
@@ -853,14 +719,12 @@
 			}
 		}
 	};
-
 	onMount(async () => {
 		id = $page.params.id;
 		const res = await getKnowledgeById(localStorage.token, id).catch((e) => {
 			toast.error(`${e}`);
 			return null;
 		});
-
 		if (res) {
 			knowledge = res;
 			if (!Array.isArray(knowledge?.access_grants)) {
@@ -869,13 +733,11 @@
 		} else {
 			goto('/workspace/knowledge');
 		}
-
 		const dropZone = document.querySelector('body');
 		dropZone?.addEventListener('dragover', onDragOver);
 		dropZone?.addEventListener('drop', onDrop);
 		dropZone?.addEventListener('dragleave', onDragLeave);
 	});
-
 	onDestroy(() => {
 		clearTimeout(debounceTimeout);
 		const dropZone = document.querySelector('body');
@@ -883,6 +745,11 @@
 		dropZone?.removeEventListener('drop', onDrop);
 		dropZone?.removeEventListener('dragleave', onDragLeave);
 	});
+	import type { NamedSlotComponent } from '$lib/components/common/namedSlotComponent';
+	const Dropdown = DropdownWithSlots as unknown as NamedSlotComponent<
+		typeof DropdownWithSlots,
+		'content'
+	>;
 </script>
 
 <FilesOverlay show={dragged} />
@@ -892,43 +759,38 @@
 		'{{count}} files selected. Only new and modified files will be uploaded. Deleted files will be removed. The folder structure will be mirrored. Continue?',
 		{ count: pendingSyncFiles?.length ?? 0 }
 	)}
-	on:confirm={() => {
+	onConfirm={() => {
 		syncDirectoryHandler();
 	}}
-	on:cancel={() => {
+	onCancel={() => {
 		pendingSyncFiles = null;
 	}}
 />
-
 <AttachWebpageModal
 	bind:show={showAddWebpageModal}
 	onSubmit={async (e) => {
 		uploadWeb(e.data);
 	}}
 />
-
 <AddTextContentModal
 	bind:show={showAddTextContentModal}
-	on:submit={(e) => {
+	onSubmit={(e) => {
 		const file = createFileFromText(e.detail.name, e.detail.content);
 		uploadFiles([file]);
 	}}
 />
-
 <input
 	id="files-input"
 	bind:files={inputFiles}
 	type="file"
 	multiple
 	hidden
-	on:change={async () => {
+	onchange={async () => {
 		if (inputFiles && inputFiles.length > 0) {
 			await uploadFiles(Array.from(inputFiles));
-
 			inputFiles = null;
 			const fileInputElement = document.getElementById('files-input');
-
-			if (fileInputElement) {
+			if (fileInputElement instanceof HTMLInputElement) {
 				fileInputElement.value = '';
 			}
 		} else {
@@ -936,58 +798,58 @@
 		}
 	}}
 />
-
-	<div class="flex h-full min-h-0 w-full flex-col overflow-hidden" id="collection-container">
-		{#if id && knowledge}
-			<AccessControlModal
-				bind:show={showAccessControlModal}
-				bind:accessGrants={knowledge.access_grants}
-				share={$user?.permissions?.sharing?.knowledge || $user?.role === 'admin'}
-				sharePublic={$user?.permissions?.sharing?.public_knowledge || $user?.role === 'admin'}
-				shareUsers={($user?.permissions?.access_grants?.allow_users ?? true) ||
-					$user?.role === 'admin'}
-				allowGroups={($user?.permissions?.access_grants?.allow_groups ?? true) ||
-					$user?.role === 'admin'}
-				onChange={async () => {
-					try {
-						const saved = await updateKnowledgeAccessGrants(
-							localStorage.token,
-							id,
-							knowledge.access_grants ?? []
-						);
-						savedAccessGrants = structuredClone(saved.access_grants);
-						toast.success($i18n.t('Saved'));
-					} catch (error) {
-						knowledge.access_grants = structuredClone(savedAccessGrants);
-						toast.error(`${error}`);
-					}
-				}}
-				accessRoles={['read', 'write']}
-			/>
-			<div class="flex min-h-7 shrink-0 items-center justify-between gap-2 pr-0.5">
-				<button
-					type="button"
-					class="flex h-6 w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-md text-xs text-gray-400 hover:text-gray-700 dark:text-gray-600 dark:hover:text-gray-300"
-					on:click={() => goto('/workspace/documents?view=collections')}
-					><ChevronLeft className="size-3" strokeWidth="2" />{$i18n.t('Back')}</button
-				>
-				<!-- Previous file count label: {$i18n.t('{{COUNT}} files')} -->
-				<div class="flex items-center gap-2">
-					{#if !isExternalKnowledge && (knowledge.user_id === $user?.id || $user?.role === 'admin')}
-						<Dropdown closeOnSelect align="end">
-							<button
-								type="button"
-								aria-label={$i18n.t('More Options')}
-								class="flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
-							>
-								<EllipsisHorizontal className="size-4" />
-							</button>
-							<div slot="content">
+<div class="flex h-full min-h-0 w-full flex-col overflow-hidden" id="collection-container">
+	{#if id && knowledge}
+		<AccessControlModal
+			bind:show={showAccessControlModal}
+			bind:accessGrants={knowledge.access_grants}
+			share={$user?.permissions?.sharing?.knowledge || $user?.role === 'admin'}
+			sharePublic={$user?.permissions?.sharing?.public_knowledge || $user?.role === 'admin'}
+			shareUsers={($user?.permissions?.access_grants?.allow_users ?? true) ||
+				$user?.role === 'admin'}
+			allowGroups={($user?.permissions?.access_grants?.allow_groups ?? true) ||
+				$user?.role === 'admin'}
+			onChange={async () => {
+				try {
+					const saved = await updateKnowledgeAccessGrants(
+						localStorage.token,
+						id,
+						knowledge.access_grants ?? []
+					);
+					savedAccessGrants = copyEditorDraft(saved.access_grants);
+					toast.success($i18n.t('Saved'));
+				} catch (error) {
+					knowledge.access_grants = copyEditorDraft(savedAccessGrants);
+					toast.error(`${error}`);
+				}
+			}}
+			accessRoles={['read', 'write']}
+		/>
+		<div class="flex min-h-7 shrink-0 items-center justify-between gap-2 pr-0.5">
+			<button
+				type="button"
+				class="flex h-6 w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-md text-xs text-gray-400 hover:text-gray-700 dark:text-gray-600 dark:hover:text-gray-300"
+				onclick={() => goto('/workspace/documents?view=collections')}
+				><ChevronLeft className="size-3" strokeWidth="2" />{$i18n.t('Back')}</button
+			>
+			<!-- Previous file count label: {$i18n.t('{{COUNT}} files')} -->
+			<div class="flex items-center gap-2">
+				{#if !isExternalKnowledge && (knowledge.user_id === $user?.id || $user?.role === 'admin')}
+					<Dropdown closeOnSelect align="end">
+						<button
+							type="button"
+							aria-label={$i18n.t('More Options')}
+							class="flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+						>
+							<EllipsisHorizontal className="size-4" />
+						</button>
+						{#snippet content()}
+							<div>
 								<DropdownMenu className="min-w-36">
 									<button
 										type="button"
 										class="flex h-[1.6875rem] w-full items-center gap-2 rounded-xl px-2 text-xs hover:text-gray-900 dark:hover:text-gray-100"
-										on:click={() => {
+										onclick={() => {
 											showSettings = true;
 										}}
 									>
@@ -996,142 +858,77 @@
 									</button>
 								</DropdownMenu>
 							</div>
-						</Dropdown>
+						{/snippet}
+					</Dropdown>
+				{/if}
+				{#if knowledge.write_access}
+					{#if $user?.permissions?.sharing?.knowledge || $user?.role === 'admin'}
+						<AccessButton
+							onClick={() => {
+								savedAccessGrants = copyEditorDraft(knowledge.access_grants ?? []);
+								showAccessControlModal = true;
+							}}
+						/>
 					{/if}
-					{#if knowledge.write_access}
-						{#if $user?.permissions?.sharing?.knowledge || $user?.role === 'admin'}
-							<AccessButton
-								on:click={() => {
-									savedAccessGrants = structuredClone(knowledge.access_grants ?? []);
-									showAccessControlModal = true;
-								}}
-							/>
-						{/if}
-					{:else}
-						<span class="text-xs text-gray-500">{$i18n.t('Read Only')}</span>
-					{/if}
-				</div>
-			</div>
-			<div class="shrink-0 px-1 pb-2.5">
-				<input
-					class="w-full bg-transparent text-sm outline-hidden"
-					bind:value={knowledge.name}
-					aria-label={$i18n.t('Knowledge Name')}
-					placeholder={$i18n.t('Knowledge Name')}
-					disabled={!knowledge.write_access}
-					on:input={changeDebounceHandler}
-				/>
-				<div class="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-gray-500">
-					<input
-						class="min-w-0 flex-1 bg-transparent outline-hidden"
-						bind:value={knowledge.description}
-						aria-label={$i18n.t('Knowledge Description')}
-						placeholder={$i18n.t('Knowledge Description')}
-						disabled={!knowledge.write_access}
-						on:input={changeDebounceHandler}
-					/>
-					<button
-						type="button"
-						title={$i18n.t('Click to copy ID')}
-						class="max-w-[40%] shrink-0 truncate font-mono"
-						on:click={() => {
-							copyToClipboard(id);
-							toast.success($i18n.t('ID copied to clipboard'));
-						}}>{id}</button
-					>
-				</div>
-			</div>
-			<div class="mb-2 min-h-0 flex-1">
-				{#if isExternalKnowledge}<div
-						class="h-full overflow-auto rounded-2xl border border-gray-100/80 dark:border-white/[0.04]"
-					>
-						<div class="p-5 flex flex-col gap-4">
-							<div class="flex flex-wrap gap-2 text-xs">
-								<div class="px-2 py-1 rounded-lg bg-gray-50 dark:bg-gray-850">
-									{$i18n.t('Connected')}
-								</div>
-								<div class="px-2 py-1 rounded-lg bg-gray-50 dark:bg-gray-850">
-									{$i18n.t('Read Only')}
-								</div>
-								<div class="px-2 py-1 rounded-lg bg-gray-50 dark:bg-gray-850">
-									{knowledge?.meta?.external?.provider ?? $i18n.t('Provider')}
-								</div>
-								<div class="px-2 py-1 rounded-lg bg-gray-50 dark:bg-gray-850">
-									{$i18n.t('Service Account')}
-								</div>
-							</div>
-
-							<div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-								<div>
-									<div class="text-xs text-gray-500 mb-1">{$i18n.t('Mapped Source')}</div>
-									<div class="rounded-xl bg-gray-50 dark:bg-gray-850 px-3 py-2">
-										{knowledge?.meta?.external?.source?.name ?? $i18n.t('Not configured')}
-									</div>
-								</div>
-								<div>
-									<div class="text-xs text-gray-500 mb-1">{$i18n.t('Auth Mode')}</div>
-									<div class="rounded-xl bg-gray-50 dark:bg-gray-850 px-3 py-2">
-										{$i18n.t('Admin-managed service account')}
-									</div>
-								</div>
-							</div>
-
-							<div class="text-xs text-gray-500">
-								{$i18n.t(
-									'This knowledge base retrieves from a connected source. WeAI can query it, but cannot upload, sync, edit, delete, reset, or reindex its source data.'
-								)}
-							</div>
-
-							<div class="flex flex-col gap-2">
-								<div class="text-xs">{$i18n.t('Test Query')}</div>
-								<div class="flex gap-2">
-									<input
-										aria-label={$i18n.t('Test Query')}
-										class="w-full text-xs rounded-xl bg-gray-50 dark:bg-gray-850 px-3 py-2 outline-hidden"
-										bind:value={externalTestQuery}
-										placeholder={$i18n.t('Ask this knowledge source a test question')}
-									/>
-									<button
-										class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-2.5 text-xs font-normal text-white transition hover:bg-black disabled:opacity-60 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
-										on:click={externalTestHandler}
-									>
-										{$i18n.t('Test')}
-									</button>
-								</div>
-							</div>
-
-							{#if externalTestResult}
-								<div class="rounded-xl bg-gray-50 dark:bg-gray-850 p-3 text-xs">
-									<div class="mb-2">{$i18n.t('Preview')}</div>
-									{#each externalTestResult.documents ?? [] as document, idx}
-										<div class="border-t border-gray-100 dark:border-gray-800 py-2">
-											<div class="line-clamp-4">{document}</div>
-											<div class="text-gray-500 mt-1">
-												{externalTestResult.metadatas?.[idx]?.source ?? ''}
-											</div>
-										</div>
-									{/each}
-								</div>
-							{/if}
-						</div>
-					</div>{:else}
-					<KnowledgeBrowser
-						bind:this={browser}
-						{knowledge}
-						transfers={fileItems}
-						{syncing}
-						onUpload={requestUpload}
-						onSync={async () => {
-							pendingSyncFiles = await collectDirectoryFiles();
-							if (pendingSyncFiles?.length) showSyncConfirmModal = true;
-						}}
-						onReset={() => (showResetConfirm = true)}
-					/>
+				{:else}
+					<span class="text-xs text-gray-500">{$i18n.t('Read Only')}</span>
 				{/if}
 			</div>
-		{:else}<Spinner variant="brand" />{/if}
-	</div>
-
+		</div>
+		<div class="shrink-0 px-1 pb-2.5">
+			<input
+				class="w-full bg-transparent text-sm outline-hidden"
+				bind:value={knowledge.name}
+				aria-label={$i18n.t('Knowledge Name')}
+				placeholder={$i18n.t('Knowledge Name')}
+				disabled={!knowledge.write_access}
+				oninput={changeDebounceHandler}
+			/>
+			<div class="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-gray-500">
+				<input
+					class="min-w-0 flex-1 bg-transparent outline-hidden"
+					bind:value={knowledge.description}
+					aria-label={$i18n.t('Knowledge Description')}
+					placeholder={$i18n.t('Knowledge Description')}
+					disabled={!knowledge.write_access}
+					oninput={changeDebounceHandler}
+				/>
+				<button
+					type="button"
+					title={$i18n.t('Click to copy ID')}
+					class="max-w-[40%] shrink-0 truncate font-mono"
+					onclick={() => {
+						copyToClipboard(id);
+						toast.success($i18n.t('ID copied to clipboard'));
+					}}>{id}</button
+				>
+			</div>
+		</div>
+		<div class="mb-2 min-h-0 flex-1">
+			{#if isExternalKnowledge}
+				<ExternalKnowledgePanel
+					{knowledge}
+					bind:externalTestQuery
+					{externalTestResult}
+					{externalTestHandler}
+				/>
+			{:else}
+				<KnowledgeBrowser
+					bind:this={browser}
+					{knowledge}
+					transfers={fileItems}
+					{syncing}
+					onUpload={requestUpload}
+					onSync={async () => {
+						pendingSyncFiles = await collectDirectoryFiles();
+						if (pendingSyncFiles?.length) showSyncConfirmModal = true;
+					}}
+					onReset={() => (showResetConfirm = true)}
+				/>
+			{/if}
+		</div>
+	{:else}<Spinner variant="brand" />{/if}
+</div>
 <Modal bind:show={showSettings} size="md" ariaLabel={$i18n.t('Settings')}>
 	{#if knowledge}
 		<KnowledgeEditor
@@ -1154,11 +951,10 @@
 		/>
 	{/if}
 </Modal>
-
 <ConfirmDialog
 	bind:show={showResetConfirm}
 	title={$i18n.t('Reset knowledge base?')}
-	on:confirm={async () => {
+	onConfirm={async () => {
 		await resetKnowledgeById(localStorage.token, id);
 		browser?.clearRemovedSelection();
 		toast.success($i18n.t('Knowledge base has been reset'));

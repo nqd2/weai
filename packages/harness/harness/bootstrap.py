@@ -13,27 +13,25 @@ from harness.config.registry import ConfigRegistry, PluginFactory
 from harness.config.schema import PatchLayer, ProfileSpec, ResolvedConfig
 from harness.kernel.context import Context
 from harness.kernel.scope import ForkScope
-from harness.plugins.agent_loop import AgentLoopPlugin
+from harness.plugins.a2ui.plugin import A2UIToolPlugin
+from harness.plugins.agent_loop.plugin import AgentLoopPlugin
 from harness.plugins.artifacts_local import LocalArtifactPlugin
 from harness.plugins.budget_compaction import BudgetCompactionPlugin
-from harness.plugins.core_tools import CoreToolsPlugin
-from harness.plugins.creator_mode import CreatorModePlugin
+from harness.plugins.core_tools.plugin import CoreToolsPlugin
+from harness.plugins.creator_mode.plugin import CreatorModePlugin
 from harness.plugins.execution import DockerSandboxExecutionPlugin, LocalHostExecutionPlugin
 from harness.plugins.hooks import HookProtocolPlugin
-from harness.plugins.mcp_bridge import McpBridgePlugin
+from harness.plugins.mcp_bridge.plugin import McpBridgePlugin
 from harness.plugins.memory import MemoryPlugin
 from harness.plugins.models import AnthropicModelPlugin, ModelRetryPlugin, OpenAIModelPlugin
 from harness.plugins.plan_mode import PlanModePlugin
 from harness.plugins.prompt_assembler import PromptAssemblerPlugin
-from harness.plugins.skills import SkillsPlugin
-from harness.plugins.storage_sqlite import SqliteStoragePlugin
-from harness.plugins.subagents import SubagentsPlugin
-from harness.plugins.tool_guard_ledger import (
-    GuardedApprovalService,
-    PermissionMode,
-    ToolGuardConfig,
-    ToolGuardLedgerPlugin,
-)
+from harness.plugins.skills.plugin import SkillsPlugin
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
+from harness.plugins.subagents.plugin import SubagentsPlugin
+from harness.plugins.tool_guard.config import PermissionMode, ToolGuardConfig
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
+from harness.plugins.tool_guard.policy import GuardedApprovalService
 from harness.seams.approval import APPROVAL_SERVICE
 from harness.seams.artifacts import ARTIFACT_SERVICE
 from harness.seams.execution import FILESYSTEM_SERVICE, SHELL_SERVICE
@@ -105,15 +103,16 @@ class _DefaultToolsBundlePlugin:
         cfg = dict(config) if isinstance(config, Mapping) else {}
         existing_approval = ctx.try_get(APPROVAL_SERVICE)
         if 'mode' not in cfg and isinstance(existing_approval, GuardedApprovalService):
-            cfg['mode'] = existing_approval._config.mode
-            if existing_approval._config.allow_patterns and 'allow_patterns' not in cfg:
-                cfg['allow_patterns'] = existing_approval._config.allow_patterns
-            if existing_approval._config.ask_patterns and 'ask_patterns' not in cfg:
-                cfg['ask_patterns'] = existing_approval._config.ask_patterns
-            if existing_approval._config.deny_patterns and 'deny_patterns' not in cfg:
-                cfg['deny_patterns'] = existing_approval._config.deny_patterns
-            if existing_approval._config.approval_handler is not None and 'approval_handler' not in cfg:
-                cfg['approval_handler'] = existing_approval._config.approval_handler
+            existing_cfg = existing_approval.config
+            cfg['mode'] = existing_cfg.mode
+            if existing_cfg.allow_patterns and 'allow_patterns' not in cfg:
+                cfg['allow_patterns'] = existing_cfg.allow_patterns
+            if existing_cfg.ask_patterns and 'ask_patterns' not in cfg:
+                cfg['ask_patterns'] = existing_cfg.ask_patterns
+            if existing_cfg.deny_patterns and 'deny_patterns' not in cfg:
+                cfg['deny_patterns'] = existing_cfg.deny_patterns
+            if existing_cfg.approval_handler is not None and 'approval_handler' not in cfg:
+                cfg['approval_handler'] = existing_cfg.approval_handler
 
         cfg.setdefault('provide_approval_service', existing_approval is None)
         await ctx.plugin(ToolGuardLedgerPlugin(), cfg, entry_id='tools:guard_ledger')
@@ -148,6 +147,7 @@ def build_default_registry(
         'harness.tools_default': lambda: _DefaultToolsBundlePlugin(),
         'harness.tool_guard': lambda: ToolGuardLedgerPlugin(),
         'harness.core_tools': lambda: CoreToolsPlugin(),
+        'harness.a2ui': lambda: A2UIToolPlugin(),
         'harness.budget_compaction': lambda: BudgetCompactionPlugin(),
         'harness.agent_loop': lambda: AgentLoopPlugin(),
         # Wave 3: agentic behaviors & extensibility

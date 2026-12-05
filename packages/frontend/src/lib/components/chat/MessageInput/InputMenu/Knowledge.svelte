@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, getContext } from 'svelte';
 
-	import { decodeString } from '$lib/utils';
-	import { searchKnowledgeBases, searchKnowledgeFilesById } from '$lib/apis/knowledge';
+	import { decodeString } from '$lib/utils/string';
+	import { searchKnowledgeBases } from '$lib/apis/knowledge/base';
+	import { searchKnowledgeFilesById } from '$lib/apis/knowledge/files';
 
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Database from '$lib/components/icons/Database.svelte';

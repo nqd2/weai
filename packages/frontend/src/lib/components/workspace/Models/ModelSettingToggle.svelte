@@ -3,15 +3,30 @@
 	import Switch from '$lib/components/common/Switch.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 
-	export let label = '';
-	export let description = '';
-	export let checked = false;
-	export let disabled = false;
+	interface Props {
+		onChange?: ((event: CustomEvent<any>) => void) | undefined;
+		label?: string;
+		description?: string;
+		checked?: boolean;
+		disabled?: boolean;
+	}
+
+	let {
+		onChange = undefined,
+		label = '',
+		description = '',
+		checked = $bindable(),
+		disabled = false
+	}: Props = $props();
 	const dispatch = createEventDispatcher<{ change: boolean }>();
 	const change = (value: boolean) => {
 		if (disabled) return;
 		checked = value;
-		dispatch('change', checked);
+		notifyChange(checked);
+	};
+	const notifyChange = (detail?: any) => {
+		if (onChange) onChange(new CustomEvent('change', { detail }));
+		else dispatch('change', detail);
 	};
 </script>
 
@@ -23,8 +38,13 @@
 			type="button"
 			class="text-left font-normal disabled:cursor-default disabled:opacity-50"
 			{disabled}
-			on:click={() => change(!checked)}>{label}</button
+			onclick={() => change(!checked)}>{label}</button
 		>
 	</Tooltip>
-	<Switch state={checked} {disabled} ariaLabel={label} on:change={(e) => change(e.detail)} />
+	<Switch
+		state={checked ?? false}
+		{disabled}
+		ariaLabel={label}
+		onChange={(e) => change(e.detail)}
+	/>
 </div>

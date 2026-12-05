@@ -7,15 +7,7 @@ import re
 import struct
 from urllib.parse import urlparse
 
-from weai.config import (
-    VALKEY_COLLECTION_PREFIX,
-    VALKEY_DISTANCE_METRIC,
-    VALKEY_HNSW_EF_CONSTRUCTION,
-    VALKEY_HNSW_EF_RUNTIME,
-    VALKEY_HNSW_M,
-    VALKEY_INDEX_TYPE,
-    VALKEY_URL,
-)
+from weai.config.vector_dbs import VALKEY_COLLECTION_PREFIX, VALKEY_DISTANCE_METRIC, VALKEY_HNSW_EF_CONSTRUCTION, VALKEY_HNSW_EF_RUNTIME, VALKEY_HNSW_M, VALKEY_INDEX_TYPE, VALKEY_URL
 from weai.retrieval.vector.main import (
     GetResult,
     SearchResult,

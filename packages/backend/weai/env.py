@@ -156,8 +156,6 @@ ENABLE_ORJSON = os.getenv('ENABLE_ORJSON', 'True').lower() == 'true'
 
 default_data_dir = (Path.cwd() if FROM_INIT_PY else BACKEND_DIR) / 'data'
 DATA_DIR = Path(os.getenv('DATA_DIR', default_data_dir)).resolve()
-if FROM_INIT_PY:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 STATIC_DIR = Path(os.getenv('STATIC_DIR', WEAI_DIR / 'static'))
 

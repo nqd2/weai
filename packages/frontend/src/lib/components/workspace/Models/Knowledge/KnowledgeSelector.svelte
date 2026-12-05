@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { onDestroy, getContext, createEventDispatcher, tick } from 'svelte';
-	import { searchKnowledgeBases, searchKnowledgeFiles } from '$lib/apis/knowledge';
+	import { onMount, onDestroy, getContext, createEventDispatcher, tick } from 'svelte';
+	import { searchKnowledgeBases } from '$lib/apis/knowledge/base';
+	import { searchKnowledgeFiles } from '$lib/apis/knowledge/files';
 
-	import { decodeString } from '$lib/utils';
+	import { decodeString } from '$lib/utils/string';
 
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import Search from '$lib/components/icons/Search.svelte';

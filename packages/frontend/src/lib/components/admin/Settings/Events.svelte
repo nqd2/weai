@@ -4,16 +4,7 @@
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 
-	import {
-		createEventWebhook,
-		deleteEventWebhook,
-		getEventWebhooks,
-		getEvents,
-		updateEventWebhook,
-		type EventCatalogItem,
-		type EventWebhook,
-		type EventWebhookTarget
-	} from '$lib/apis';
+	import { createEventWebhook, deleteEventWebhook, getEventWebhooks, getEvents, updateEventWebhook, type EventCatalogItem, type EventWebhook, type EventWebhookTarget } from '$lib/apis/webhooks';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import Switch from '$lib/components/common/Switch.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';

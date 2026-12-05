@@ -58,14 +58,20 @@ def test_latest_release_version_reads_highest_semver(tmp_path):
     assert latest_release_version(manifest) == '0.10.0'
 
 
-def test_release_0_4_1_and_load_releases_order():
+def test_release_0_5_0_and_load_releases_order():
     validate_release_build('0.4.1')
-    entry = load_release('0.4.1')
-    assert entry.released_at == date(2026, 11, 30)
-    assert set(entry.sections) == {'Improved', 'Fixed'}
+    entry_041 = load_release('0.4.1')
+    assert entry_041.released_at == date(2026, 11, 30)
+    assert set(entry_041.sections) == {'Improved', 'Fixed'}
+
+    validate_release_build('0.5.0')
+    entry_050 = load_release('0.5.0')
+    assert entry_050.released_at == date(2026, 12, 5)
+    assert set(entry_050.sections) == {'Added', 'Improved', 'Fixed'}
 
     all_releases = load_releases()
     assert [item.version for item in all_releases] == [
+        '0.5.0',
         '0.4.1',
         '0.4.0',
         '0.3.1',
@@ -80,7 +86,7 @@ def test_release_0_4_1_and_load_releases_order():
     assert [item.version for item in capped] == ['0.2.0', '0.1.1', '0.1.0']
 
     repo_root = Path(__file__).resolve().parents[3]
-    validate_workspace_version_alignment('0.4.1', repo_root)
+    validate_workspace_version_alignment('0.5.0', repo_root)
 
 
 def test_version_scheme_enforces_bugfix_and_section_rules(tmp_path):

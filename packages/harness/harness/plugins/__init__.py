@@ -11,7 +11,7 @@ from harness.plugins.artifacts_local import (
     LocalArtifactPlugin,
     LocalArtifactStore,
 )
-from harness.plugins.storage_sqlite import (
+from harness.plugins.storage_sqlite.errors import (
     BindingMismatchError,
     IdempotencyConflictError,
     LeaseConflictError,
@@ -19,12 +19,12 @@ from harness.plugins.storage_sqlite import (
     RunNotFoundError,
     SessionNotFoundError,
     SqliteStorageConfig,
-    SqliteStoragePlugin,
-    SqliteStorageStore,
     StaleFenceError,
     StorageAccessError,
     StorageError,
 )
+from harness.plugins.storage_sqlite.plugin import SqliteStoragePlugin
+from harness.plugins.storage_sqlite.store import SqliteStorageStore
 
 __all__ = [
     'ArtifactAccessError',

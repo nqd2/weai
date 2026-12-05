@@ -3,8 +3,8 @@ from __future__ import annotations
 from urllib.parse import urlparse
 
 import validators
-from weai.retrieval.web.utils import resolve_hostname
-from weai.utils.misc import as_network, get_allow_block_lists, is_host_allowed
+from weai.utils.ssrf_http import resolve_hostname
+from weai.utils.network_policy import as_network, get_allow_block_lists, is_host_allowed
 from pydantic import BaseModel
 
 

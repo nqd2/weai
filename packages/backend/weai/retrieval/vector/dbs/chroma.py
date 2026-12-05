@@ -5,17 +5,7 @@ import chromadb
 from chromadb import Settings
 from chromadb.errors import NotFoundError
 from chromadb.utils.batch_utils import create_batches
-from weai.config import (
-    CHROMA_CLIENT_AUTH_CREDENTIALS,
-    CHROMA_CLIENT_AUTH_PROVIDER,
-    CHROMA_DATA_PATH,
-    CHROMA_DATABASE,
-    CHROMA_HTTP_HEADERS,
-    CHROMA_HTTP_HOST,
-    CHROMA_HTTP_PORT,
-    CHROMA_HTTP_SSL,
-    CHROMA_TENANT,
-)
+from weai.config.vector_dbs import CHROMA_CLIENT_AUTH_CREDENTIALS, CHROMA_CLIENT_AUTH_PROVIDER, CHROMA_DATA_PATH, CHROMA_DATABASE, CHROMA_HTTP_HEADERS, CHROMA_HTTP_HOST, CHROMA_HTTP_PORT, CHROMA_HTTP_SSL, CHROMA_TENANT
 from weai.env import USE_SLIM
 from fastapi import HTTPException
 from weai.retrieval.vector.main import (

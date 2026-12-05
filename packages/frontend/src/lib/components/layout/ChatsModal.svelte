@@ -9,9 +9,9 @@
 	dayjs.extend(localizedFormat);
 	dayjs.extend(calendar);
 
-	import { deleteChatById } from '$lib/apis/chats';
+	import { deleteChatById } from '$lib/apis/chats/crud';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
-	import { formatNumber } from '$lib/utils';
+	import { formatNumber } from '$lib/utils/string';
 
 	import Modal from '$lib/components/common/Modal.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';

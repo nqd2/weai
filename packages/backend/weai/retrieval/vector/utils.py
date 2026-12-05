@@ -3,7 +3,7 @@ from typing import Any
 
 from weai.env import RAG_METADATA_MAX_VALUE_CHARS
 from weai.retrieval.vector.main import SearchResult
-from weai.utils.misc import sanitize_text_for_db
+from weai.utils.text_utils import sanitize_text_for_db
 
 KEYS_TO_EXCLUDE = [
     'content',

@@ -12,10 +12,14 @@ import pytest
 
 from harness.kernel import Context
 from harness.plugins.artifacts_local import LocalArtifactPlugin
-from harness.plugins.core_tools import CoreToolsConfig, CoreToolsPlugin, SsrfBlockedError, UserInputRequiredError
+from harness.plugins.core_tools.config import CoreToolsConfig
+from harness.plugins.core_tools.handlers import UserInputRequiredError
+from harness.plugins.core_tools.plugin import CoreToolsPlugin
+from harness.plugins.core_tools.ssrf import SsrfBlockedError
 from harness.plugins.execution import LocalHostConfig, LocalHostExecutionPlugin
 from harness.plugins.prompt_assembler import PromptAssemblerConfig, PromptAssemblerPlugin
-from harness.plugins.tool_guard_ledger import ToolGuardConfig, ToolGuardLedgerPlugin
+from harness.plugins.tool_guard.config import ToolGuardConfig
+from harness.plugins.tool_guard.plugin import ToolGuardLedgerPlugin
 from harness.seams.execution import ExecutionPolicy
 from harness.seams.prompt import PROMPT_SERVICE, PromptSection
 from harness.seams.tools import TOOL_SERVICE, ToolExecutionContext

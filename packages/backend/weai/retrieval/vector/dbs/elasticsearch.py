@@ -7,16 +7,7 @@ from typing import Any, Optional
 
 from elasticsearch import BadRequestError, Elasticsearch
 from elasticsearch.helpers import bulk, scan
-from weai.config import (
-    ELASTICSEARCH_API_KEY,
-    ELASTICSEARCH_CA_CERTS,
-    ELASTICSEARCH_CLOUD_ID,
-    ELASTICSEARCH_INDEX_PREFIX,
-    ELASTICSEARCH_PASSWORD,
-    ELASTICSEARCH_URL,
-    ELASTICSEARCH_USERNAME,
-    SSL_ASSERT_FINGERPRINT,
-)
+from weai.config.vector_dbs import ELASTICSEARCH_API_KEY, ELASTICSEARCH_CA_CERTS, ELASTICSEARCH_CLOUD_ID, ELASTICSEARCH_INDEX_PREFIX, ELASTICSEARCH_PASSWORD, ELASTICSEARCH_URL, ELASTICSEARCH_USERNAME, SSL_ASSERT_FINGERPRINT
 from weai.retrieval.vector.main import (
     GetResult,
     SearchResult,

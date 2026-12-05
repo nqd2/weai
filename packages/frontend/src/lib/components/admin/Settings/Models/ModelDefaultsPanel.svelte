@@ -9,7 +9,7 @@
 	import { config as appConfig } from '$lib/stores';
 	import { DEFAULT_CAPABILITIES } from '$lib/constants';
 	import { getModelsConfig, setModelsConfig, setDefaultPromptSuggestions } from '$lib/apis/configs';
-	import { getBackendConfig } from '$lib/apis';
+	import { getBackendConfig } from '$lib/apis/system';
 	import { getLanguages } from '$lib/i18n';
 	import { resolveLocalizedPromptSuggestions } from '$lib/utils/localizedContent';
 

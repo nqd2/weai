@@ -4,8 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 
-from weai.utils import middleware
-from weai.utils.chat_runtime import tool_resumption
+from weai.utils.chat_runtime import tool_loop, tool_resumption
 
 
 def _message(status='pending'):
@@ -30,15 +29,15 @@ def _install_message_store(monkeypatch, message):
     async def edit_message_output(_chat_id, _message_id):
         yield message
 
-    monkeypatch.setattr(middleware.Chats, 'edit_message_output', staticmethod(edit_message_output))
+    monkeypatch.setattr(tool_resumption.Chats, 'edit_message_output', staticmethod(edit_message_output))
 
 
 def _install_preparation(monkeypatch):
-    monkeypatch.setattr(middleware, 'get_event_emitter_and_caller', AsyncMock(return_value=(None, None)))
+    monkeypatch.setattr(tool_loop, 'get_event_emitter_and_caller', AsyncMock(return_value=(None, None)))
     monkeypatch.setattr(tool_resumption, 'process_messages_with_output', lambda messages, **_kwargs: messages)
     monkeypatch.setattr(tool_resumption, 'get_reasoning_format', lambda _model: None)
     monkeypatch.setattr(
-        middleware,
+        tool_loop,
         'convert_url_images_to_base64',
         AsyncMock(side_effect=lambda form_data, user=None: form_data),
     )
@@ -70,16 +69,16 @@ async def test_resumes_approved_call_and_persists_result_and_continuation(monkey
     async def emit(event):
         emitted.append(event)
 
-    monkeypatch.setattr(middleware, 'get_event_emitter_and_caller', AsyncMock(return_value=(emit, None)))
+    monkeypatch.setattr(tool_loop, 'get_event_emitter_and_caller', AsyncMock(return_value=(emit, None)))
     monkeypatch.setattr(
         tool_resumption,
         'execute_tool_call',
         AsyncMock(return_value=({}, 'ok', {'type': 'builtin', 'tool_id': 'echo'}, 'builtin', False)),
     )
     monkeypatch.setattr(tool_resumption, 'process_tool_result', AsyncMock(return_value=('ok', [], [])))
-    monkeypatch.setattr(middleware, 'terminal_event_handler', AsyncMock())
+    monkeypatch.setattr(tool_loop, 'terminal_event_handler', AsyncMock())
 
-    paused = await middleware.resume_tool_calls(**_request_data(message))
+    paused = await tool_loop.resume_tool_calls(**_request_data(message))
 
     assert paused is False
     assert message['done'] is False
@@ -99,7 +98,7 @@ async def test_existing_in_progress_call_stays_paused_without_reexecution(monkey
     execute = AsyncMock()
     monkeypatch.setattr(tool_resumption, 'execute_tool_call', execute)
 
-    paused = await middleware.resume_tool_calls(**_request_data(message))
+    paused = await tool_loop.resume_tool_calls(**_request_data(message))
 
     assert paused is True
     execute.assert_not_awaited()
@@ -114,7 +113,7 @@ async def test_interrupted_execution_is_marked_incomplete_before_reraising(monke
     monkeypatch.setattr(tool_resumption, 'execute_tool_call', AsyncMock(side_effect=RuntimeError('worker interrupted')))
 
     with pytest.raises(RuntimeError, match='worker interrupted'):
-        await middleware.resume_tool_calls(**_request_data(message))
+        await tool_loop.resume_tool_calls(**_request_data(message))
 
     assert message['done'] is True
     assert message['output'][0]['status'] == 'incomplete'

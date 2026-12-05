@@ -7,7 +7,7 @@
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import DropdownSub from '$lib/components/common/DropdownSub.svelte';
 	import ModelControlSlider from './ModelControlSlider.svelte';
-	import type { ModelControl } from '$lib/apis';
+	import type { ModelControl } from '$lib/apis/models';
 	import { updateUserSettings } from '$lib/apis/users';
 	import { toast } from 'svelte-sonner';
 	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';

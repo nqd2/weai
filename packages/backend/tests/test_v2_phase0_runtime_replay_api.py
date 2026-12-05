@@ -9,17 +9,17 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-main = importlib.import_module("weai.main")
+agent_turns = importlib.import_module("weai.routers.agent_turns")
 from weai.agent_runtime.runtime import AgentRuntime
 
 
 @pytest.fixture
 def runtime_app(monkeypatch):
     app = FastAPI()
-    app.add_api_route('/api/v1/agent/turns/{turn_id}/events', main.get_agent_turn_events, methods=['GET'])
-    app.add_api_route('/api/v1/agent/turns/{turn_id}', main.get_agent_turn_status, methods=['GET'])
-    app.add_api_route('/api/v1/agent/turns/{turn_id}/cancel', main.cancel_agent_turn, methods=['POST'])
-    app.dependency_overrides[main.get_verified_user] = lambda: SimpleNamespace(id='owner-1')
+    app.add_api_route('/api/v1/agent/turns/{turn_id}/events', agent_turns.get_agent_turn_events, methods=['GET'])
+    app.add_api_route('/api/v1/agent/turns/{turn_id}', agent_turns.get_agent_turn_status, methods=['GET'])
+    app.add_api_route('/api/v1/agent/turns/{turn_id}/cancel', agent_turns.cancel_agent_turn, methods=['POST'])
+    app.dependency_overrides[agent_turns.get_verified_user] = lambda: SimpleNamespace(id='owner-1')
     event = SimpleNamespace(id='event-3', sequence=3, event_type='client.chat:completion',
                             payload={'event': {'type': 'chat:completion', 'data': {'content': 'hello'}}},
                             created_at=dt.datetime(2026, 1, 1, tzinfo=dt.UTC), published_at=None)

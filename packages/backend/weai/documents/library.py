@@ -20,7 +20,8 @@ SUPPORTED_RESOURCE_SUFFIXES = frozenset({'.docx', '.xlsx', '.pptx', '.pdf', '.tx
 
 async def chat_attachment_file_ids(db: AsyncSession, chat_id: str, user_id: str) -> list[str]:
     """Return file ids attached to messages in a chat owned by this user."""
-    from weai.models.chats import Chats, chat_message_list
+    from weai.models.chats.repository import Chats
+    from weai.models.chats.search import chat_message_list
 
     chat = await Chats.get_chat_by_id_and_user_id(chat_id, user_id, db=db)
     if not chat:

@@ -14,14 +14,10 @@
 
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import { WEAI_NAME, user, workspaceActions, workspaceCounts } from '$lib/stores';
-	import {
-		deleteKnowledgeById,
-		searchKnowledgeBases,
-		exportKnowledgeById
-	} from '$lib/apis/knowledge';
+	import { deleteKnowledgeById, searchKnowledgeBases, exportKnowledgeById } from '$lib/apis/knowledge/base';
 
 	import { goto } from '$app/navigation';
-	import { capitalizeFirstLetter } from '$lib/utils';
+	import { capitalizeFirstLetter } from '$lib/utils/string';
 
 	import DeleteConfirmDialog from '../common/ConfirmDialog.svelte';
 	import ItemMenu from './Knowledge/ItemMenu.svelte';

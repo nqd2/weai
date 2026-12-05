@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from weai.main import SPAStaticFiles, _resolve_request_origin
+from weai.bootstrap.static_spa import SPAStaticFiles, _resolve_request_origin
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 

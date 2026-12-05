@@ -10,7 +10,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 
-	import { getBackendConfig } from '$lib/apis';
+	import { getBackendConfig } from '$lib/apis/system';
 	import {
 		getSessionUser,
 		userSignIn,
@@ -21,7 +21,8 @@
 	import { WEAI_API_BASE_URL, WEAI_BASE_URL } from '$lib/constants';
 	import { WEAI_NAME, config, user, socket } from '$lib/stores';
 
-	import { generateInitialsImage, canvasPixelTest, getUserTimezone } from '$lib/utils';
+	import { generateInitialsImage, canvasPixelTest } from '$lib/utils/image';
+	import { getUserTimezone } from '$lib/utils/dateTime';
 
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import OnBoarding from '$lib/components/OnBoarding.svelte';

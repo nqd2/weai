@@ -6,7 +6,7 @@ import logging
 from typing import Any, Dict, List, Optional, Union
 
 import boto3
-from weai.config import S3_VECTOR_BUCKET_NAME, S3_VECTOR_REGION
+from weai.config.vector_dbs import S3_VECTOR_BUCKET_NAME, S3_VECTOR_REGION
 from weai.retrieval.vector.main import (
     GetResult,
     SearchResult,

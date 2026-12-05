@@ -14,15 +14,38 @@ class AgentTool:
 
 def get_agent_tools() -> list[Callable]:
     """Return registered handlers; handlers retain WeAI's user context and checks."""
-    from .tools import (
-        cancel_document_task, edit_workspace_file, get_document_task, list_editable_documents,
-        list_workspace_files, propose_document_edit, publish_document_output, read_document_skill,
-        read_editable_document, read_workspace_file, resume_document_task, run_document_code,
-        run_skill_script, run_workspace_command, run_workspace_subtasks, search_editable_document,
-        search_workspace_files, start_document_summary_task, write_workspace_file,
+    from .tools.document_read import (
+        list_editable_documents,
+        read_editable_document,
+        search_editable_document,
+    )
+    from .tools.document_tasks import (
+        cancel_document_task,
+        get_document_task,
+        propose_document_edit,
+        resume_document_task,
+        start_document_summary_task,
+    )
+    from .tools.publish import publish_document_output
+    from .tools.workspace_exec import (
+        read_document_skill,
+        run_document_code,
+        run_skill_script,
+        run_workspace_command,
+    )
+    from .tools.workspace_fs import (
+        edit_workspace_file,
+        list_workspace_files,
+        read_workspace_file,
+        run_workspace_subtasks,
+        search_workspace_files,
+        write_workspace_file,
     )
 
+    from weai.tools.file_view_tools import render_a2ui
+
     registry = (
+        AgentTool(render_a2ui, permission='documents.read'),
         AgentTool(list_editable_documents, permission='documents.read'),
         AgentTool(read_editable_document, permission='documents.read'),
         AgentTool(search_editable_document, permission='documents.read'),
