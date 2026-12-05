@@ -170,3 +170,7 @@ def test_dockerfile_cache_ordering_and_throttling():
 
     assert apt_pos < uv_pos < cli_install_pos < copy_weai_pos < release_arg_pos
     assert uv_pos < copy_pyproject_pos < release_arg_pos
+
+    # Standalone harness package must be bundled and on PYTHONPATH
+    assert "COPY packages/harness/harness /app/packages/harness/harness" in text
+    assert "/app/packages/backend:/app/packages/harness" in text

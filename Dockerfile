@@ -50,13 +50,14 @@ COPY packages/backend/weai/integrations/google_workspace/cli_manifest.json /app/
 RUN python /app/scripts/install_google_workspace_clis.py --dest /opt/google-workspace-cli/bin --manifest /app/packages/backend/weai/integrations/google_workspace/cli_manifest.json --max-workers 1 --rate-limit-kbps ${GOOGLE_CLI_RATE_LIMIT_KBPS} && \
     python /app/scripts/install_google_workspace_clis.py --dest /opt/google-workspace-cli/bin --manifest /app/packages/backend/weai/integrations/google_workspace/cli_manifest.json --verify-only
 COPY packages/backend/pyproject.toml packages/backend/uv.lock packages/backend/README.md packages/backend/LICENSE* packages/backend/CHANGELOG.md ./
+COPY packages/harness/harness /app/packages/harness/harness
 COPY packages/backend/weai ./weai
-RUN chmod a+rx weai weai/agent_runtime && chmod -R a+rX weai/agent_runtime/skills
+RUN chmod -R a+rX /app/packages/harness/harness && chmod a+rx weai weai/agent_runtime && chmod -R a+rX weai/agent_runtime/skills
 COPY scripts/check_release_manifest.py /app/scripts/
 ARG WEAI_RELEASE_VERSION=dev
 ENV WEAI_RELEASE_VERSION=${WEAI_RELEASE_VERSION}
 RUN python /app/scripts/check_release_manifest.py
-ENV PYTHONPATH="/app/packages/backend" \
+ENV PYTHONPATH="/app/packages/backend:/app/packages/harness" \
     ENV=prod \
     DATA_DIR=/app/data \
     FRONTEND_BUILD_DIR=/app/packages/backend/weai/frontend \
@@ -64,6 +65,7 @@ ENV PYTHONPATH="/app/packages/backend" \
     AGENT_RUNTIME_GOOGLE_CLI_DIR=/opt/google-workspace-cli/bin \
     PORT=8080 \
     PYTHONUNBUFFERED=1
+RUN python -c "import harness.plugins.a2ui.catalog, weai.utils.a2ui"
 RUN mkdir -p /app/data
 FROM sandbox-runtime AS runtime
 COPY --from=frontend /src/packages/frontend/build ./weai/frontend
