@@ -188,7 +188,7 @@
 			<div
 				class="h-full bg-gray-900 dark:bg-gray-100 transition-all duration-300"
 				style="width: {current.status === 'completed' ? 100 : total > 0 ? percent : 12}%"
-			/>
+			></div>
 		</div>
 	{/if}
 

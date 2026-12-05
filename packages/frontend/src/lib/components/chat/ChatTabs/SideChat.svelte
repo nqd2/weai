@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext, setContext, onMount, tick } from 'svelte';
+	import { getContext, setContext, onMount, tick, untrack } from 'svelte';
 	import { v4 as uuidv4 } from 'uuid';
 	import {
 		socket,
@@ -59,7 +59,7 @@
 
 	const session = setChatSessionContext(
 		new ChatSessionState({
-			selectedModels: [modelId],
+			selectedModels: [untrack(() => modelId)],
 			params: { ...($settings?.params ?? {}) }
 		})
 	);
@@ -87,7 +87,7 @@
 		);
 	})();
 
-	const system = systemPrompt;
+	const system = untrack(() => systemPrompt);
 	const inputId = `side-chat-input-${uuidv4()}`;
 	const messagesContainerId = `${inputId}-messages`;
 

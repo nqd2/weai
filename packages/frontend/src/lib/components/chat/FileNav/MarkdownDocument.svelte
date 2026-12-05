@@ -30,6 +30,7 @@
 	export let id: string;
 	export let path = '';
 	export let baseUrl = '';
+	// svelte-ignore export_let_unused
 	export let apiKey = '';
 	export let chatId: string | null = null;
 	export let resourceVersion = 0;

@@ -33,7 +33,9 @@
 	export let loadingChildren = false;
 	export let folderContentsVersion = 0;
 	export let terminalUrl: string = '';
+	// svelte-ignore export_let_unused
 	export let terminalKey: string = '';
+	// svelte-ignore export_let_unused
 	export let terminalSessionId: string | undefined = undefined;
 
 	export let onOpen: (entry: FileEntry) => void = () => {};
@@ -62,6 +64,7 @@
 	export let onToggleExpand: (path: string) => void = () => {};
 	export let showDate: boolean = false;
 	export let dateField: 'modified' | 'created' = 'modified';
+	// svelte-ignore export_let_unused
 	export let showHidden: boolean = false;
 	export let parentWritable = true;
 

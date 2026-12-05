@@ -1,4 +1,5 @@
 <script lang="ts">
+	// svelte-ignore export_let_unused
 	export let resourceId = '';
 	import LockClosed from '$lib/components/icons/LockClosed.svelte';
 	import { getContext } from 'svelte';
