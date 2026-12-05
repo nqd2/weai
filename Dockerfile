@@ -1,38 +1,61 @@
 # syntax=docker/dockerfile:1
 FROM node:22-alpine AS frontend
 ARG VITE_WEAI_BACKEND_URL=""
+ARG NPM_MAX_SOCKETS=2
+ARG FRONTEND_BUILD_MAX_OLD_SPACE_MB=4096
 ENV VITE_WEAI_BACKEND_URL=${VITE_WEAI_BACKEND_URL}
 WORKDIR /src/packages/frontend
 COPY packages/frontend/package.json packages/frontend/package-lock.json ./
-RUN npm ci --ignore-scripts --force --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --maxsockets=4
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm ci --ignore-scripts --force --prefer-offline --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --maxsockets=${NPM_MAX_SOCKETS}
 COPY packages/frontend/ ./
-RUN npm run build
+RUN npm run pyodide:fetch && npx svelte-kit sync && node --max-old-space-size=${FRONTEND_BUILD_MAX_OLD_SPACE_MB} node_modules/vite/bin/vite.js build
 
 FROM node:22-bookworm-slim AS js-tools
+ARG NPM_MAX_SOCKETS=2
 WORKDIR /opt/agent-runtime-js
-RUN npm install --no-audit --no-fund --omit=dev --no-save --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --maxsockets=4 docx@9.15.2 pptxgenjs@4.0.1
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm install --no-audit --no-fund --omit=dev --no-save --prefer-offline --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --maxsockets=${NPM_MAX_SOCKETS} docx@9.15.2 pptxgenjs@4.0.1
 
 FROM python:3.12-slim AS sandbox-runtime
-ARG WEAI_RELEASE_VERSION=dev
-ENV WEAI_RELEASE_VERSION=${WEAI_RELEASE_VERSION}
-ENV UV_HTTP_TIMEOUT=180
+ARG APT_DL_LIMIT_KBPS=3072
+ARG UV_CONCURRENT_DOWNLOADS=2
+ARG UV_CONCURRENT_INSTALLS=2
+ARG UV_CONCURRENT_BUILDS=1
+ARG GOOGLE_CLI_RATE_LIMIT_KBPS=3072
+ENV UV_HTTP_TIMEOUT=180 \
+    UV_CONCURRENT_DOWNLOADS=${UV_CONCURRENT_DOWNLOADS} \
+    UV_CONCURRENT_INSTALLS=${UV_CONCURRENT_INSTALLS} \
+    UV_CONCURRENT_BUILDS=${UV_CONCURRENT_BUILDS}
 COPY --from=ghcr.io/astral-sh/uv:0.12.20 /uv /uvx /bin/
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libreoffice-writer libreoffice-calc libreoffice-impress \
-    poppler-utils pandoc zip unzip libstdc++6 curl \
-    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    apt-get -o Acquire::http::Dl-Limit=${APT_DL_LIMIT_KBPS} \
+            -o Acquire::https::Dl-Limit=${APT_DL_LIMIT_KBPS} \
+            -o Acquire::Queue-Mode=host update && \
+    apt-get -o Acquire::http::Dl-Limit=${APT_DL_LIMIT_KBPS} \
+            -o Acquire::https::Dl-Limit=${APT_DL_LIMIT_KBPS} \
+            -o Acquire::Queue-Mode=host install -y --no-install-recommends \
+        libreoffice-writer libreoffice-calc libreoffice-impress \
+        poppler-utils pandoc zip unzip libstdc++6 curl
 COPY --from=js-tools /usr/local/bin/node /usr/local/bin/node
 COPY --from=js-tools /opt/agent-runtime-js/node_modules /opt/agent-runtime-js/node_modules
 WORKDIR /app/packages/backend
-COPY packages/backend/pyproject.toml packages/backend/uv.lock packages/backend/README.md packages/backend/LICENSE* packages/backend/CHANGELOG.md ./
 COPY packages/backend/requirements-agent-runtime.lock ./
-RUN uv pip install --system --no-cache -r requirements-agent-runtime.lock
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    uv pip install --system -r requirements-agent-runtime.lock
+COPY scripts/install_google_workspace_clis.py /app/scripts/
+COPY packages/backend/weai/integrations/google_workspace/cli_manifest.json /app/packages/backend/weai/integrations/google_workspace/cli_manifest.json
+RUN python /app/scripts/install_google_workspace_clis.py --dest /opt/google-workspace-cli/bin --manifest /app/packages/backend/weai/integrations/google_workspace/cli_manifest.json --max-workers 1 --rate-limit-kbps ${GOOGLE_CLI_RATE_LIMIT_KBPS} && \
+    python /app/scripts/install_google_workspace_clis.py --dest /opt/google-workspace-cli/bin --manifest /app/packages/backend/weai/integrations/google_workspace/cli_manifest.json --verify-only
+COPY packages/backend/pyproject.toml packages/backend/uv.lock packages/backend/README.md packages/backend/LICENSE* packages/backend/CHANGELOG.md ./
 COPY packages/backend/weai ./weai
 RUN chmod a+rx weai weai/agent_runtime && chmod -R a+rX weai/agent_runtime/skills
-COPY scripts/check_release_manifest.py scripts/install_google_workspace_clis.py /app/scripts/
-RUN python /app/scripts/check_release_manifest.py && \
-    python /app/scripts/install_google_workspace_clis.py --dest /opt/google-workspace-cli/bin --manifest /app/packages/backend/weai/integrations/google_workspace/cli_manifest.json && \
-    python /app/scripts/install_google_workspace_clis.py --dest /opt/google-workspace-cli/bin --manifest /app/packages/backend/weai/integrations/google_workspace/cli_manifest.json --verify-only
+COPY scripts/check_release_manifest.py /app/scripts/
+ARG WEAI_RELEASE_VERSION=dev
+ENV WEAI_RELEASE_VERSION=${WEAI_RELEASE_VERSION}
+RUN python /app/scripts/check_release_manifest.py
 ENV PYTHONPATH="/app/packages/backend" \
     ENV=prod \
     DATA_DIR=/app/data \

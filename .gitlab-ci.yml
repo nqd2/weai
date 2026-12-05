@@ -33,8 +33,32 @@ build_image:
   image: docker:cli
   tags:
     - local
+  variables:
+    APT_DL_LIMIT_KBPS: "3072"
+    UV_CONCURRENT_DOWNLOADS: "2"
+    UV_CONCURRENT_INSTALLS: "2"
+    UV_CONCURRENT_BUILDS: "1"
+    NPM_MAX_SOCKETS: "2"
+    FRONTEND_BUILD_MAX_OLD_SPACE_MB: "4096"
+    GOOGLE_CLI_RATE_LIMIT_KBPS: "3072"
   script:
-    - docker build --build-arg "WEAI_RELEASE_VERSION=${WEAI_RELEASE_VERSION:-dev}" -t ${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA} -f Dockerfile .
+    - |
+      for img in node:22-alpine node:22-bookworm-slim python:3.12-slim ghcr.io/astral-sh/uv:0.12.20; do
+        docker image inspect "$img" >/dev/null 2>&1 || docker pull "$img"
+      done
+    - |
+      BUILD_ARGS="--build-arg WEAI_RELEASE_VERSION=${WEAI_RELEASE_VERSION:-dev} \
+        --build-arg APT_DL_LIMIT_KBPS=${APT_DL_LIMIT_KBPS} \
+        --build-arg UV_CONCURRENT_DOWNLOADS=${UV_CONCURRENT_DOWNLOADS} \
+        --build-arg UV_CONCURRENT_INSTALLS=${UV_CONCURRENT_INSTALLS} \
+        --build-arg UV_CONCURRENT_BUILDS=${UV_CONCURRENT_BUILDS} \
+        --build-arg NPM_MAX_SOCKETS=${NPM_MAX_SOCKETS} \
+        --build-arg FRONTEND_BUILD_MAX_OLD_SPACE_MB=${FRONTEND_BUILD_MAX_OLD_SPACE_MB} \
+        --build-arg GOOGLE_CLI_RATE_LIMIT_KBPS=${GOOGLE_CLI_RATE_LIMIT_KBPS}"
+      docker build --target js-tools ${BUILD_ARGS} -f Dockerfile .
+      docker build --target sandbox-runtime ${BUILD_ARGS} -f Dockerfile .
+      docker build --target frontend ${BUILD_ARGS} -f Dockerfile .
+      docker build ${BUILD_ARGS} -t ${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA} -f Dockerfile .
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "dev"

@@ -135,3 +135,38 @@ def test_gitlab_ci_yaml_contract_and_domains():
 
     assert deploy_dev.get("environment", {}).get("url") == "https://dev-mini-hermes.ducnq.io.vn"
     assert deploy_prod.get("environment", {}).get("url") == "https://weai.ducnq.io.vn"
+
+    build_image = doc.get("build_image", {})
+    build_script = "\n".join(build_image.get("script", []))
+    assert "docker image inspect" in build_script and "docker pull" in build_script
+    assert "--target js-tools" in build_script
+    assert "--target sandbox-runtime" in build_script
+    assert "--target frontend" in build_script
+
+
+def test_dockerfile_cache_ordering_and_throttling():
+    """Verify Dockerfile preserves dependency caches across releases and throttles cold downloads."""
+    dockerfile_path = os.path.join(REPO_ROOT, "Dockerfile")
+    with open(dockerfile_path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    # Throttling & BuildKit cache mounts must be present
+    assert "Acquire::http::Dl-Limit=" in text
+    assert "Acquire::https::Dl-Limit=" in text
+    assert "UV_CONCURRENT_DOWNLOADS=" in text
+    assert "--maxsockets=" in text
+    assert "--mount=type=cache,target=/var/cache/apt" in text
+    assert "--mount=type=cache,target=/root/.cache/uv" in text
+    assert "--mount=type=cache,target=/root/.npm" in text
+    assert "--max-workers 1 --rate-limit-kbps" in text
+
+    # Dependency layers must precede volatile version/code layers
+    apt_pos = text.index("apt-get")
+    uv_pos = text.index("uv pip install")
+    cli_install_pos = text.index("install_google_workspace_clis.py --dest")
+    copy_weai_pos = text.index("COPY packages/backend/weai ./weai")
+    copy_pyproject_pos = text.index("COPY packages/backend/pyproject.toml")
+    release_arg_pos = text.index("ARG WEAI_RELEASE_VERSION=dev")
+
+    assert apt_pos < uv_pos < cli_install_pos < copy_weai_pos < release_arg_pos
+    assert uv_pos < copy_pyproject_pos < release_arg_pos
