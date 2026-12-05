@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
+  import { fly } from 'svelte/transition';
   import { WEAI_API_BASE_URL } from '$lib/constants';
   import { portalDocumentViewer, setDocumentViewerDock } from '$lib/stores/documentViewerDock';
+  import Dropdown from '$lib/components/common/Dropdown.svelte';
+  import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
   import ArrowLeft from '$lib/components/icons/ArrowLeft.svelte';
   import Check from '$lib/components/icons/Check.svelte';
   import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
@@ -122,43 +125,61 @@
 >
   <header class="relative z-20 flex h-[4.5rem] shrink-0 items-center justify-between gap-2 px-3 md:px-4">
     <div class="relative min-w-0">
-      <button type="button" class="flex max-w-[min(42vw,23rem)] items-center gap-2 rounded-full bg-[#303030] px-3.5 py-2 text-sm hover:bg-[#3a3a3a]" aria-expanded={menuOpen} on:click={() => { menuOpen = !menuOpen; zoomMenuOpen = false; }}>
-        <DocumentPage className="size-4 shrink-0 text-gray-200" /><span class="truncate">{filename}</span><ChevronDown className="size-3.5 shrink-0 text-gray-300" strokeWidth="2" />
-      </button>
-      {#if menuOpen}
-        <div class="absolute left-0 top-full mt-2 w-64 rounded-2xl border border-white/10 bg-[#303030] p-2 shadow-2xl">
-          <div class="flex items-start gap-2.5 border-b border-white/10 px-3 py-2">
-            <DocumentPage className="mt-0.5 size-4 shrink-0 text-gray-300" />
-            <div class="min-w-0">
-              <div class="break-words text-xs font-medium text-gray-100">{filename}</div>
-              <div class="text-xs text-gray-400">{location}</div>
+      <Dropdown
+        bind:show={menuOpen}
+        align="start"
+        onOpenChange={(open) => {
+          if (open) zoomMenuOpen = false;
+        }}
+      >
+        <button type="button" class="flex max-w-[min(42vw,23rem)] items-center gap-2 rounded-full bg-[#303030] px-3.5 py-2 text-sm hover:bg-[#3a3a3a]">
+          <DocumentPage className="size-4 shrink-0 text-gray-200" /><span class="truncate">{filename}</span><ChevronDown className="size-3.5 shrink-0 text-gray-300" strokeWidth="2" />
+        </button>
+
+        <div slot="content">
+          <DropdownMenu className="w-64 !border-white/10 !bg-[#303030] p-2 !text-white shadow-2xl dark:!border-white/10 dark:!bg-[#303030]">
+            <div class="flex items-start gap-2.5 border-b border-white/10 px-3 py-2">
+              <DocumentPage className="mt-0.5 size-4 shrink-0 text-gray-300" />
+              <div class="min-w-0">
+                <div class="break-words text-xs font-medium text-gray-100">{filename}</div>
+                <div class="text-xs text-gray-400">{location}</div>
+              </div>
             </div>
-          </div>
-          <button class="mt-1 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" on:click={() => { detailPanel = 'info'; closeMenus(); }}><InfoCircle className="size-4 shrink-0" /><span>File info</span></button>
-          {#if onShowOriginal}<button class="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" on:click={() => { onShowOriginal?.(); closeMenus(); }}>{originalMode ? 'Proposed revision' : 'Original revision'}</button>{/if}
-          {#if onShowText}<button class="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" on:click={() => { onShowText?.(); closeMenus(); }}>{textMode ? 'Rendered preview' : 'Extracted text'}</button>{/if}
-          {#if documentId && revisions.length}
-            <button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" on:click={() => { detailPanel = 'history'; closeMenus(); }}><ClockRotateRight className="size-4 shrink-0" /><span>Version history</span></button>
-          {/if}
-          {#if otherFiles.length > 1}
-            <div class="mt-2 border-t border-white/10 px-3 pt-3 text-xs text-gray-400">Files in chat</div>
-            {#each otherFiles as file (file.id)}
-              <button class="block w-full truncate rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" title={file.filename} on:click={() => { onFileSelect(file.id); closeMenus(); }}>{file.filename}</button>
-            {/each}
-          {/if}
+            <button type="button" class="mt-1 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" on:click={() => { detailPanel = 'info'; closeMenus(); }}><InfoCircle className="size-4 shrink-0" /><span>File info</span></button>
+            {#if onShowOriginal}<button type="button" class="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" on:click={() => { onShowOriginal?.(); closeMenus(); }}>{originalMode ? 'Proposed revision' : 'Original revision'}</button>{/if}
+            {#if onShowText}<button type="button" class="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" on:click={() => { onShowText?.(); closeMenus(); }}>{textMode ? 'Rendered preview' : 'Extracted text'}</button>{/if}
+            {#if documentId && revisions.length}
+              <button type="button" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" on:click={() => { detailPanel = 'history'; closeMenus(); }}><ClockRotateRight className="size-4 shrink-0" /><span>Version history</span></button>
+            {/if}
+            {#if otherFiles.length > 1}
+              <div class="mt-2 border-t border-white/10 px-3 pt-3 text-xs text-gray-400">Files in chat</div>
+              {#each otherFiles as file (file.id)}
+                <button type="button" class="block w-full truncate rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10" title={file.filename} on:click={() => { onFileSelect(file.id); closeMenus(); }}>{file.filename}</button>
+              {/each}
+            {/if}
+          </DropdownMenu>
         </div>
-      {/if}
+      </Dropdown>
     </div>
     <div class="flex shrink-0 items-center gap-1.5">
       <div class="relative">
-        <button class="flex items-center gap-1.5 rounded-full bg-[#303030] px-3.5 py-2 text-sm hover:bg-[#3a3a3a]" aria-label="Zoom" aria-expanded={zoomMenuOpen} on:click={() => { zoomMenuOpen = !zoomMenuOpen; menuOpen = false; }}><span>{zoom === 'fit' ? 'Fit' : `${zoom}%`}</span><ChevronDown className="size-3.5 shrink-0 text-gray-300" strokeWidth="2" /></button>
-        {#if zoomMenuOpen}
-          <div class="absolute right-0 top-full mt-2 w-44 rounded-2xl border border-white/10 bg-[#303030] p-2 shadow-2xl">
-            {#each [25, 50, 100, 200, 'fit'] as value}
-              <button class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10 {value === 'fit' ? 'mt-1 border-t border-white/10 pt-2.5' : ''}" on:click={() => { zoom = value as number | 'fit'; zoomMenuOpen = false; }}><span>{value === 'fit' ? 'Zoom to fit' : `${value}%`}</span>{#if zoom === value}<Check className="size-4 shrink-0" strokeWidth="2" />{/if}</button>
-            {/each}
+        <Dropdown
+          bind:show={zoomMenuOpen}
+          align="end"
+          onOpenChange={(open) => {
+            if (open) menuOpen = false;
+          }}
+        >
+          <button type="button" class="flex items-center gap-1.5 rounded-full bg-[#303030] px-3.5 py-2 text-sm hover:bg-[#3a3a3a]" aria-label="Zoom"><span>{zoom === 'fit' ? 'Fit' : `${zoom}%`}</span><ChevronDown className="size-3.5 shrink-0 text-gray-300" strokeWidth="2" /></button>
+
+          <div slot="content">
+            <DropdownMenu className="w-44 !border-white/10 !bg-[#303030] p-2 !text-white shadow-2xl dark:!border-white/10 dark:!bg-[#303030]">
+              {#each [25, 50, 100, 200, 'fit'] as value}
+                <button type="button" class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10 {value === 'fit' ? 'mt-1 border-t border-white/10 pt-2.5' : ''}" on:click={() => { zoom = value as number | 'fit'; zoomMenuOpen = false; }}><span>{value === 'fit' ? 'Zoom to fit' : `${value}%`}</span>{#if zoom === value}<Check className="size-4 shrink-0" strokeWidth="2" />{/if}</button>
+              {/each}
+            </DropdownMenu>
           </div>
-        {/if}
+        </Dropdown>
       </div>
       <button class="hidden items-center justify-center rounded-full bg-[#303030] p-2.5 text-sm hover:bg-[#3a3a3a] sm:inline-flex" aria-label={fullView ? 'Exit full view' : 'Enter full view'} on:click={() => fullView = !fullView}>{#if fullView}<Collapse className="size-4" />{:else}<Expand className="size-4" />{/if}</button>
       <button class="inline-flex items-center justify-center rounded-full bg-[#303030] p-2.5 text-sm hover:bg-[#3a3a3a]" aria-label="Back to chat" on:click={onClose}><ArrowLeft className="size-4 md:hidden" /><XMark className="hidden size-4 md:block" /></button>
@@ -179,7 +200,12 @@
       </nav>
     {/if}
     {#if detailPanel}
-      <section class="absolute inset-y-0 right-0 z-20 w-[min(22rem,85vw)] overflow-auto rounded-l-2xl bg-[#303030] p-5 shadow-2xl" aria-label={detailPanel === 'info' ? 'File info' : 'Version history'}>
+      <section
+        class="absolute inset-y-0 right-0 z-20 w-[min(22rem,85vw)] overflow-auto rounded-l-2xl bg-[#303030] p-5 shadow-2xl"
+        aria-label={detailPanel === 'info' ? 'File info' : 'Version history'}
+        in:fly={{ x: 24, duration: 180 }}
+        out:fly={{ x: 24, duration: 140 }}
+      >
         <div class="mb-6 flex items-center justify-between"><h2 class="text-base font-semibold">{detailPanel === 'info' ? 'File info' : 'Version history'}</h2><button class="inline-flex items-center justify-center rounded-full p-1.5 hover:bg-white/10" aria-label="Close details" on:click={() => detailPanel = null}><XMark className="size-4" /></button></div>
         {#if detailPanel === 'info'}
           <p class="mb-2 break-words text-sm">{filename}</p>

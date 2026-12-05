@@ -100,7 +100,8 @@
 	<div
 		use:activateConfirmDialog={handleKeyDown}
 		class="modal fixed top-0 right-0 left-0 bottom-0 bg-black/60 w-full h-screen max-h-[100dvh] flex justify-center z-99999999 overflow-hidden overscroll-contain"
-		in:fade={{ duration: 10 }}
+		in:fade={{ duration: 150 }}
+		out:fade={{ duration: 120 }}
 		onmousedown={() => {
 			cancelHandler();
 		}}
@@ -111,7 +112,8 @@
 			aria-label={title !== '' ? title : $i18n.t('Confirm your action')}
 			tabindex="-1"
 			class="m-auto max-w-full w-[32rem] mx-2 bg-white dark:bg-gray-950 rounded-3xl max-h-[100dvh] shadow-3xl border border-white dark:border-gray-900"
-			in:flyAndScale
+			in:flyAndScale={{ y: 8, start: 0.96, duration: 170 }}
+			out:flyAndScale={{ y: 6, start: 0.97, duration: 130 }}
 			onmousedown={(e) => {
 				e.stopPropagation();
 			}}

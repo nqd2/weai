@@ -17,6 +17,7 @@
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import Textarea from './common/Textarea.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import { normalizeTags } from '$lib/utils/tags';
 
 	export let onSubmit: Function = () => {};
@@ -409,20 +410,23 @@
 
 								<div class="flex gap-2">
 									<div class="flex-shrink-0 self-start">
-										<select
+										<Select
 											id="select-bearer-or-session"
-											class={`w-full text-sm ${selectClass}`}
+											ariaLabel={$i18n.t('Auth')}
 											bind:value={auth_type}
-										>
-											<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="none">{$i18n.t('None')}</option>
-											<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="bearer">{$i18n.t('Bearer')}</option>
-
-												<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="session">{$i18n.t('Session')}</option>
-												{#if !direct}
-													<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="system_oauth">{$i18n.t('OAuth')}</option>
-													<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="microsoft_entra_id">{$i18n.t('Entra ID')}</option>
-												{/if}
-										</select>
+											items={[
+												{ value: 'none', label: $i18n.t('None') },
+												{ value: 'bearer', label: $i18n.t('Bearer') },
+												{ value: 'session', label: $i18n.t('Session') },
+												...(!direct
+													? [
+															{ value: 'system_oauth', label: $i18n.t('OAuth') },
+															{ value: 'microsoft_entra_id', label: $i18n.t('Entra ID') }
+														]
+													: [])
+											]}
+											triggerClass="flex w-full min-w-28 items-center justify-between gap-2 rounded-lg bg-transparent py-1 px-1.5 text-sm text-gray-700 outline-hidden transition hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.04]"
+										/>
 									</div>
 
 									<div class="flex flex-1 items-center">
@@ -488,15 +492,18 @@
 								>
 
 								<div>
-									<select
+									<Select
 										id="tier-scope-select"
+										ariaLabel={$i18n.t('Tier')}
+										align="end"
 										bind:value={tierScope}
-										class="appearance-none rounded-lg border border-gray-200 bg-gray-50/70 px-2.5 pr-7 py-1 text-xs text-gray-800 outline-hidden transition focus:border-gray-400 dark:border-gray-800 dark:bg-gray-850 dark:text-gray-200 dark:focus:border-gray-600"
-									>
-										<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="free">{$i18n.t('Free')}</option>
-										<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="plus">{$i18n.t('Plus')}</option>
-										<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="both">{$i18n.t('Free & Plus')}</option>
-									</select>
+										items={[
+											{ value: 'free', label: $i18n.t('Free') },
+											{ value: 'plus', label: $i18n.t('Plus') },
+											{ value: 'both', label: $i18n.t('Free & Plus') }
+										]}
+										triggerClass="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50/70 px-2.5 py-1 text-xs text-gray-800 outline-hidden transition hover:bg-gray-100 focus:border-gray-400 dark:border-gray-800 dark:bg-gray-850 dark:text-gray-200 dark:hover:bg-gray-800 dark:focus:border-gray-600"
+									/>
 								</div>
 							</div>
 						{/if}
@@ -635,17 +642,20 @@
 									>
 
 									<div>
-										<select
+										<Select
 											id="provider-select"
+											ariaLabel={$i18n.t('Provider')}
+											align="end"
 											bind:value={provider}
-											class="text-xs text-gray-700 dark:text-gray-300 bg-transparent pr-5 outline-hidden"
-										>
-											<option value="">{$i18n.t('Default')}</option>
-											<option value="azure">{$i18n.t('Azure OpenAI')}</option>
-											<option value="llama.cpp">{$i18n.t('llama.cpp')}</option>
-											<option value="lmstudio">{$i18n.t('LM Studio')}</option>
-											<option value="litellm">{$i18n.t('LiteLLM')}</option>
-										</select>
+											items={[
+												{ value: '', label: $i18n.t('Default') },
+												{ value: 'azure', label: $i18n.t('Azure OpenAI') },
+												{ value: 'llama.cpp', label: $i18n.t('llama.cpp') },
+												{ value: 'lmstudio', label: $i18n.t('LM Studio') },
+												{ value: 'litellm', label: $i18n.t('LiteLLM') }
+											]}
+											triggerClass="flex items-center justify-between gap-2 rounded-lg bg-transparent px-2 py-1 text-xs text-gray-700 outline-hidden transition hover:bg-gray-100/70 dark:text-gray-300 dark:hover:bg-white/[0.05]"
+										/>
 									</div>
 								</div>
 							{/if}

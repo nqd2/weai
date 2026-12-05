@@ -3,6 +3,7 @@
 	import { isPlainObject } from '../pointer';
 	import type { A2UIChoiceOption, A2UIComponentNode } from '../types';
 	import { type NodeProps, createValueResolver, getBoundInputPath } from '../renderHelpers';
+	import Select from '$lib/components/common/Select.svelte';
 	let {
 		node,
 		surface,
@@ -219,17 +220,20 @@
 			/>
 		{/if}
 		{#if variant === 'dropdown'}
-			<select
+			<Select
 				value={selectedList[0] ?? ''}
+				placeholder="Select an option..."
 				disabled={isInteractionDisabled}
-				onchange={(e) => toggleChoice((e.currentTarget as HTMLSelectElement).value)}
-				class="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-60 dark:border-white/[0.08] dark:bg-gray-900 dark:text-gray-100 dark:focus:border-blue-400"
-			>
-				<option value="" disabled={selectedList.length > 0}>Select an option...</option>
-				{#each visibleOptions as opt (opt.value)}
-					<option value={opt.value}>{resolveString(opt.label, opt.value)}</option>
-				{/each}
-			</select>
+				onChange={(nextValue) => {
+					const val = typeof nextValue === 'string' ? nextValue : String(nextValue ?? '');
+					if (val !== (selectedList[0] ?? '')) toggleChoice(val);
+				}}
+				triggerClass="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none disabled:opacity-60 dark:border-white/[0.08] dark:bg-gray-900 dark:text-gray-100 dark:focus:border-blue-400"
+				items={visibleOptions.map((opt) => ({
+					value: opt.value,
+					label: resolveString(opt.label, opt.value)
+				}))}
+			/>
 		{:else if variant === 'chips'}
 			<div class="flex flex-wrap gap-1.5">
 				{#each visibleOptions as opt (opt.value)}

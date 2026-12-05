@@ -11,6 +11,7 @@
 		toolServers
 	} from '$lib/stores';
 	import { createTemporaryChatId } from '$lib/utils/chatId';
+	import { cloneSnapshot } from '$lib/utils/clone.svelte';
 	import { generateOpenAIChatCompletion, getErrorMessage } from '$lib/apis/openai';
 	import { resumeTemporaryChat, stopTasksByChatId } from '$lib/apis/tasks';
 	import { applyResponseStreamEvent } from '../Messages/structuredOutput';
@@ -75,7 +76,7 @@
 			current = message.parentId;
 		}
 		while (branch.at(-1)?.role === 'assistant' && !branch.at(-1)?.done) branch.pop();
-		return structuredClone(
+		return cloneSnapshot(
 			branch.map(({ id, role, content, output, files, contextSummary }) => ({
 				id,
 				role,

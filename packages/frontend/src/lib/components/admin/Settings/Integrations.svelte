@@ -14,6 +14,7 @@
 
 	import Switch from '$lib/components/common/Switch.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import Plus from '$lib/components/icons/Plus.svelte';
 	import Connection from '$lib/components/chat/Settings/Tools/Connection.svelte';
 
@@ -224,15 +225,17 @@
 							description={$i18n.t('Full grants Drive, Sheets, Docs, Slides, and Gmail scopes; drive_file restricts access to Picker-selected files.')}
 							let:labelId
 						>
-							<select
+							<Select
 								id={labelId}
-								class="rounded-lg border border-gray-200/80 bg-white px-2.5 py-1.5 text-xs text-gray-800 dark:border-white/[0.08] dark:bg-gray-900 dark:text-gray-100"
+								ariaLabel={$i18n.t('OAuth Scope Profile')}
 								bind:value={googleWorkspaceCliConfig.GOOGLE_WORKSPACE_SCOPE_PROFILE}
-								on:change={updateGoogleWorkspaceCli}
-							>
-								<option value="full">{$i18n.t('full (Recommended)')}</option>
-								<option value="drive_file">{$i18n.t('drive_file (Picker only)')}</option>
-							</select>
+								items={[
+									{ value: 'full', label: $i18n.t('full (Recommended)') },
+									{ value: 'drive_file', label: $i18n.t('drive_file (Picker only)') }
+								]}
+								onChange={updateGoogleWorkspaceCli}
+								triggerClass="flex h-7 w-fit items-center justify-between gap-2 rounded-lg border border-gray-200/80 bg-white px-2.5 text-xs text-gray-800 outline-hidden transition hover:bg-gray-50 dark:border-white/[0.08] dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-white/[0.06]"
+							/>
 						</AdminSettingRow>
 
 						<div class="mt-2 rounded-lg border border-gray-200/80 p-3 dark:border-white/[0.08]">

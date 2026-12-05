@@ -23,6 +23,7 @@
 	import AnalyticsModelModal from './AnalyticsModelModal.svelte';
 	import SessionExplorer from './SessionExplorer.svelte';
 	import ProfilePreview from '$lib/components/common/ProfilePreview.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import { formatNumber } from '$lib/utils/string';
 
@@ -351,16 +352,16 @@
 	</h2>
 	<div class="flex items-center gap-2 flex-wrap justify-end min-w-0">
 		{#if groups.length > 0}
-			<select
+			<Select
 				bind:value={selectedGroupId}
-				aria-label={$i18n.t('User group')}
-				class="w-fit pr-8 rounded-sm px-2 text-xs bg-transparent outline-none text-right"
-			>
-				<option value={null}>{$i18n.t('All Users')}</option>
-				{#each groups as group}
-					<option value={group.id}>{group.name}</option>
-				{/each}
-			</select>
+				ariaLabel={$i18n.t('User group')}
+				align="end"
+				items={[
+					{ value: null, label: $i18n.t('All Users') },
+					...groups.map((group) => ({ value: group.id, label: group.name }))
+				]}
+				triggerClass="flex h-7 w-fit items-center gap-1.5 rounded-lg bg-transparent px-2 text-xs text-gray-700 outline-none transition hover:bg-gray-100/70 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+			/>
 		{/if}
 		{#if selectedPeriod === 'custom'}
 			<input
@@ -379,15 +380,13 @@
 				class="w-fit rounded-sm px-2 text-xs bg-transparent outline-none dark:scheme-dark"
 			/>
 		{/if}
-		<select
+		<Select
 			bind:value={selectedPeriod}
-			aria-label={$i18n.t('Date range')}
-			class="w-fit pr-8 rounded-sm px-2 text-xs bg-transparent outline-none text-right"
-		>
-			{#each periods as period}
-				<option value={period.value}>{period.label}</option>
-			{/each}
-		</select>
+			ariaLabel={$i18n.t('Date range')}
+			align="end"
+			items={periods.map((period) => ({ value: period.value, label: period.label }))}
+			triggerClass="flex h-7 w-fit items-center gap-1.5 rounded-lg bg-transparent px-2 text-xs text-gray-700 outline-none transition hover:bg-gray-100/70 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+		/>
 	</div>
 </div>
 
@@ -485,21 +484,25 @@
 							>
 						{/each}
 					</div>
-					<select
+					<Select
 						bind:value={granularity}
-						aria-label={$i18n.t('Chart interval')}
-						class="w-fit pr-5 py-1 text-xs bg-transparent outline-none text-gray-500 dark:text-gray-400"
-					>
-						{#if selectedPeriod === '24h'}<option value="10m">{$i18n.t('10 min')}</option>{/if}
-						{#if ['24h', '7d', '30d'].includes(selectedPeriod)}<option value="hourly"
-								>{$i18n.t('Hourly')}</option
-							>{/if}
-						{#if selectedPeriod === '30d'}
-							<option value="3h">{$i18n.t('3 hours')}</option>
-							<option value="6h">{$i18n.t('6 hours')}</option>
-						{/if}
-						<option value="daily">{$i18n.t('Daily')}</option>
-					</select>
+						ariaLabel={$i18n.t('Chart interval')}
+						align="end"
+						items={[
+							...(selectedPeriod === '24h' ? [{ value: '10m', label: $i18n.t('10 min') }] : []),
+							...(['24h', '7d', '30d'].includes(selectedPeriod)
+								? [{ value: 'hourly', label: $i18n.t('Hourly') }]
+								: []),
+							...(selectedPeriod === '30d'
+								? [
+										{ value: '3h', label: $i18n.t('3 hours') },
+										{ value: '6h', label: $i18n.t('6 hours') }
+									]
+								: []),
+							{ value: 'daily', label: $i18n.t('Daily') }
+						]}
+						triggerClass="flex h-7 w-fit items-center gap-1 rounded-lg bg-transparent px-2 text-xs text-gray-500 outline-none transition hover:bg-gray-100/70 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.05] dark:hover:text-gray-200"
+					/>
 				</div>
 			</div>
 			{#if dailyStats.length && (summary.total_messages > 0 || comparing)}

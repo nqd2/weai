@@ -14,6 +14,7 @@
 
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Valves from '$lib/components/common/Valves.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 
 	const dispatch = createEventDispatcher();
 
@@ -126,26 +127,25 @@
 			<div class="space-y-1">
 				<div class="flex gap-2">
 					<div class="flex-1">
-						<select
-							class="w-full rounded-sm py-1 px-1 text-xs bg-transparent outline-hidden"
-							aria-label={$i18n.t('Select a tool')}
+						<Select
+							ariaLabel={$i18n.t('Select a tool')}
+							placeholder={$i18n.t('Select a tool')}
 							bind:value={selectedId}
-							on:change={async () => {
+							items={[
+								{ value: '', label: $i18n.t('Select a tool'), disabled: true },
+								...$tools
+									.filter((tool) => !tool?.id?.startsWith('server:'))
+									.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
+									.map((tool) => ({
+										value: tool.id,
+										label: resolveLocalizedResource(tool, $i18n.language)
+									}))
+							]}
+							onChange={async () => {
 								await tick();
 							}}
-						>
-							<option value="" selected disabled class="bg-gray-100 dark:bg-gray-800"
-								>{$i18n.t('Select a tool')}</option
-							>
-
-							{#each $tools
-								.filter((tool) => !tool?.id?.startsWith('server:'))
-								.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')) as tool}
-								<option value={tool.id} class="bg-gray-100 dark:bg-gray-800"
-									>{resolveLocalizedResource(tool, $i18n.language)}</option
-								>
-							{/each}
-						</select>
+							triggerClass="flex w-full items-center justify-between gap-2 rounded-lg bg-transparent py-1 px-1.5 text-xs text-gray-700 outline-hidden transition hover:bg-gray-100/70 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+						/>
 					</div>
 				</div>
 			</div>

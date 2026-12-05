@@ -26,6 +26,7 @@
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import SensitiveInput from '$lib/components/common/SensitiveInput.svelte';
 	import UserProfileImage from '$lib/components/chat/Settings/Account/UserProfileImage.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 
 	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 	const dispatch = createEventDispatcher();
@@ -274,17 +275,18 @@
 										<div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">{$i18n.t('Role')}</div>
 
 										<div class="flex-1">
-											<select
-												class="w-full appearance-none rounded-xl border border-gray-200 bg-gray-50/70 px-3 pr-8 py-1.5 text-sm text-gray-900 outline-hidden transition focus:border-gray-400 disabled:opacity-60 dark:border-gray-800 dark:bg-gray-850 dark:text-gray-100 dark:focus:border-gray-600"
+											<Select
 												bind:value={_user.role}
-												aria-label={$i18n.t('Role')}
+												ariaLabel={$i18n.t('Role')}
 												disabled={_user.id == sessionUser.id}
 												required
-											>
-												<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="admin">{$i18n.t('Admin')}</option>
-												<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="user">{$i18n.t('User')}</option>
-												<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="pending">{$i18n.t('Pending')}</option>
-											</select>
+												items={[
+													{ value: 'admin', label: $i18n.t('Admin') },
+													{ value: 'user', label: $i18n.t('User') },
+													{ value: 'pending', label: $i18n.t('Pending') }
+												]}
+												triggerClass="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-1.5 text-sm text-gray-900 outline-hidden transition hover:bg-gray-100/70 focus:border-gray-400 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-800 dark:bg-gray-850 dark:text-gray-100 dark:hover:bg-gray-800/70 dark:focus:border-gray-600"
+											/>
 										</div>
 									</div>
 
@@ -293,15 +295,16 @@
 											<div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">{$i18n.t('Tier')}</div>
 
 											<div class="flex-1">
-												<select
-													class="w-full appearance-none rounded-xl border border-gray-200 bg-gray-50/70 px-3 pr-8 py-1.5 text-sm text-gray-900 outline-hidden transition focus:border-gray-400 disabled:opacity-60 dark:border-gray-800 dark:bg-gray-850 dark:text-gray-100 dark:focus:border-gray-600"
-													aria-label={$i18n.t('WeAI plan')}
+												<Select
+													ariaLabel={$i18n.t('WeAI plan')}
 													bind:value={tier}
 													disabled={savingPlan}
-												>
-													<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="free">{$i18n.t('Free')}</option>
-													<option class="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100" value="plus">{$i18n.t('Plus')}</option>
-												</select>
+													items={[
+														{ value: 'free', label: $i18n.t('Free') },
+														{ value: 'plus', label: $i18n.t('Plus') }
+													]}
+													triggerClass="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-1.5 text-sm text-gray-900 outline-hidden transition hover:bg-gray-100/70 focus:border-gray-400 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-800 dark:bg-gray-850 dark:text-gray-100 dark:hover:bg-gray-800/70 dark:focus:border-gray-600"
+												/>
 											</div>
 										</div>
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
@@ -152,20 +153,22 @@
 										/>
 									</label>
 								</div>
-								<select
-									aria-label={$i18n.t('Import action')}
-									class="h-7 w-28 shrink-0 rounded-lg border border-gray-100 bg-gray-50 px-2 text-xs outline-hidden focus:ring-1 focus:ring-gray-300 disabled:opacity-60 dark:border-gray-800 dark:bg-gray-850 dark:focus:ring-gray-600"
+								<Select
+									ariaLabel={$i18n.t('Import action')}
+									className="shrink-0"
+									triggerClass="flex h-7 w-28 items-center justify-between gap-1.5 rounded-lg border border-gray-100 bg-gray-50 px-2 text-xs text-gray-900 outline-hidden transition hover:bg-gray-100/70 focus:ring-1 focus:ring-gray-300 disabled:opacity-60 dark:border-gray-800 dark:bg-gray-850 dark:text-gray-100 dark:hover:bg-gray-800/70 dark:focus:ring-gray-600"
 									bind:value={item.action}
-									on:change={(event) => {
-										if (event.currentTarget.value === 'replace') item.id = item.originalId;
+									onChange={(nextValue) => {
+										if (nextValue === 'replace') item.id = item.originalId;
 									}}
 									disabled={loading || results[index]?.status === 'saved'}
-								>
-									<option value="create">{$i18n.t('Create')}</option>
-									<option value="copy">{$i18n.t('Create copy')}</option>
-									{#if item.can_replace}<option value="replace">{$i18n.t('Replace')}</option>{/if}
-									<option value="skip">{$i18n.t('Skip')}</option>
-								</select>
+									items={[
+										{ value: 'create', label: $i18n.t('Create') },
+										{ value: 'copy', label: $i18n.t('Create copy') },
+										...(item.can_replace ? [{ value: 'replace', label: $i18n.t('Replace') }] : []),
+										{ value: 'skip', label: $i18n.t('Skip') }
+									]}
+								/>
 							</div>
 							{#if (item.id_taken || item.name_taken) && item.action !== 'replace' && results[index]?.status !== 'saved'}
 								<p class="mt-1.5 px-1.5 text-xs leading-5 text-amber-700 dark:text-amber-400">

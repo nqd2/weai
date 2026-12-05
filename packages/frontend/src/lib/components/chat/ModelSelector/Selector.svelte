@@ -507,11 +507,11 @@
 			use:usePortal={() => ({ trigger: triggerElement, placement, align })}
 			bind:this={contentElement}
 			style="position: fixed; z-index: 9999; top: 0; left: 0; width: max-content;"
+			transition:flyAndScale={{ y: placement === 'top' ? 6 : -6, start: 0.97, duration: 160 }}
 		>
 			<div
 				class="z-40 {className ??
 					'w-[20rem]'} max-w-[calc(100vw-1rem)] justify-start rounded-xl border border-gray-100 bg-white p-0.5 shadow-lg outline-hidden dark:border-gray-800 dark:bg-gray-850 dark:text-white flex flex-col overflow-hidden"
-				transition:flyAndScale
 			>
 				{#if children}{@render children()}{:else}
 					{#if searchEnabled}

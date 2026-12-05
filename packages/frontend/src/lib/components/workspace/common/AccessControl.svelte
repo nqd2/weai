@@ -8,6 +8,7 @@
 	import { WEAI_API_BASE_URL } from '$lib/constants';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import LockClosed from '$lib/components/icons/LockClosed.svelte';
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import Check from '$lib/components/icons/Check.svelte';
@@ -616,22 +617,21 @@
 
 					<div class="flex justify-end items-center gap-1.5 shrink-0">
 						{#if accessRoles.includes('write')}
-							<select
-								aria-label={$i18n.t('Access level')}
-								class="bg-transparent text-sm outline-none pr-5"
+							<Select
+								ariaLabel={$i18n.t('Access level')}
+								align="end"
 								value={writeGroupIds.includes(group.id) ? 'write' : 'read'}
-								on:change={(e) => {
-									if (
-										((e.target as HTMLSelectElement).value === 'write') !==
-										writeGroupIds.includes(group.id)
-									) {
+								items={[
+									{ value: 'read', label: $i18n.t('Read') },
+									{ value: 'write', label: $i18n.t('Write') }
+								]}
+								onChange={(nextPermission) => {
+									if ((nextPermission === 'write') !== writeGroupIds.includes(group.id)) {
 										togglePrincipalWrite('group', group.id);
 									}
 								}}
-							>
-								<option value="read">{$i18n.t('Read')}</option>
-								<option value="write">{$i18n.t('Write')}</option>
-							</select>
+								triggerClass="flex h-7 items-center gap-1 rounded-lg bg-transparent px-2 text-sm text-gray-700 outline-none transition hover:bg-gray-100/70 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+							/>
 						{:else}
 							<Badge type={'info'} content={labels.read ?? $i18n.t('Read')} />
 						{/if}
@@ -669,22 +669,21 @@
 
 						<div class="flex justify-end items-center gap-1.5 shrink-0">
 							{#if accessRoles.includes('write')}
-								<select
-									aria-label={$i18n.t('Access level')}
-									class="bg-transparent text-sm outline-none pr-5"
+								<Select
+									ariaLabel={$i18n.t('Access level')}
+									align="end"
 									value={writeUserIds.includes(user.id) ? 'write' : 'read'}
-									on:change={(e) => {
-										if (
-											((e.target as HTMLSelectElement).value === 'write') !==
-											writeUserIds.includes(user.id)
-										) {
+									items={[
+										{ value: 'read', label: $i18n.t('Read') },
+										{ value: 'write', label: $i18n.t('Write') }
+									]}
+									onChange={(nextPermission) => {
+										if ((nextPermission === 'write') !== writeUserIds.includes(user.id)) {
 											togglePrincipalWrite('user', user.id);
 										}
 									}}
-								>
-									<option value="read">{$i18n.t('Read')}</option>
-									<option value="write">{$i18n.t('Write')}</option>
-								</select>
+									triggerClass="flex h-7 items-center gap-1 rounded-lg bg-transparent px-2 text-sm text-gray-700 outline-none transition hover:bg-gray-100/70 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+								/>
 							{:else}
 								<Badge type={'info'} content={labels.read ?? $i18n.t('Read')} />
 							{/if}

@@ -7,6 +7,7 @@
 	import Textarea from '$lib/components/common/Textarea.svelte';
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import Check from '$lib/components/icons/Check.svelte';
 	import Search from '$lib/components/icons/Search.svelte';
@@ -269,27 +270,21 @@
 			</label>
 
 			<div class="flex items-center gap-2 p-1">
-				<select
+				<Select
 					id="group-share"
-					class="text-sm bg-transparent outline-hidden rounded-lg pl-2 pr-5"
+					ariaLabel={$i18n.t('Who can share to this group')}
+					align="end"
 					value={data?.config?.share ?? 'members'}
-					on:change={(e) => {
-						const value = e.currentTarget.value;
-						let shareValue;
-						if (value === 'false') {
-							shareValue = false;
-						} else if (value === 'true') {
-							shareValue = true;
-						} else {
-							shareValue = value;
-						}
+					items={[
+						{ value: false, label: $i18n.t('No one') },
+						{ value: 'members', label: $i18n.t('Members') },
+						{ value: true, label: $i18n.t('Anyone') }
+					]}
+					onChange={(shareValue) => {
 						data.config = { ...(data?.config ?? {}), share: shareValue };
 					}}
-				>
-					<option value={false}>{$i18n.t('No one')}</option>
-					<option value="members">{$i18n.t('Members')}</option>
-					<option value={true}>{$i18n.t('Anyone')}</option>
-				</select>
+					triggerClass="flex h-7 items-center gap-1.5 rounded-lg bg-transparent px-2 text-sm text-gray-800 outline-hidden transition hover:bg-gray-100/70 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+				/>
 			</div>
 		</div>
 	</div>

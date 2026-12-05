@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { estimateContextUsage, captureUsageCheckpoint } from '$lib/utils/contextUsage';
+	import { cloneSnapshot } from '$lib/utils/clone.svelte';
 	import { v4 as uuidv4 } from 'uuid';
 	import { toast } from 'svelte-sonner';
 	import { getContext, setContext, onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
@@ -1368,7 +1369,7 @@
 					webSearchEnabled: session.webSearchEnabled,
 					codeInterpreterEnabled: session.codeInterpreterEnabled
 				};
-				modelDefaults ??= structuredClone(nextDefaults);
+				modelDefaults ??= cloneSnapshot(nextDefaults);
 				for (const key of Object.keys(nextDefaults)) {
 					const previous = modelDefaults[key];
 					if (Array.isArray(previous)) {
@@ -1393,7 +1394,7 @@
 					}
 				}
 			} else {
-				modelDefaults = structuredClone(nextDefaults);
+				modelDefaults = cloneSnapshot(nextDefaults);
 			}
 
 			nextDefaults.webSearchEnabled &&= !!featureAvailable('web_search');
@@ -1812,7 +1813,8 @@
 		if (signal.aborted) return false;
 
 		if (loadedChat) {
-			const loadedTags = await getTagsById(localStorage.token, id, signal).catch(() => []);
+			try {
+				const loadedTags = await getTagsById(localStorage.token, id, signal).catch(() => []);
 			if (signal.aborted) return false;
 			chat = loadedChat;
 			tags = loadedTags;
@@ -1858,10 +1860,10 @@
 				session.history = nextHistory;
 				chatTitle.set(chatContent.title);
 
-				const nextParams = structuredClone(chatContent?.params ?? {});
+				const nextParams = cloneSnapshot(chatContent?.params ?? {});
 				delete nextParams.note_id;
 				session.params = nextParams;
-				session.chatFiles = structuredClone(chatContent?.files ?? []);
+				session.chatFiles = cloneSnapshot(chatContent?.files ?? []);
 
 				chatTaskLifecycle.setTasks(chat?.tasks ?? [], taskTicket);
 				serverContextUsage = chat?.context_usage ?? null;
@@ -1937,8 +1939,11 @@
 				}
 				return true;
 			}
+		} finally {
+			if (!signal.aborted && loading) loading = false;
 		}
-		chat = null;
+	}
+	chat = null;
 		if (!embedded) await goto('/');
 		else loading = false;
 		return false;
@@ -2180,7 +2185,7 @@
 	};
 
 	const submitPrompt = async (inputContent: string, inputFiles: any[]) => {
-		const _files = structuredClone(inputFiles);
+		const _files = cloneSnapshot(inputFiles);
 		session.chatFiles = collectTrackedChatFiles(session.chatFiles, _files);
 		const userMessageId = uuidv4();
 		insertSubmittedUserMessage(session.history, {
@@ -2349,7 +2354,7 @@
 				loadedChatIdProp = _chatId;
 				chatId.set(_chatId);
 				chatTitle.set(createdChat?.chat?.title ?? createdChat?.title ?? $i18n.t('Chat'));
-				const nextParams = structuredClone(createdChat?.chat?.params ?? {});
+				const nextParams = cloneSnapshot(createdChat?.chat?.params ?? {});
 				delete nextParams.note_id;
 				session.params = nextParams;
 				session.chatFiles = mergeTrackedFiles(session.chatFiles, createdChat?.chat?.files ?? []);
@@ -2478,7 +2483,7 @@
 					...q,
 					[$chatId]: [...(q[$chatId] ?? []), request]
 				})),
-			cloneFiles: (currentFiles) => structuredClone(currentFiles),
+			cloneFiles: (currentFiles) => cloneSnapshot(currentFiles),
 			clearQueuedInput: () => {
 				session.composer.setText('');
 				session.prompt = '';
@@ -2489,7 +2494,7 @@
 			prepareFinalInput: () => {
 				session.composer.setText('');
 				session.prompt = '';
-				const submittedFiles = structuredClone(session.files);
+				const submittedFiles = cloneSnapshot(session.files);
 				session.files = [];
 				session.composer.setText('');
 				return submittedFiles;
@@ -2517,7 +2522,7 @@
 	) => {
 		if (session.autoScroll) void scrollToBottom();
 		const _chatId = JSON.parse(JSON.stringify($chatId));
-		_history = structuredClone(_history);
+		_history = cloneSnapshot(_history);
 
 		if (!modelId && session.atSelectedModel) {
 			session.selectedModels = [session.atSelectedModel.id];
@@ -2549,7 +2554,7 @@
 		}
 		session.touchHistory();
 		await tick();
-		_history = structuredClone(session.history);
+		_history = cloneSnapshot(session.history);
 
 		for (const mid of targetModelIds) {
 			const model = $models.find((m) => m.id === mid);
@@ -2642,7 +2647,7 @@
 			chatFiles: session.chatFiles,
 			messages: _messages,
 			userFiles: userMessage?.files ?? [],
-			cloneTrackedFiles: (trackedFiles) => structuredClone(trackedFiles),
+			cloneTrackedFiles: (trackedFiles) => cloneSnapshot(trackedFiles),
 			isRasterImageContentType,
 			equal
 		});

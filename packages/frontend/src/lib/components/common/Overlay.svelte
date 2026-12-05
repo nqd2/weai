@@ -1,4 +1,5 @@
 <script>
+	import { fade } from 'svelte/transition';
 	import Spinner from './Spinner.svelte';
 
 	export let show = false;
@@ -9,7 +10,7 @@
 
 <div class="relative">
 	{#if show}
-		<div class="absolute w-full h-full flex">
+		<div class="absolute w-full h-full flex" transition:fade={{ duration: 150 }}>
 			<div
 				class="absolute rounded-sm"
 				style="inset: -10px; opacity: {opacity}; backdrop-filter: blur(5px);"

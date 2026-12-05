@@ -4,6 +4,7 @@
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import DocumentViewerShell from '$lib/components/common/DocumentViewerShell.svelte';
 	import OfficeDocumentPreview from '$lib/components/common/OfficeDocumentPreview.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 
 	export let chatId = '';
 	export let files: any[] = [];
@@ -233,11 +234,20 @@
 						</span>
 					</label>
 					<button class="ml-5 mt-1 text-[0.68rem] text-sky-600 hover:underline" type="button" on:click={() => openDocument(document)}>View file</button>
-					<select class="mt-2 ml-5 max-w-[calc(100%-1.5rem)] rounded-md border bg-transparent px-1.5 py-1 text-[0.68rem]" value={document.folder_id || rootFolderId} on:change={(event) => moveDocument(document.id, event.currentTarget.value)} aria-label={`Move ${document.filename}`}>
-						{#each folders.filter((folder) => folder.can_write) as folder (folder.id)}
-							<option value={folder.id}>{folder.is_personal_root ? 'Personal' : folder.name}</option>
-						{/each}
-					</select>
+					<div class="mt-2 ml-5 max-w-[calc(100%-1.5rem)]">
+						<Select
+							value={document.folder_id || rootFolderId}
+							ariaLabel={`Move ${document.filename}`}
+							items={folders
+								.filter((folder) => folder.can_write)
+								.map((folder) => ({
+									value: folder.id,
+									label: folder.is_personal_root ? 'Personal' : folder.name
+								}))}
+							onChange={(nextFolderId) => moveDocument(document.id, nextFolderId)}
+							triggerClass="flex w-full items-center justify-between gap-1.5 rounded-md border border-gray-200 bg-transparent px-2 py-1 text-[0.68rem] text-gray-700 outline-hidden transition hover:bg-gray-50 dark:border-white/[0.08] dark:text-gray-200 dark:hover:bg-white/[0.04]"
+						/>
+					</div>
 				</div>
 			{/each}
 		</div>

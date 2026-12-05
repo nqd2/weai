@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';
 	import ModelSettingsLabel from '$lib/components/workspace/Models/ModelSettingsLabel.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 	import {
 		getFreeCatalog,
 		getRouting,
@@ -360,21 +361,24 @@
 							{#each routing.config.groups[group] as candidate, index}
 								<div class="flex flex-col gap-2 rounded-xl border border-gray-100 bg-gray-50/60 p-2.5 text-xs dark:border-gray-850 dark:bg-gray-850/40">
 									<div class="flex flex-wrap items-end gap-2">
-										<label class="flex min-w-40 flex-1 flex-col gap-1 text-gray-600 dark:text-gray-400">
+										<div class="flex min-w-40 flex-1 flex-col gap-1 text-gray-600 dark:text-gray-400">
 											<span>{$i18n.t('Connection')}</span>
-											<select class={selectClass} bind:value={candidate.connection_id} required>
-												{#if !connectionsForGroup(group).some((connection) => connection.id === candidate.connection_id)}
-													<option class={optionClass} value={candidate.connection_id}
-														>{$i18n.t('Unavailable connection')}</option
-													>
-												{/if}
-												{#each connectionsForGroup(group) as connection (connection.id)}
-													<option class={optionClass} value={connection.id}
-														>{connection.url} · {connection.id.slice(0, 8)}</option
-													>
-												{/each}
-											</select>
-										</label>
+											<Select
+												ariaLabel={$i18n.t('Connection')}
+												bind:value={candidate.connection_id}
+												required
+												items={[
+													...(!connectionsForGroup(group).some((connection) => connection.id === candidate.connection_id)
+														? [{ value: candidate.connection_id, label: $i18n.t('Unavailable connection') }]
+														: []),
+													...connectionsForGroup(group).map((connection) => ({
+														value: connection.id,
+														label: `${connection.url} · ${connection.id.slice(0, 8)}`
+													}))
+												]}
+												triggerClass="flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-2.5 text-xs text-gray-800 outline-hidden transition hover:bg-gray-50 dark:border-white/[0.08] dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-white/[0.06]"
+											/>
+										</div>
 										<label class="flex min-w-44 flex-[1.5] flex-col gap-1 text-gray-600 dark:text-gray-400">
 											<span>{$i18n.t('Model ID')}</span>
 											<input class={inputClass} bind:value={candidate.model_id} required />

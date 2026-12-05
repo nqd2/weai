@@ -10,6 +10,7 @@
 	import Search from '$lib/components/icons/Search.svelte';
 	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';
 	import Check from '$lib/components/icons/Check.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 
 	import {
 		listGoogleDriveFiles,
@@ -334,16 +335,18 @@
 				</div>
 
 				<!-- Sort select -->
-				<select
+				<Select
 					bind:value={orderBy}
-					on:change={handleOrderChange}
-					aria-label={$i18n.t('Sort by')}
-					class="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-700 outline-none transition focus:border-blue-500 dark:border-white/[0.08] dark:bg-gray-900 dark:text-gray-200 dark:focus:border-blue-400"
-				>
-					<option value="modified">{$i18n.t('Last modified')}</option>
-					<option value="viewed">{$i18n.t('Last opened')}</option>
-					<option value="name">{$i18n.t('Name (A-Z)')}</option>
-				</select>
+					onChange={handleOrderChange}
+					ariaLabel={$i18n.t('Sort by')}
+					align="end"
+					items={[
+						{ value: 'modified', label: $i18n.t('Last modified') },
+						{ value: 'viewed', label: $i18n.t('Last opened') },
+						{ value: 'name', label: $i18n.t('Name (A-Z)') }
+					]}
+					triggerClass="flex h-7 items-center justify-between gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-xs text-gray-700 outline-none transition hover:bg-gray-50 focus:border-blue-500 dark:border-white/[0.08] dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-white/[0.06] dark:focus:border-blue-400"
+				/>
 
 				<!-- List / Grid toggle -->
 				<div

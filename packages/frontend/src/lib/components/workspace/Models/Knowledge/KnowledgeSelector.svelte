@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, getContext, createEventDispatcher, tick } from 'svelte';
+	import { onMount, onDestroy, getContext, createEventDispatcher, tick } from 'svelte';
 	import { searchKnowledgeBases } from '$lib/apis/knowledge/base';
 	import { searchKnowledgeFiles } from '$lib/apis/knowledge/files';
 

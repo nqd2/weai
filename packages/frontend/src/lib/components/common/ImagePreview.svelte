@@ -5,6 +5,7 @@
 	import fileSaver from 'file-saver';
 	const { saveAs } = fileSaver;
 
+	import { fade } from 'svelte/transition';
 	import { WEAI_BASE_URL } from '$lib/constants';
 	import { settings } from '$lib/stores';
 	import { matchKeybinding, Shortcut } from '$lib/shortcuts';
@@ -44,7 +45,6 @@
 		focusTrap?.deactivate();
 		focusTrap = null;
 		window.removeEventListener('keydown', handleKeyDown);
-		document.body.removeChild(previewElement);
 		document.body.style.overflow = 'unset';
 	}
 
@@ -73,6 +73,8 @@
 		aria-label={alt || $i18n.t('Image')}
 		tabindex="-1"
 		class="modal fixed top-0 right-0 left-0 bottom-0 bg-black text-white w-full min-h-screen h-screen flex justify-center z-9999 overflow-hidden overscroll-contain"
+		in:fade={{ duration: 160 }}
+		out:fade={{ duration: 130 }}
 	>
 		<div class=" absolute left-0 w-full flex justify-between select-none z-20">
 			<div>

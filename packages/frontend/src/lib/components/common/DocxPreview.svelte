@@ -42,7 +42,6 @@
 
 	const clearPreview = () => {
 		if (containerEl) containerEl.innerHTML = '';
-		anchors.clear();
 		if (styleEl) styleEl.innerHTML = '';
 		fallbackHtml = '';
 		error = false;
@@ -192,15 +191,11 @@
 			if (!outerContainer) return;
 			resizeObserver = new ResizeObserver(() => {
 				updateFitScale();
-				void tick().then(updateCommentMarkers);
 			});
 			resizeObserver.observe(outerContainer);
 			updateFitScale();
 		});
 	});
-
-	$: if (!loading && selectedComment) void tick().then(updateCommentMarkers);
-	$: if (docxScale && !loading) void tick().then(updateCommentMarkers);
 
 	onDestroy(() => {
 		renderId += 1;

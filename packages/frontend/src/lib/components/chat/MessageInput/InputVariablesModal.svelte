@@ -9,6 +9,7 @@
 	import Modal from '$lib/components/common/Modal.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import MapSelector from '$lib/components/common/Valves/MapSelector.svelte';
+	import Select from '$lib/components/common/Select.svelte';
 
 	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 
@@ -155,21 +156,25 @@
 										<div class="flex mt-0.5 mb-0.5 space-x-2">
 											<div class=" flex-1">
 												{#if variables[variable]?.type === 'select'}
-													<select
-														class="w-full rounded-lg py-2 px-4 text-sm dark:text-gray-300 dark:bg-gray-850 outline-hidden border border-gray-100/30 dark:border-gray-850/30"
-														bind:value={variableValues[variable]}
+													<Select
 														id="input-variable-{idx}"
+														ariaLabel={getVariableLabel(variable)}
+														bind:value={variableValues[variable]}
+														placeholder={variables[variable]?.placeholder ?? $i18n.t('Select an option')}
 														required={variables[variable]?.required ?? false}
-													>
-														<option value="" disabled>
-															{variables[variable]?.placeholder ?? $i18n.t('Select an option')}
-														</option>
-														{#each variables[variable]?.options ?? [] as option}
-															<option value={option}>
-																{option}
-															</option>
-														{/each}
-													</select>
+														items={[
+															{
+																value: '',
+																label: variables[variable]?.placeholder ?? $i18n.t('Select an option'),
+																disabled: true
+															},
+															...(variables[variable]?.options ?? []).map((option) => ({
+																value: option,
+																label: String(option)
+															}))
+														]}
+														triggerClass="flex w-full items-center justify-between gap-2 rounded-lg border border-gray-100/30 bg-white px-4 py-2 text-sm text-gray-800 outline-hidden transition hover:bg-gray-50 dark:border-gray-850/30 dark:bg-gray-850 dark:text-gray-300 dark:hover:bg-gray-800/70"
+													/>
 												{:else if variables[variable]?.type === 'checkbox'}
 													<div class="flex items-center space-x-2">
 														<div class="relative flex justify-center items-center gap-2">

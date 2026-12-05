@@ -12,6 +12,7 @@
 	import NativeSelect from './NativeSelect.svelte';
 	import MultiSelect from './MultiSelect.svelte';
 	import MapSelector from './Valves/MapSelector.svelte';
+	import Select from './Select.svelte';
 
 	export let valvesSpec = null;
 	export let valves = {};
@@ -77,25 +78,23 @@
 				<div class="flex mt-0.5 mb-0.5 space-x-2">
 					<div class=" flex-1 min-w-0">
 						{#if displaySpec.properties[property]?.enum ?? null}
-							<select
-								class="w-full rounded-lg py-2 px-4 text-sm dark:text-gray-300 dark:bg-gray-850 outline-hidden border border-gray-100/30 dark:border-gray-850/30"
-								aria-label={displaySpec.properties[property].title}
+							<Select
+								ariaLabel={displaySpec.properties[property].title}
 								bind:value={valves[property]}
-								on:change={() => {
+								items={displaySpec.properties[property].enum.map((option) => ({
+									value: option,
+									label: resolveLocalizedString(
+										String(option),
+										meta?.i18n,
+										$i18n.language,
+										`${prefix}.${property}.enum.${option}`
+									)
+								}))}
+								onChange={() => {
 									dispatch('change');
 								}}
-							>
-								{#each displaySpec.properties[property].enum as option}
-									<option value={option} selected={option === valves[property]}>
-										{resolveLocalizedString(
-											String(option),
-											meta?.i18n,
-											$i18n.language,
-											`${prefix}.${property}.enum.${option}`
-										)}
-									</option>
-								{/each}
-							</select>
+								triggerClass="flex w-full items-center justify-between gap-2 rounded-lg border border-gray-100/30 bg-white px-4 py-2 text-sm text-gray-800 outline-hidden transition hover:bg-gray-50 dark:border-gray-850/30 dark:bg-gray-850 dark:text-gray-300 dark:hover:bg-gray-800/70"
+							/>
 						{:else if (displaySpec.properties[property]?.type ?? null) === 'boolean'}
 							<div class="flex justify-between items-center">
 								<div class="text-xs text-gray-500">

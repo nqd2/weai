@@ -2,6 +2,8 @@
 	import { getContext } from 'svelte';
 	import Modal from '../common/Modal.svelte';
 	import XMark from '../icons/XMark.svelte';
+	import Select from '../common/Select.svelte';
+	import MultiSelect from '../common/MultiSelect.svelte';
 
 	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 	export let data;
@@ -83,36 +85,36 @@
 						</p>
 					{/if}
 					{#if field.type === 'array'}
-						<select
-							{id}
-							multiple
-							{required}
-							aria-describedby={field.description ? `${id}-description` : undefined}
-							class="w-full rounded-lg py-2 px-4 text-sm dark:text-gray-300 dark:bg-gray-850 outline-hidden border border-gray-100/30 dark:border-gray-850/30"
+						<MultiSelect
+							className="w-full"
+							placeholder={$i18n.t('Select an option')}
 							bind:value={values[name]}
-						>
-							{#each options(field.items ?? {}) as option}
-								<option value={option.const}>{option.title ?? option.const}</option>
-							{/each}
-						</select>
+							options={options(field.items ?? {}).map((option) => ({
+								value: option.const,
+								label: option.title ?? option.const
+							}))}
+						/>
 					{:else if field.type === 'boolean' || options(field).length}
-						<select
+						<Select
 							{id}
 							{required}
-							aria-describedby={field.description ? `${id}-description` : undefined}
-							class="w-full rounded-lg py-2 px-4 text-sm dark:text-gray-300 dark:bg-gray-850 outline-hidden border border-gray-100/30 dark:border-gray-850/30"
+							ariaDescribedby={field.description ? `${id}-description` : undefined}
+							ariaLabel={field.title ?? name}
 							bind:value={values[name]}
-						>
-							<option value={undefined}>{$i18n.t('Select an option')}</option>
-							{#if field.type === 'boolean'}
-								<option value={true}>{$i18n.t('Yes')}</option>
-								<option value={false}>{$i18n.t('No')}</option>
-							{:else}
-								{#each options(field) as option}
-									<option value={option.const}>{option.title ?? option.const}</option>
-								{/each}
-							{/if}
-						</select>
+							items={[
+								{ value: undefined, label: $i18n.t('Select an option') },
+								...(field.type === 'boolean'
+									? [
+											{ value: true, label: $i18n.t('Yes') },
+											{ value: false, label: $i18n.t('No') }
+										]
+									: options(field).map((option) => ({
+											value: option.const,
+											label: option.title ?? option.const
+										})))
+							]}
+							triggerClass="flex w-full items-center justify-between gap-2 rounded-lg border border-gray-100/30 bg-white px-4 py-2 text-sm text-gray-800 outline-hidden transition hover:bg-gray-50 dark:border-gray-850/30 dark:bg-gray-850 dark:text-gray-300 dark:hover:bg-gray-800/70"
+						/>
 					{:else if field.type === 'number' || field.type === 'integer'}
 						<input
 							{id}

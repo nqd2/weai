@@ -21,6 +21,7 @@
 	import equal from 'fast-deep-equal';
 	import { formatMessageTimestamp, formatMessageTimestampFull } from '$lib/utils/dateTime';
 	import { getDeepestChildId } from '$lib/utils/history';
+	import { cloneSnapshot } from '$lib/utils/clone.svelte';
 	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 
 	export let chatId;
@@ -64,14 +65,14 @@
 
 	let selectedModelIdx = null;
 
-	let message = structuredClone(history.messages[messageId]);
+	let message = cloneSnapshot(history.messages[messageId]);
 	$: if (history.messages) {
 		const source = history.messages[messageId];
 		if (source) {
 			if (message.content !== source.content || message.done !== source.done) {
-				message = structuredClone(source);
+				message = cloneSnapshot(source);
 			} else if (!equal(message, source)) {
-				message = structuredClone(source);
+				message = cloneSnapshot(source);
 			}
 		}
 	}

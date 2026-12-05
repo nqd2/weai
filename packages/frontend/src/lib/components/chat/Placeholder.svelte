@@ -166,7 +166,7 @@
 							<img
 								src="/favicon.png"
 								alt=""
-								class="size-9 @sm:size-10 rounded-2xl"
+								class="size-8 @sm:size-10 rounded-2xl"
 								aria-hidden="true"
 								draggable="false"
 							/>
@@ -174,10 +174,10 @@
 					</div>
 
 					<h2
-						class=" text-2xl @sm:text-2xl line-clamp-1 flex items-center"
+						class="text-xl @sm:text-2xl leading-tight flex items-center text-left"
 						in:fade={{ duration: 100 }}
 					>
-						<span class="line-clamp-1">{greetingText}</span>
+						<span class="line-clamp-2 @sm:line-clamp-1">{greetingText}</span>
 					</h2>
 				</div>
 

@@ -92,5 +92,22 @@
         "Fixed connection interruptions and unclear tool failure messages when accessing external Google files."
       ]
     }
+  },
+  "0.5.0": {
+    "released_at": "2026-12-05",
+    "sections": {
+      "Added": [
+        "Interactive cards, forms, and charts directly inside chat replies so you can review structured data, fill inputs, and submit actions without leaving the conversation.",
+        "Expanded Google Workspace support across Docs, Sheets, Slides, Drive, and Gmail, including direct inspection of Excel and spreadsheet files from chat."
+      ],
+      "Improved": [
+        "Smoother confirmation prompts in chat with clearer action previews and file context before connected tools make changes or send messages.",
+        "Consistent, responsive WeAI dropdown menus, selectors, and pop-up windows across chat, Settings, Workspace, Analytics, and document previews."
+      ],
+      "Fixed": [
+        "Fixed an issue in Word document previews where comment highlights and markers could get out of sync or show a preview error when switching files.",
+        "Fixed errors when copying or restoring chat responses containing attachments or rich cards, and improved reliability when multiple tasks run at the same time."
+      ]
+    }
   }
 }
