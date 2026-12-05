@@ -362,29 +362,34 @@
 				editable,
 				autofocus: messageInput,
 				onTransaction: ({ transaction }) => {
-					if (!editor) return;
+					if (destroyed || !editor || editor.isDestroyed || !element?.isConnected) return;
 					if (!pendingUpdate) {
 						pendingUpdate = requestAnimationFrame(() => {
 							pendingUpdate = null;
 							if (editor && !editor.isDestroyed) editorRevision += 1;
 						});
 					}
-					if (jsonValue === '' || transaction.before !== editor.state.doc) {
+					const docChanged = transaction.docChanged || transaction.before !== editor.state.doc;
+					if (jsonValue === '' || docChanged) {
 						serializeContent(richText);
 					}
-					onChange({ html: htmlValue, json: jsonValue, md: mdValue });
+					if (docChanged || transaction.selectionSet) {
+						onChange({ html: htmlValue, json: jsonValue, md: mdValue });
+					}
 					if (transaction.getMeta('paste')) onPasted?.();
 
-					if (json) {
-						value = jsonValue;
-					} else if (raw) {
-						value = htmlValue;
-					} else {
-						const nextMd = preserveBreaks ? mdValue : mdValue.replace(/<br\/>/g, '');
-						if (value !== nextMd) {
-							value = nextMd;
-							if (editor.isActive('paragraph') && value === '') {
-								editor.commands.clearContent();
+					if (docChanged) {
+						if (json) {
+							value = jsonValue;
+						} else if (raw) {
+							value = htmlValue;
+						} else {
+							const nextMd = preserveBreaks ? mdValue : mdValue.replace(/<br\/>/g, '');
+							if (value !== nextMd) {
+								value = nextMd;
+								if (editor.isActive('paragraph') && value === '') {
+									editor.commands.clearContent();
+								}
 							}
 						}
 					}
@@ -436,9 +441,9 @@
 		destroyed = true;
 		if (pendingUpdate) cancelAnimationFrame(pendingUpdate);
 		provider?.destroy();
-		if (editor) {
-			editor.destroy();
-			editor = null;
+		const activeEditor = untrack(() => editor);
+		if (activeEditor) {
+			activeEditor.destroy();
 		}
 	});
 </script>

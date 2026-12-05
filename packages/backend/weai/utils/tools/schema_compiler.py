@@ -5,7 +5,7 @@ import inspect
 import logging
 import re
 from functools import cache, partial, update_wrapper, wraps
-from typing import Any, Callable, Optional, Type, get_args, get_type_hints
+from typing import Any, Awaitable, Callable, Optional, Type, get_args, get_type_hints
 
 from fastapi import HTTPException
 from langchain_core.utils.function_calling import (

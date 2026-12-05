@@ -297,7 +297,7 @@
 	const pruneTabs = () => {
 		const hadTabs = tabs.tabs.length > 0;
 		for (const tab of tabs.tabs) {
-			if (tab.kind === 'side' || tab.kind === 'chat') continue;
+			if (tab.kind === 'chat') continue;
 			const available = availableViews.some((view) => view.kind === tab.kind && view.available);
 			if (!available) {
 				tabs = removeTab(tabs, tab.id);
@@ -315,8 +315,14 @@
 			tabs = setFullWidthTabs(emptyTabs(), fullWidth, title);
 			sideChatNumber = 0;
 			hasOpenedTabs = false;
+			if (!chatId && !showFilesTab) {
+				showTabs.set(false);
+			}
 		}
 		tabsChatId = chatId;
+	}
+	$: if ($showTabs === true && !tabs.tabs.length && !canOpenNewTab && !fullWidth) {
+		showTabs.set(false);
 	}
 	$: if ($showTabs === true && !tabs.tabs.length) {
 		const options = availableViews
@@ -386,7 +392,7 @@
 		mediaQuery.addEventListener('change', handleMediaQuery);
 		handleMediaQuery(mediaQuery);
 		expanded = localStorage.getItem('chatTabsLayout') === 'full';
-		if (expanded && largeScreen && !$showTabs) showTabs.set(true);
+		if (expanded && largeScreen && !$showTabs && chatId && hasMessages) showTabs.set(true);
 
 		let isDestroyed = false;
 

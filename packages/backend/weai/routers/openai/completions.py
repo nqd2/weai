@@ -632,6 +632,7 @@ async def responses(
     request.state.model_id = model_id
 
     await authorize_model(user, model_id)
+    bypass_system_prompt = getattr(request.state, 'bypass_system_prompt', False)
     if not bypass_system_prompt and not getattr(request.state, 'metadata', None):
         allow_system_prompt = (
             user is None

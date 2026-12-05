@@ -52,7 +52,14 @@ from weai.utils.chat_runtime.tool_resolution import ToolResolutionAdapters, reso
 from weai.utils.chat_runtime.web_search import WebSearchAdapters, run_chat_web_search
 from weai.utils.context_compaction import apply_summary_checkpoint, compact_messages_for_request
 from weai.utils.memory import add_memory_context
-from weai.utils.message_tree import add_or_update_system_message, add_or_update_user_message, get_content_from_message, get_last_user_message, get_system_message
+from weai.utils.message_tree import (
+    add_or_update_system_message,
+    add_or_update_user_message,
+    get_content_from_message,
+    get_last_user_message,
+    get_system_message,
+    set_last_user_message_content,
+)
 from weai.utils.text_utils import is_raster_image_content_type
 from weai.utils.oauth.sso_manager import get_system_oauth_token
 from weai.utils.payload import apply_params_to_form_data, apply_system_prompt_to_body, resolve_system_prompt

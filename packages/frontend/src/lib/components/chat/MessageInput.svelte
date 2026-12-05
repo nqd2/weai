@@ -1151,7 +1151,9 @@
 													id={inputId}
 													editable={!showInputModal}
 													onChange={(content) => {
-														session.prompt = content.md;
+														if (session.prompt !== content.md) {
+															session.prompt = content.md;
+														}
 														inputContent = content;
 														command = getCommand();
 													}}

@@ -173,14 +173,12 @@
 	};
 
 	onDestroy(() => {
-		if (activeHoverPreview.close === closeHoverPreview) activeHoverPreview.close = null;
 		if (longPressTimer) clearTimeout(longPressTimer);
 		clearExpandTimer();
 	});
 
 	// Click handler
 	const handleClick = (e: MouseEvent) => {
-		openPreview = false;
 		if (renaming) return;
 		if (didLongPress) {
 			didLongPress = false;

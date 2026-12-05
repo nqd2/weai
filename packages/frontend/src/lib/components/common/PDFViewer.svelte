@@ -348,7 +348,6 @@
 		}
 
 		sceneElement.replaceChildren(...wrappers);
-		void renderCommentMarkers();
 		lastRenderedZoom = 1;
 		renderedPage = singlePage ? selectedPage : 0;
 		initPanzoom();

@@ -109,5 +109,15 @@
         "Fixed errors when copying or restoring chat responses containing attachments or rich cards, and improved reliability when multiple tasks run at the same time."
       ]
     }
+  },
+  "0.5.1": {
+    "released_at": "2026-12-05",
+    "sections": {
+      "Fixed": [
+        "Fixed an issue where sending a message in chat could fail immediately with an unexpected error before a reply started.",
+        "Fixed an issue where the side chat panel could remain visible on the New Chat screen or open automatically when starting a conversation.",
+        "Fixed an issue where clicking New Chat right after starting a conversation could keep the previous chat on screen, and resolved stability issues when opening PDF previews, file lists, and saved prompts."
+      ]
+    }
   }
 }

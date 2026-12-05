@@ -69,8 +69,14 @@ def test_release_0_5_0_and_load_releases_order():
     assert entry_050.released_at == date(2026, 12, 5)
     assert set(entry_050.sections) == {'Added', 'Improved', 'Fixed'}
 
+    validate_release_build('0.5.1')
+    entry_051 = load_release('0.5.1')
+    assert entry_051.released_at == date(2026, 12, 5)
+    assert set(entry_051.sections) == {'Fixed'}
+
     all_releases = load_releases()
     assert [item.version for item in all_releases] == [
+        '0.5.1',
         '0.5.0',
         '0.4.1',
         '0.4.0',
@@ -86,7 +92,7 @@ def test_release_0_5_0_and_load_releases_order():
     assert [item.version for item in capped] == ['0.2.0', '0.1.1', '0.1.0']
 
     repo_root = Path(__file__).resolve().parents[3]
-    validate_workspace_version_alignment('0.5.0', repo_root)
+    validate_workspace_version_alignment('0.5.1', repo_root)
 
 
 def test_version_scheme_enforces_bugfix_and_section_rules(tmp_path):

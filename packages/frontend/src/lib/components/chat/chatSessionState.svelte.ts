@@ -21,7 +21,7 @@ export interface ComposerHandlers {
  * transitions never drop or target a stale component reference.
  */
 export class ComposerCommandChannel {
-	private handlers = $state.raw<ComposerHandlers | null>(null);
+	private handlers: ComposerHandlers | null = null;
 	private pendingFocus: FocusOptions | null = null;
 	private pendingText: string | null = null;
 

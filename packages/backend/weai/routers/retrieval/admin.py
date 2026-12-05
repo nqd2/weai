@@ -7,6 +7,7 @@ import shutil
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from weai.config.paths_storage import UPLOAD_DIR
 from weai.constants import ERROR_MESSAGES

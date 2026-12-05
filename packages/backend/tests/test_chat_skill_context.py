@@ -174,3 +174,9 @@ async def test_selected_terminal_skill_decodes_name_and_loads_context():
     )
     assert result.resolved_skill_ids == {terminal_skill['id']}
     assert form_data['messages'][0]['content'].endswith(f'{terminal_skill["id"]}:False')
+
+
+def test_payload_pipeline_exports_set_last_user_message_content():
+    from weai.utils.chat_runtime import payload_pipeline
+
+    assert payload_pipeline.set_last_user_message_content is set_last_user_message_content

@@ -3,6 +3,7 @@ from __future__ import annotations
 import gc
 import logging
 import os
+from collections.abc import Callable
 
 import tiktoken
 from fastapi import HTTPException, Request

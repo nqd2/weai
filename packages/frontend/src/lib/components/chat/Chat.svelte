@@ -5,7 +5,7 @@
 	import { toast } from 'svelte-sonner';
 	import { getContext, setContext, onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { get, writable, type Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
@@ -1638,7 +1638,10 @@
 
 	const initNewChat = async () => {
 		loading = true;
-		if (!embedded && $showTabs === 'side') showTabs.set(false);
+		if (!embedded) {
+			showTabs.set(false);
+			sideChatRequest.set(null);
+		}
 		const signal = startChatLoad();
 		modelDefaults = null;
 		clearTimeout(saveControlsTimer);
@@ -3310,6 +3313,12 @@
 	$effect(() => {
 		const currentHistory = session.history;
 		untrack(() => onHistoryChange(currentHistory));
+	});
+
+	afterNavigate(({ to }) => {
+		if (!embedded && !chatIdProp && to?.url.pathname === '/' && ($chatId || session.history.currentId)) {
+			void initNewChat();
+		}
 	});
 
 	onMount(() => {

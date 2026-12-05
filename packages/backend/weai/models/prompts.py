@@ -495,7 +495,7 @@ class PromptsTable:
                     prompt.name != form_data.name
                     or prompt.command != form_data.command
                     or prompt.content != form_data.content
-                    or (form_data.tags is not None and ar_ow_prompt.tags != form_data.tags)
+                    or (form_data.tags is not None and prompt.tags != form_data.tags)
                 )
 
                 # Update prompt fields
@@ -508,7 +508,7 @@ class PromptsTable:
                     prompt.meta = form_data.meta or prompt.meta
 
                     if form_data.tags is not None:
-                        ar_ow_prompt.tags = form_data.tags
+                        prompt.tags = form_data.tags
 
                 prompt.updated_at = int(time.time())
 
@@ -522,7 +522,7 @@ class PromptsTable:
                         'command': prompt.command,
                         'data': form_data.data or {},
                         'meta': form_data.meta or {},
-                        'tags': form_data.tags if form_data.tags is not None else (ar_ow_prompt.tags or []),
+                        'tags': form_data.tags if form_data.tags is not None else (prompt.tags or []),
                         'access_grants': [grant.model_dump() for grant in current_access_grants],
                     }
 
@@ -564,7 +564,7 @@ class PromptsTable:
                 prompt.command = command
 
                 if tags is not None:
-                    ar_ow_prompt.tags = tags
+                    prompt.tags = tags
 
                 prompt.updated_at = int(time.time())
                 await session.commit()
@@ -600,7 +600,7 @@ class PromptsTable:
                     prompt.content = snapshot.get('content', prompt.content)
                     prompt.data = snapshot.get('data', prompt.data)
                     prompt.meta = snapshot.get('meta', prompt.meta)
-                    ar_ow_prompt.tags = snapshot.get('tags', ar_ow_prompt.tags)
+                    prompt.tags = snapshot.get('tags', prompt.tags)
                     # Note: command and access_grants are not restored from snapshot
 
                 prompt.version_id = version_id

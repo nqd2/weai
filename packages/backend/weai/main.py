@@ -78,7 +78,6 @@ from weai.routers import (
     utils,
 )
 import weai.socket.server as _socket_server
-import weai.socket.server as _socket_server
 from weai.utils import logger
 from weai.utils.asgi_middleware import AppHTTPMiddleware, BrowserCORSMiddleware
 from weai.utils.audit import AuditLevel, AuditLoggingMiddleware
