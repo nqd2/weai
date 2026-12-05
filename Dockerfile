@@ -2,7 +2,7 @@
 FROM node:22-alpine AS frontend
 ARG VITE_WEAI_BACKEND_URL=""
 ARG NPM_MAX_SOCKETS=2
-ARG FRONTEND_BUILD_MAX_OLD_SPACE_MB=4096
+ARG FRONTEND_BUILD_MAX_OLD_SPACE_MB=8192
 ENV VITE_WEAI_BACKEND_URL=${VITE_WEAI_BACKEND_URL}
 WORKDIR /src/packages/frontend
 COPY packages/frontend/package.json packages/frontend/package-lock.json ./
