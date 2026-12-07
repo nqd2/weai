@@ -39,7 +39,7 @@ build_image:
     UV_CONCURRENT_INSTALLS: "2"
     UV_CONCURRENT_BUILDS: "1"
     NPM_MAX_SOCKETS: "2"
-    FRONTEND_BUILD_MAX_OLD_SPACE_MB: "8192"
+    FRONTEND_BUILD_MAX_OLD_SPACE_MB: "4096"
     GOOGLE_CLI_RATE_LIMIT_KBPS: "3072"
   script:
     - |
@@ -100,7 +100,7 @@ verify_dev_health:
   script:
     - apk add --no-cache curl
     - echo "[+] Checking dev health endpoint..."
-    - curl -f -s http://weai-dev-app:8080/health | grep -q "true"
+    - curl -f -s http://100.80.32.100:18082/health | grep -q "true"
     - echo "[+] Dev healthcheck PASSED!"
   rules:
     - if: $CI_COMMIT_BRANCH == "dev"
@@ -113,7 +113,7 @@ verify_prod_health:
   script:
     - apk add --no-cache curl
     - echo "[+] Checking prod health endpoint..."
-    - curl -f -s http://weai-prod-app:8080/health | grep -q "true"
+    - curl -f -s http://100.80.32.100:18081/health | grep -q "true"
     - echo "[+] Prod healthcheck PASSED!"
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
