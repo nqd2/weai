@@ -11,8 +11,6 @@ variables:
 contract_test:
   stage: test
   image: python:3.11-slim
-  tags:
-    - local
   script:
     - pip install --no-cache-dir pytest pyyaml
     - pytest packages/backend/tests/test_ci_pipeline_contract.py packages/backend/tests/test_release_manifest.py
