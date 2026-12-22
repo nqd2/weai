@@ -54,6 +54,8 @@ COPY packages/harness/harness /app/packages/harness/harness
 COPY packages/backend/weai ./weai
 RUN chmod -R a+rX /app/packages/harness/harness && chmod a+rx weai weai/agent_runtime && chmod -R a+rX weai/agent_runtime/skills
 COPY scripts/check_release_manifest.py /app/scripts/
+COPY packages/frontend/package.json /app/packages/frontend/package.json
+COPY packages/frontend/src/lib/components/common/BuildVersion.svelte /app/packages/frontend/src/lib/components/common/BuildVersion.svelte
 ARG WEAI_RELEASE_VERSION=dev
 ENV WEAI_RELEASE_VERSION=${WEAI_RELEASE_VERSION}
 RUN python /app/scripts/check_release_manifest.py
@@ -65,7 +67,7 @@ ENV PYTHONPATH="/app/packages/backend:/app/packages/harness" \
     AGENT_RUNTIME_GOOGLE_CLI_DIR=/opt/google-workspace-cli/bin \
     PORT=8080 \
     PYTHONUNBUFFERED=1
-RUN python -c "import harness.plugins.a2ui.catalog, weai.utils.a2ui"
+RUN WEAI_SECRET_KEY=build-check-only python -c "import harness.plugins.a2ui.catalog, weai.utils.a2ui"
 RUN mkdir -p /app/data
 FROM sandbox-runtime AS runtime
 COPY --from=frontend /src/packages/frontend/build ./weai/frontend
