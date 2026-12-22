@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import socket
+import stat
 import sys
 import threading
 import time
@@ -30,7 +32,7 @@ from guardrails import (  # noqa: E402
     truncate_output,
     verify_bearer_token,
 )
-from server import ServerConfig, create_app  # noqa: E402
+from server import ServerConfig, _atomic_write_text, create_app  # noqa: E402
 
 
 def _free_port() -> int:
@@ -201,6 +203,40 @@ def test_truncate_output_bounds_large_text() -> None:
     assert 'truncated' in result
     assert result.startswith('A')
     assert result.endswith('B')
+
+
+def test_atomic_write_text_sets_0644_for_new_and_preserves_existing_mode(tmp_path: Path, monkeypatch) -> None:
+    target = tmp_path / 'site' / 'index.html'
+    chmod_calls: list[tuple[str, int]] = []
+    real_chmod = os.chmod
+
+    def _recording_chmod(path, mode):
+        chmod_calls.append((str(path), stat.S_IMODE(mode)))
+        if os.name == 'posix':
+            return real_chmod(path, mode)
+        return None
+
+    import server as server_mod
+
+    fake_os = type('FakeOS', (), {'name': 'posix', 'chmod': staticmethod(_recording_chmod), 'fdopen': os.fdopen, 'replace': os.replace, 'unlink': os.unlink})
+    monkeypatch.setattr(server_mod, 'os', fake_os)
+
+    # New file gets 0o644 (readable by nginx worker inside container)
+    _atomic_write_text(target, '<h1>hi</h1>\n')
+    assert len(chmod_calls) == 1
+    assert chmod_calls[0][1] == 0o644
+
+    # Existing file preserves its current mode
+    expected_mode = stat.S_IMODE(target.stat().st_mode)
+    if real_os_is_posix := (os.name == 'posix'):
+        real_chmod(target, 0o755)
+        expected_mode = 0o755
+    _atomic_write_text(target, '<h1>updated</h1>\n')
+    assert len(chmod_calls) == 2
+    assert chmod_calls[1][1] == expected_mode
+    if real_os_is_posix:
+        assert stat.S_IMODE(target.stat().st_mode) == 0o755
+    assert target.read_text(encoding='utf-8') == '<h1>updated</h1>\n'
 
 
 def test_http_auth_fail_closed_when_token_missing(tmp_path: Path) -> None:

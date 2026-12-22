@@ -19,7 +19,7 @@ ExecStart=/home/vietnh/services/node1-terminal-mcp/.venv/bin/python /home/vietnh
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=15
-UMask=0077
+UMask=0022
 StandardOutput=journal
 StandardError=journal
 

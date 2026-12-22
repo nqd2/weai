@@ -22,6 +22,7 @@ import asyncio
 import json
 import os
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -150,10 +151,13 @@ def _build_shell_argv(command: str) -> list[str]:
 
 def _atomic_write_text(target: Path, content: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
+    mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else 0o644
     fd, tmp_name = tempfile.mkstemp(prefix='.node1_mcp_', dir=str(target.parent))
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='') as handle:
             handle.write(content)
+        if os.name == 'posix':
+            os.chmod(tmp_name, mode)
         os.replace(tmp_name, target)
     except Exception:
         try:
