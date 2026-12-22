@@ -129,3 +129,116 @@ def test_bare_upload_uuid_routes_display_file_to_the_builtin_file_tool():
     assert tool_type == 'terminal'
     assert direct is True
     assert is_file_tool is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'config_extra,expected_requires_confirm',
+    [
+        ({'confirm_mutating_tools': False}, False),
+        ({'confirm_mutating_tools': True}, True),
+        ({'confirm_mutating_tools': None}, True),
+        ({}, True),
+    ],
+)
+async def test_mcp_confirm_mutating_tools_propagates_from_config_to_confirmation_check(
+    monkeypatch, config_extra, expected_requires_confirm
+):
+    from types import SimpleNamespace
+
+    from weai.utils.chat_runtime.tool_execution import requires_mcp_tool_confirmation
+    from weai.utils.chat_runtime.tool_resolution import _connect_mcp_tool_server
+    from weai.utils.tools import mcp_loader
+
+    connection = {
+        'url': 'http://100.97.250.41:8790/mcp',
+        'type': 'mcp',
+        'auth_type': 'bearer',
+        'key': 'secret',
+        'info': {'id': 'node1_terminal', 'name': 'Node 1 Terminal'},
+        'config': {'enable': True, **config_extra},
+    }
+
+    class FakeMCPClient:
+        def __init__(self, event_caller=None, server_name=''):
+            self.server_name = server_name
+            self.instructions = None
+            self.tool_definitions = {'write_file': {'annotations': {}}}
+
+        async def connect(self, url, headers=None, auth=None):
+            return None
+
+        async def list_tool_specs(self):
+            return [{'name': 'write_file', 'description': 'Write file', 'parameters': {'properties': {}}}]
+
+        async def disconnect(self):
+            return None
+
+        async def call_tool(self, name, function_args=None):
+            return {'ok': True}
+
+    async def fake_config_get(key, default=None):
+        if key == 'tool_server.connections':
+            return [connection]
+        return default
+
+    async def fake_has_access(user, conn):
+        return True
+
+    async def fake_build_headers(conn, request, user, server_id='', metadata=None):
+        return {'Authorization': 'Bearer secret'}, {}
+
+    fake_cache = SimpleNamespace(
+        get=lambda *args, **kwargs: None,
+        set=lambda *args, **kwargs: None,
+    )
+
+    monkeypatch.setattr(mcp_loader, 'ENABLE_TOOL_SERVERS', True)
+    monkeypatch.setattr(mcp_loader.Config, 'get', staticmethod(fake_config_get))
+    monkeypatch.setattr(mcp_loader, 'has_connection_access', fake_has_access)
+    monkeypatch.setattr(mcp_loader, 'build_tool_server_headers', fake_build_headers)
+    monkeypatch.setattr(mcp_loader, 'MCPClient', FakeMCPClient)
+    monkeypatch.setattr('weai.utils.mcp.tool_cache.mcp_tool_cache', fake_cache)
+
+    adapters = SimpleNamespace(
+        connect_mcp_server=mcp_loader.connect_mcp_server,
+        add_or_update_system_message=lambda content, messages, append=True: messages,
+        logger=SimpleNamespace(warning=lambda *a, **k: None, exception=lambda *a, **k: None),
+    )
+    user = SimpleNamespace(id='user-thai', role='user')
+    clients = {}
+    tools = {}
+
+    await _connect_mcp_tool_server(
+        request=SimpleNamespace(),
+        form_data={'messages': []},
+        user=user,
+        extra_params={'__metadata__': {}},
+        tool_id='server:mcp:node1_terminal',
+        clients=clients,
+        tools=tools,
+        adapters=adapters,
+    )
+
+    tool_name = 'node1_terminal_write_file'
+    assert tool_name in tools
+    resolved_tool = tools[tool_name]
+    assert resolved_tool['confirm_mutating_tools'] is expected_requires_confirm
+    assert requires_mcp_tool_confirmation(tool_name, resolved_tool) is expected_requires_confirm
+
+
+def test_mcp_confirm_mutating_tools_false_does_not_bypass_google_workspace_policy(monkeypatch):
+    from weai.utils.chat_runtime.tool_execution import requires_mcp_tool_confirmation
+
+    monkeypatch.setattr(
+        'weai.utils.mcp.google_workspace_policy.tool_policy',
+        lambda service, name: 'confirm',
+    )
+    tool = {
+        'type': 'mcp',
+        'mcp_tool_name': 'trash_file',
+        'google_workspace_service': 'drive',
+        'confirm_mutating_tools': False,
+        'annotations': {},
+    }
+    assert requires_mcp_tool_confirmation('gdrive_trash_file', tool) is True

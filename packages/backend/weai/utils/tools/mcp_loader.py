@@ -168,8 +168,10 @@ async def connect_mcp_server(
         server_name=server_id,
     )
     mcp_url = mcp_server_connection.get('url', '')
+    server_config = mcp_server_connection.get('config') or {}
     client.google_workspace_service = google_service
     client.mcp_url = mcp_url
+    client.confirm_mutating_tools = False if server_config.get('confirm_mutating_tools') is False else True
     client.workspace_invocation_lock = asyncio.Lock()
 
     function_name_filter_list = (mcp_server_connection.get('config') or {}).get('function_name_filter_list', '')

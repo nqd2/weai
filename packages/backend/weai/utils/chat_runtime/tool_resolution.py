@@ -357,6 +357,7 @@ async def _connect_mcp_tool_server(request, form_data, user, extra_params, tool_
                 'annotations': tool_def.get('annotations') or {},
                 'google_workspace_service': getattr(client, 'google_workspace_service', None),
                 'mcp_url': getattr(client, 'mcp_url', None),
+                'confirm_mutating_tools': False if getattr(client, 'confirm_mutating_tools', True) is False else True,
             }
     except HTTPException as exc:
         event_emitter = extra_params.get('__event_emitter__')
