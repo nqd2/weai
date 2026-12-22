@@ -111,6 +111,7 @@ class UserActiveResponse(UserStatus):
     name: str
     profile_image_url: str | None = None
     groups: list | None = []
+    admin_system_prompt: str | None = None
 
     is_active: bool
     model_config = ConfigDict(extra='allow')

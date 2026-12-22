@@ -60,6 +60,7 @@ from weai.utils.model_ids import strip_provider_model_prefix
 from weai.utils.payload import apply_model_params_to_body_openai, apply_system_prompt_to_body
 from weai.utils.platform_prompt import (
     get_platform_system_prompt,
+    prepend_platform_prompt_text,
     prepend_platform_system_prompt,
     sanitize_client_system_messages,
 )
@@ -331,7 +332,7 @@ async def _generate_chat_completion(
     if not bypass_system_prompt:
         payload['messages'] = prepend_platform_system_prompt(
             payload.get('messages', []),
-            await get_platform_system_prompt(),
+            await get_platform_system_prompt(user),
         )
 
     # Check if model is a reasoning model that needs special handling
@@ -642,6 +643,12 @@ async def responses(
         payload['messages'] = sanitize_client_system_messages(
             payload.get('messages', []),
             allow_system_prompt=allow_system_prompt,
+        )
+
+    if not bypass_system_prompt:
+        payload['instructions'] = prepend_platform_prompt_text(
+            payload.get('instructions'),
+            await get_platform_system_prompt(user),
         )
 
     selected = None

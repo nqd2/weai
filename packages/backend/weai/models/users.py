@@ -165,6 +165,7 @@ class User(Base):  # identity & profile
     info = Column(JSON, nullable=True)
     variables = Column(JSON, nullable=True)
     settings = Column(JSON, nullable=True)
+    admin_system_prompt = Column(Text, nullable=True)  # admin-only hidden directive
     oauth = Column(JSON, nullable=True)
     scim = Column(JSON, nullable=True)
 
@@ -201,6 +202,7 @@ class UserModel(BaseModel):
 
     info: dict | None = None
     variables: dict = Field(default_factory=dict, exclude=True)
+    admin_system_prompt: str | None = Field(default=None, exclude=True)
     settings: UserSettings | None = None
 
     oauth: dict | None = None
@@ -280,6 +282,11 @@ class UserGroupIdsModel(UserModel):
     group_ids: list[str] = []
     tier: Literal['free', 'plus'] = 'free'
     monthly_request_limit: int | None = None
+    admin_system_prompt: str | None = None
+
+
+class AdminUserResponse(UserModel):
+    admin_system_prompt: str | None = None
 
 
 class UserModelResponse(UserModel):
@@ -361,6 +368,7 @@ class UserUpdateForm(BaseModel):
     email: str | None = None
     profile_image_url: str | None = None
     password: str | None = None
+    admin_system_prompt: str | None = None
 
     @field_validator('profile_image_url', mode='before')
     @classmethod

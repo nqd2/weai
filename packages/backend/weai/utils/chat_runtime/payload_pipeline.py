@@ -751,7 +751,7 @@ async def process_chat_payload(request: Request, form_data: dict, user: Any, met
                 f'{base_system_prompt}\n{summary_content}' if base_system_prompt else summary_content
             )
 
-    platform_prompt = await get_platform_system_prompt()
+    platform_prompt = await get_platform_system_prompt(user)
     form_data['messages'] = prepend_platform_system_prompt(form_data.get('messages', []), platform_prompt)
     metadata['base_system_prompt'] = prepend_platform_prompt_text(
         metadata.get('base_system_prompt'), platform_prompt

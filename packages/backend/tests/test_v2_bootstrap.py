@@ -77,7 +77,7 @@ async def test_bootstrap_v2_database_creates_all_tables_and_seeds(disposable_pg_
     summary = await bootstrap_v2_database(config)
 
     assert summary["tables_created"] == 105
-    assert get_v2_current_revision(schema_url) == "0008_workspace_documents"
+    assert get_v2_current_revision(schema_url) == "0009_user_admin_system_prompt"
     assert summary["environment_id"] == "development"
     assert summary["admin_email"] == "testadmin@hermes.test"
     assert len(summary["roles_seeded"]) == 4
@@ -171,7 +171,7 @@ def test_alembic_v2_migrations_upgrade_and_downgrade(disposable_pg_schema):
 
     run_v2_migrations(schema_url, "head")
 
-    assert get_v2_current_revision(schema_url) == "0008_workspace_documents"
+    assert get_v2_current_revision(schema_url) == "0009_user_admin_system_prompt"
     assert check_v2_migrations_up_to_date(schema_url) is True
 
     from sqlalchemy import create_engine

@@ -574,6 +574,7 @@ type UserUpdateForm = {
 	email: string;
 	name: string;
 	password: string;
+	admin_system_prompt?: string | null;
 };
 
 export const updateUserById = async (token: string, userId: string, user: UserUpdateForm) => {
@@ -590,7 +591,10 @@ export const updateUserById = async (token: string, userId: string, user: UserUp
 			role: user.role,
 			email: user.email,
 			name: user.name,
-			password: user.password !== '' ? user.password : undefined
+			password: user.password !== '' ? user.password : undefined,
+			...(user.admin_system_prompt !== undefined
+				? { admin_system_prompt: user.admin_system_prompt }
+				: {})
 		})
 	})
 		.then(async (res) => {

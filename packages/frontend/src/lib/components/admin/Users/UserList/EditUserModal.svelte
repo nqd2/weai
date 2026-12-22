@@ -45,7 +45,11 @@
 	const init = () => {
 		rotatedAPIKey = '';
 		if (selectedUser) {
-			_user = { ...selectedUser, password: '' };
+			_user = {
+				...selectedUser,
+				password: '',
+				admin_system_prompt: selectedUser.admin_system_prompt ?? ''
+			};
 			loadUserGroups();
 			void loadPlan(selectedUser.id);
 		}
@@ -56,7 +60,8 @@
 		role: 'pending',
 		name: '',
 		email: '',
-		password: ''
+		password: '',
+		admin_system_prompt: ''
 	};
 
 	let userGroups: any[] | null = null;
@@ -377,6 +382,31 @@
 											</div>
 										</div>
 									{/if}
+
+									<div class="flex flex-col w-full">
+										<label
+											for="edit-user-admin-system-prompt"
+											class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400"
+										>
+											{$i18n.t('Admin System Prompt (Hidden from user)')}
+										</label>
+
+										<div class="flex-1">
+											<textarea
+												id="edit-user-admin-system-prompt"
+												class="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-hidden transition focus:border-blue-500 resize-y dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-gray-100 dark:focus:border-blue-400"
+												rows="4"
+												bind:value={_user.admin_system_prompt}
+												aria-label={$i18n.t('Admin System Prompt (Hidden from user)')}
+												placeholder={$i18n.t('Optional mandatory instructions for this user...')}
+											></textarea>
+											<p class="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+												{$i18n.t(
+													'Applied after platform rules and hidden from this user. Cannot be overridden by user messages or custom prompts.'
+												)}
+											</p>
+										</div>
+									</div>
 
 									<div class="flex flex-col w-full">
 										<div class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">{$i18n.t('New Password')}</div>

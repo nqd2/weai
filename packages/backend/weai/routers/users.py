@@ -25,6 +25,7 @@ from weai.models.models import Models
 from weai.models.oauth_sessions import OAuthSessions
 from weai.models.tools import Tools
 from weai.models.users import (
+    AdminUserResponse,
     InterfaceSettings,
     UserGroupIdsListResponse,
     UserGroupIdsModel,
@@ -129,6 +130,7 @@ async def get_users(
                     'group_ids': [group.id for group in user_groups.get(user.id, [])],
                     'tier': user_plans.get(user.id, PlanSnapshot('free', None)).tier,
                     'monthly_request_limit': user_plans.get(user.id, PlanSnapshot('free', None)).monthly_request_limit,
+                    'admin_system_prompt': user.admin_system_prompt,
                 }
             )
             for user in users
@@ -468,6 +470,7 @@ async def get_user_by_id(user_id: str, user=Depends(get_admin_user), db: AsyncSe
                 **user.model_dump(),
                 'groups': [{'id': group.id, 'name': group.name} for group in groups],
                 'is_active': await Users.is_user_active(user_id, db=db),
+                'admin_system_prompt': user.admin_system_prompt,
             }
         )
     else:
@@ -651,7 +654,7 @@ async def delete_user_api_key_by_id(
     return True
 
 
-@router.post('/{user_id}/update', response_model=UserModel | None)
+@router.post('/{user_id}/update', response_model=AdminUserResponse | None)
 async def update_user_by_id(
     request: Request,
     user_id: str,
@@ -721,6 +724,11 @@ async def update_user_by_id(
             await Auths.update_email_by_id(user_id, form_data.email.lower(), db=db)
         if form_data.profile_image_url is not None:
             update_data['profile_image_url'] = form_data.profile_image_url
+        if 'admin_system_prompt' in form_data.model_fields_set:
+            raw_prompt = form_data.admin_system_prompt
+            normalized_prompt = raw_prompt.strip() or None if isinstance(raw_prompt, str) else None
+            if normalized_prompt != user.admin_system_prompt:
+                update_data['admin_system_prompt'] = normalized_prompt
 
         if update_data:
             updated_user = await Users.update_user_by_id(
@@ -762,7 +770,12 @@ async def update_user_by_id(
                     subject_type='user',
                     source='admin',
                 )
-            return updated_user
+            return AdminUserResponse(
+                **{
+                    **updated_user.model_dump(),
+                    'admin_system_prompt': updated_user.admin_system_prompt,
+                }
+            )
 
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
