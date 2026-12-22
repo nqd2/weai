@@ -1,0 +1,27 @@
+[Unit]
+Description=Node 1 Restricted Terminal MCP Server (Streamable HTTP over Tailscale)
+After=network-online.target docker.service tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vietnh
+Group=vietnh
+WorkingDirectory=/home/vietnh/apps/thai-qlkh
+Environment=PYTHONUNBUFFERED=1
+# Create /etc/node1-terminal-mcp.env (chmod 600, owned by vietnh:vietnh or root:vietnh) with:
+#   NODE1_MCP_TOKEN=<generate-with-openssl-rand-hex-32>
+#   MCP_HOST=<node1-tailscale-ip>
+#   MCP_PORT=8790
+#   MCP_DEFAULT_CWD=/home/vietnh/apps/thai-qlkh
+EnvironmentFile=/etc/node1-terminal-mcp.env
+ExecStart=/home/vietnh/services/node1-terminal-mcp/.venv/bin/python /home/vietnh/services/node1-terminal-mcp/server.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
