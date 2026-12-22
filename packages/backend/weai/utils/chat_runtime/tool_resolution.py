@@ -99,6 +99,14 @@ async def resolve_chat_tools(
             form_data['messages'],
             append=True,
         )
+    if any(name.startswith('outline_brain_') for name in tools_dict):
+        from weai.integrations.outline_brain import OUTLINE_BRAIN_INSTRUCTIONS
+
+        form_data['messages'] = adapters.add_or_update_system_message(
+            OUTLINE_BRAIN_INSTRUCTIONS,
+            form_data['messages'],
+            append=True,
+        )
     if tools_dict:
         metadata['tools'] = tools_dict
         form_data, sources = await _prepare_provider_tool_calls(

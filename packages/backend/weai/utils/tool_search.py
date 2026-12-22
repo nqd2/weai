@@ -38,7 +38,16 @@ STICKY_TOOL_DESCRIPTION_CHARS = 2_500
 # Safety valve when an admin explicitly disables chat.tool_search.enable but attached
 # tool schemas still threaten the 95,000-char request preparation budget.
 AUTO_TOOL_SCHEMA_BUDGET_CHARS = 68_000
-CORE_DIRECT_TOOLS = frozenset({'ask_user', 'read_agent_artifact'})
+CORE_DIRECT_TOOLS = frozenset(
+    {
+        'ask_user',
+        'read_agent_artifact',
+        'outline_brain_list',
+        'outline_brain_search',
+        'outline_brain_read',
+        'outline_brain_upsert',
+    }
+)
 RESOURCE_SUMMARY_TOOLS = {
     'list_editable_documents',
     'start_document_summary_task',
@@ -57,6 +66,7 @@ RESOURCE_DOCUMENT_TOOLS = RESOURCE_SUMMARY_TOOLS | {
 _BUILTIN_SOURCE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ('knowledge', ('knowledge',)),
     ('memory', ('memory', 'memories')),
+    ('brain', ('outline_brain',)),
     ('chats', ('chat',)),
     ('tasks', ('task',)),
     ('notes', ('note',)),

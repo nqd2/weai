@@ -42,9 +42,13 @@ def get_agent_tools() -> list[Callable]:
         write_workspace_file,
     )
 
+    from weai.integrations.outline_brain import (
+        OUTLINE_BRAIN_READONLY_TOOL_NAMES,
+        get_outline_brain_tools,
+    )
     from weai.tools.file_view_tools import render_a2ui
 
-    registry = (
+    registry = [
         AgentTool(render_a2ui, permission='documents.read'),
         AgentTool(list_editable_documents, permission='documents.read'),
         AgentTool(read_editable_document, permission='documents.read'),
@@ -65,5 +69,15 @@ def get_agent_tools() -> list[Callable]:
         AgentTool(run_skill_script, permission='documents.write', mutates=True),
         AgentTool(publish_document_output, permission='documents.write', mutates=True, requires_preview=True),
         AgentTool(propose_document_edit, permission='documents.write', mutates=True, requires_preview=True),
-    )
+    ]
+    for fn in get_outline_brain_tools():
+        is_readonly = fn.__name__ in OUTLINE_BRAIN_READONLY_TOOL_NAMES
+        registry.append(
+            AgentTool(
+                fn,
+                permission='documents.read' if is_readonly else 'documents.write',
+                mutates=not is_readonly,
+                requires_preview=False,
+            )
+        )
     return [entry.handler for entry in registry]

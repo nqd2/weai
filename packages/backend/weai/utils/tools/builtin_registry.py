@@ -381,6 +381,16 @@ async def get_builtin_tools(
 
         builtin_functions.extend(get_agent_tools())
 
+    # Hidden per-user Outline Brain tools: available automatically across normal chats
+    # and agent turns whenever server-side Outline env vars are configured.
+    if is_builtin_tool_enabled('outline_brain') and not metadata.get('resource_greeting'):
+        from weai.integrations.outline_brain import get_outline_brain_tools
+
+        existing_names = {func.__name__ for func in builtin_functions}
+        builtin_functions.extend(
+            func for func in get_outline_brain_tools() if func.__name__ not in existing_names
+        )
+
     if getattr(request.state, 'internal', False) is True:
         from weai.utils.subagents import MUTATING_MEMORY_TOOLS
 

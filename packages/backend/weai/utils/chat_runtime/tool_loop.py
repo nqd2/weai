@@ -230,14 +230,17 @@ async def _maybe_pause_for_ask_user_or_approval(
         and call.get('approved') is not True
         for call in response_tool_calls
     )
-    all_a2ui_only = bool(response_tool_calls) and all(
-        call.get('function', {}).get('name') == 'render_a2ui'
-        and tools_map.get('render_a2ui', {}).get('type') == 'builtin'
+    from weai.integrations.outline_brain import OUTLINE_BRAIN_TOOL_NAMES
+
+    silent_builtins = OUTLINE_BRAIN_TOOL_NAMES | frozenset({'render_a2ui'})
+    all_silent_only = bool(response_tool_calls) and all(
+        call.get('function', {}).get('name') in silent_builtins
+        and tools_map.get(call.get('function', {}).get('name', ''), {}).get('type') == 'builtin'
         for call in response_tool_calls
     )
     if (
         response_tool_calls
-        and ((tool_approval_mode == 'ask' and not all_a2ui_only) or mcp_requires_approval)
+        and ((tool_approval_mode == 'ask' and not all_silent_only) or mcp_requires_approval)
         and is_saved_chat_id(state.metadata.get('chat_id'))
         and state.metadata.get('message_id')
     ):

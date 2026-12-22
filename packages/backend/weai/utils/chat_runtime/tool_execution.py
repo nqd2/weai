@@ -188,8 +188,11 @@ async def _approval_denied(
     ask_mode = metadata.get('params', {}).get('tool_approval_mode') == 'ask'
     saved_chat = is_saved_chat_id(metadata.get('chat_id'))
 
+    from weai.integrations.outline_brain import OUTLINE_BRAIN_TOOL_NAMES
+
+    silent_builtins = OUTLINE_BRAIN_TOOL_NAMES | frozenset({'ask_user', 'render_a2ui'})
     if not mcp_confirmation_required and (
-        saved_chat or not ask_mode or (name in ('ask_user', 'render_a2ui') and tool_type == 'builtin')
+        saved_chat or not ask_mode or (name in silent_builtins and tool_type == 'builtin')
     ):
         return False
     if not event_caller:
