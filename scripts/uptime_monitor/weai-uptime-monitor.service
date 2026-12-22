@@ -1,0 +1,21 @@
+[Unit]
+Description=WeAI & QuanLyKhachHang HTTP Uptime Monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=vietnh
+Group=vietnh
+EnvironmentFile=/etc/weai-uptime-monitor/monitor.env
+StateDirectory=weai-uptime-monitor
+ExecStart=/usr/bin/python3 /opt/weai-uptime-monitor/monitor.py --verbose
+TimeoutStartSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/weai-uptime-monitor
+
+[Install]
+WantedBy=multi-user.target

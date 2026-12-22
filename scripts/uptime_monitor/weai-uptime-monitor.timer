@@ -1,0 +1,12 @@
+[Unit]
+Description=Run WeAI & QuanLyKhachHang Uptime Monitor every 2 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+RandomizedDelaySec=10s
+Persistent=true
+Unit=weai-uptime-monitor.service
+
+[Install]
+WantedBy=timers.target

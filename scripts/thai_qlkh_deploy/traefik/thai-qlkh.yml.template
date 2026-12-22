@@ -1,0 +1,23 @@
+# Traefik dynamic configuration template for QuanLyKhachHang (thai-qlkh)
+# Target location on Node 1: /home/vietnh/apps/traefik/config/thai-qlkh.yml
+#
+# Replace placeholders before activating (or run setup-node1.sh --subdomain <host>):
+#   __THAI_SUBDOMAIN__        e.g. thai.ducnq.io.vn or thai.vietnh.io.vn
+#   __TRAEFIK_ENTRYPOINT__    verify on Node 1 (commonly websecure)
+#   __TRAEFIK_CERT_RESOLVER__ verify on Node 1 (commonly letsencrypt)
+
+http:
+  routers:
+    thai-qlkh:
+      rule: "Host(`__THAI_SUBDOMAIN__`)"
+      entryPoints:
+        - "__TRAEFIK_ENTRYPOINT__"
+      service: thai-qlkh
+      tls:
+        certResolver: "__TRAEFIK_CERT_RESOLVER__"
+
+  services:
+    thai-qlkh:
+      loadBalancer:
+        servers:
+          - url: "http://thai-qlkh:80"

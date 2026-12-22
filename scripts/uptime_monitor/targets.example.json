@@ -1,0 +1,34 @@
+{
+  "targets": [
+    {
+      "name": "WeAI Production",
+      "url": "https://weai.ducnq.io.vn/health",
+      "method": "GET",
+      "expected_status": 200,
+      "expected_json": {
+        "status": true
+      },
+      "timeout_seconds": 10,
+      "enabled": true
+    },
+    {
+      "name": "QuanLyKhachHang (Thai)",
+      "url": "https://thai.ducnq.io.vn/",
+      "method": "GET",
+      "expected_status": 200,
+      "timeout_seconds": 10,
+      "enabled": true
+    },
+    {
+      "name": "WeAI Dev (optional)",
+      "url": "https://dev-mini-hermes.ducnq.io.vn/health",
+      "method": "GET",
+      "expected_status": 200,
+      "expected_json": {
+        "status": true
+      },
+      "timeout_seconds": 10,
+      "enabled": false
+    }
+  ]
+}
